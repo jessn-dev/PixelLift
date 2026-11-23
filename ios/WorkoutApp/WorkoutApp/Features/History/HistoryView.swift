@@ -1,0 +1,196 @@
+import SwiftData
+import SwiftUI
+import WorkoutCore
+
+/// Sessions by date (design entry #66).
+struct HistoryView: View {
+    @Environment(\.floatingBarInset) private var barInset
+    @Query(sort: \SessionView.startedAt, order: .reverse) private var sessions: [SessionView]
+
+    var body: some View {
+        List(sessions) { s in
+            NavigationLink {
+                SessionDetailView(sessionId: s.sessionId)
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(s.dayLabel ?? "Free session").font(.headline)
+                    HStack {
+                        Text(s.startedAt, style: .date)
+                        if let w = s.week { Text("· cycle \(w)") }
+                        if s.finishedAt == nil { Text("· open").foregroundStyle(.orange) }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .overlay { if sessions.isEmpty { ContentUnavailableView("No sessions yet", systemImage: "list.bullet") } }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, barInset, for: .scrollContent)
+        .background(Theme.screenBackground)
+        .navigationTitle("History")
+    }
+}
+
+/// One session's sets and activities, with Correct and Void (design entry #66).
+struct SessionDetailView: View {
+    let sessionId: UUID
+    @Environment(EventStore.self) private var store
+    @AppStorage(UnitSetting.key) private var unitRaw = UnitSetting.regionDefault.rawValue
+    @State private var sets: [SetView] = []
+    @State private var activities: [ActivityView] = []
+    @State private var plan: [PlannedSet] = []
+    @State private var editing: SetView?
+    @State private var error: String?
+
+    private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
+
+    var body: some View {
+        List {
+            if let error { Text(error).foregroundStyle(.red) }
+            Section("Sets") {
+                ForEach(sets) { s in
+                    let canCorrect = !s.voided && timed(s) != nil
+                    Button { if canCorrect { editing = s } } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                row(s)
+                                if !s.voided, timed(s) == nil {
+                                    Text("Can't correct: the original target is no longer available.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if canCorrect {
+                                Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("Edit")
+                            }
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityValue(s.voided ? "voided" : "")
+                    .swipeActions {
+                        if !s.voided {
+                            Button("Void", role: .destructive) {
+                                append(.setVoided(TargetEvent(targetEventId: s.eventId)))
+                            }
+                            if canCorrect { Button("Correct") { editing = s } }
+                        }
+                    }
+                }
+            }
+            if !activities.isEmpty {
+                Section("Activities") {
+                    ForEach(activities) { a in
+                        Text("\(a.kind.capitalized) · \(a.durationMinutes) min")
+                            .strikethrough(a.voided)
+                            .swipeActions {
+                                if !a.voided {
+                                    Button("Void", role: .destructive) {
+                                        append(.activityVoided(TargetEvent(targetEventId: a.eventId)))
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.screenBackground)
+        .navigationTitle("Session")
+        .task(id: store.revision) { reload() }
+        .sheet(item: $editing) { s in
+            CorrectSetView(original: s, unit: unit, timed: timed(s) ?? false) { performed in
+                append(.setCorrected(SetCorrected(targetEventId: s.eventId, performed: performed)))
+            }
+        }
+    }
+
+    /// "Timed" for Correct: from the stored duration, or for a skipped set
+    /// (no duration) from its planned target (E3). Nil when a skipped set's
+    /// planned set can no longer be found.
+    private func timed(_ s: SetView) -> Bool? {
+        guard s.status == SetStatus.skipped.rawValue else { return s.durationSeconds != nil }
+        return SetProgress.planned(for: s.slotRef, setIndex: s.setIndex, in: plan)?.isTimed
+    }
+
+    private func row(_ s: SetView) -> some View {
+        var parts = ["\(s.exerciseName) · set \(s.setIndex + 1)"]
+        if s.status == SetStatus.skipped.rawValue { parts.append("· skipped") }
+        if let load = s.load, let w = Weight(text: load, unit: s.weightUnit) { parts.append(w.converted(to: unit).display) }
+        if let r = s.reps { parts.append("× \(r)") }
+        if let d = s.durationSeconds { parts.append("\(d) sec") }
+        if s.kind == .warmup { parts.append("(warm-up)") }
+        return Text(parts.joined(separator: " "))
+            .foregroundStyle(s.kind == .warmup ? .secondary : .primary)
+            .strikethrough(s.voided)
+    }
+
+    private func reload() {
+        sets = (try? store.sets(in: sessionId)) ?? []
+        activities = (try? store.activities(in: sessionId)) ?? []
+        if plan.isEmpty, let session = try? Projector.session(sessionId, in: store.context) {
+            var cache: [UUID: Program] = [:]
+            plan = (try? SetProgress.plan(versionId: session.versionId, dayIndex: session.dayIndex, cache: &cache,
+                                          in: store.context)) ?? []
+        }
+    }
+
+    private func append(_ e: DiaryEvent) {
+        do { try store.append(e); error = nil } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Edits a logged set's values; saved as a correction event.
+struct CorrectSetView: View {
+    let original: SetView
+    let unit: WeightUnit
+    /// Reps or seconds; decided by the caller (E3 for skipped sets).
+    let timed: Bool
+    var onSave: (Performed) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var weight = ""
+    @State private var number = ""
+
+    /// Save rule (glance pass §7): reps or seconds must be a whole number of 0
+    /// or more; a blank weight is allowed (bodyweight); a non-blank weight must
+    /// parse and be finite.
+    private var canSave: Bool {
+        guard let n = Int(number.trimmingCharacters(in: .whitespaces)), n >= 0 else { return false }
+        let w = weight.trimmingCharacters(in: .whitespaces)
+        if w.isEmpty { return true }
+        guard let parsed = Weight(text: w, unit: unit) else { return false }
+        return parsed.value.isFinite
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Weight (\(unit.rawValue))", text: $weight).keyboardType(.decimalPad)
+                    .accessibilityIdentifier("correctWeightField")
+                TextField(timed ? "Seconds" : "Reps", text: $number).keyboardType(.numberPad)
+                    .accessibilityIdentifier("correctNumberField")
+            }
+            .navigationTitle("Correct set")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let n = Int(number.trimmingCharacters(in: .whitespaces))
+                        onSave(Performed(reps: timed ? nil : n, load: Weight(text: weight, unit: unit)?.storageString,
+                                         unit: unit, durationSeconds: timed ? n : nil, distance: nil, rpe: nil,
+                                         status: .done, note: original.note))
+                        dismiss()
+                    }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("correctSaveButton")
+                }
+            }
+            .onAppear {
+                if let load = original.load, let w = Weight(text: load, unit: original.weightUnit) {
+                    weight = w.converted(to: unit).storageString
+                }
+                number = (timed ? original.durationSeconds : original.reps).map(String.init) ?? ""
+            }
+        }
+    }
+}

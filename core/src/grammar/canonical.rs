@@ -1,0 +1,123 @@
+//! Writes parsed values back as canonical text, the form the quick buttons
+//! produce (design entry #17). Canonical text always parses again to the
+//! same value.
+
+use crate::error::{CoreError, CoreResult};
+use crate::model::{Count, Qty, SetGroup, Target};
+
+fn qty_text(q: Qty) -> String {
+    if q.lo == q.hi {
+        q.lo.to_string()
+    } else {
+        format!("{}-{}", q.lo, q.hi)
+    }
+}
+
+/// The text after the set count: ` 12-15 reps`, ` 60sec`, or empty.
+fn target_text(t: &Target) -> CoreResult<String> {
+    match t {
+        Target::Reps(q) => Ok(format!(" {} reps", qty_text(*q))),
+        Target::Seconds(q) => Ok(format!(" {}sec", qty_text(*q))),
+        Target::None => Ok(String::new()),
+        other => Err(CoreError::internal(format!(
+            "no canonical text for target {other:?} yet"
+        ))),
+    }
+}
+
+/// Canonical prescription text, for example
+/// `4sets 20,15,12,10 reps + 1 dropset 15` or `2sets 60sec`.
+pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
+    let (drops, main): (Vec<&SetGroup>, Vec<&SetGroup>) =
+        groups.iter().partition(|g| g.is_drop_set());
+
+    let mut out = String::new();
+    let is_list = main.len() >= 2
+        && main.iter().all(|g| g.count == Count::Exact { n: 1 })
+        && main.iter().all(|g| match (&g.target, &main[0].target) {
+            (Target::Reps(q), Target::Reps(_)) | (Target::Seconds(q), Target::Seconds(_)) => {
+                q.lo == q.hi
+            }
+            _ => false,
+        });
+
+    if is_list {
+        let numbers: Vec<String> = main
+            .iter()
+            .map(|g| match &g.target {
+                Target::Reps(q) | Target::Seconds(q) => q.lo.to_string(),
+                _ => unreachable!(),
+            })
+            .collect();
+        let unit = if matches!(main[0].target, Target::Seconds(_)) {
+            "sec"
+        } else {
+            " reps"
+        };
+        out.push_str(&format!("{}sets {}{}", main.len(), numbers.join(","), unit));
+    } else if main.len() == 1 {
+        let g = main[0];
+        let body = target_text(&g.target)?;
+        match g.count {
+            Count::Exact { n } => out.push_str(&format!("{n}sets{body}")),
+            Count::Open => out.push_str(body.trim_start()),
+            Count::Range { lo, hi } => out.push_str(&format!("{lo}-{hi}sets{body}")),
+        }
+    } else if !main.is_empty() {
+        return Err(CoreError::internal(
+            "these set groups have no single-cell canonical form",
+        ));
+    }
+
+    for d in drops {
+        let n = match d.count {
+            Count::Exact { n } => n,
+            _ => 1,
+        };
+        let reps = match &d.target {
+            Target::Reps(q) => format!(" {}", q.lo),
+            _ => String::new(),
+        };
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(&format!("+ {n} dropset{reps}"));
+    }
+    Ok(out)
+}
+
+/// Canonical exercise text: members joined with ` - `, plus ` - N reps each`.
+pub fn write_exercise(members: &[String], each_target: Option<&Target>) -> String {
+    let mut out = members.join(" - ");
+    if let Some(Target::Reps(q)) = each_target {
+        out.push_str(&format!(" - {} reps each", q.lo));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grammar::prescription::parse_prescription;
+
+    fn round_trip(text: &str) -> String {
+        let parsed = parse_prescription(text).unwrap();
+        let canon = write_prescription(&parsed.groups).unwrap();
+        let again = parse_prescription(&canon).unwrap();
+        assert_eq!(again.groups, parsed.groups, "{text} -> {canon}");
+        canon
+    }
+
+    #[test]
+    fn canonical_round_trips() {
+        assert_eq!(round_trip("3sets 5\u{2013}8reps"), "3sets 5-8 reps");
+        assert_eq!(round_trip("2sets 60 sec"), "2sets 60sec");
+        assert_eq!(
+            round_trip("4sets 12,10,8, 6 reps - 1 Dropset (15reps)"),
+            "4sets 12,10,8,6 reps + 1 dropset 15"
+        );
+        assert_eq!(round_trip("4sets"), "4sets");
+        assert_eq!(round_trip("10-12reps"), "10-12 reps");
+        assert_eq!(round_trip("2sets 12"), "2sets 12 reps");
+    }
+}

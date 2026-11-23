@@ -1,0 +1,55 @@
+//
+//  WorkoutAppApp.swift
+//  WorkoutApp
+//
+//  Created by Jesse Ngolab on 11/18/26.
+//
+
+import SwiftData
+import SwiftUI
+
+@main
+struct WorkoutAppApp: App {
+    private let container: ModelContainer
+    @State private var store: EventStore
+    @State private var importer = ImportCoordinator()
+    @State private var diaryCheck = DiaryCheckStatus()
+
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-reset-store") {
+            StoreFactory.deleteStore()
+            // Also clear unfinished imports, so tests start clean.
+            try? FileManager.default.removeItem(at: ImportDraftStore.standard.directory)
+            try? FileManager.default.removeItem(at: ImportInbox.standard.directory)
+        }
+        do {
+            container = try StoreFactory.makeContainer(inMemory: args.contains("-in-memory-store"))
+        } catch {
+            // Without a store nothing can be logged safely; stop loudly.
+            fatalError("Could not open the diary store: \(error)")
+        }
+        _store = State(initialValue: EventStore(context: container.mainContext))
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(store)
+                .environment(importer)
+                .environment(diaryCheck)
+                .task {
+                    if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
+                }
+        }
+        .modelContainer(container)
+    }
+
+    /// The automatic launch check (E2) is off in XCTest runs; a test that
+    /// verifies the launch wiring passes `-enable-diary-check`.
+    private static var runsDiaryCheckAtLaunch: Bool {
+        let info = ProcessInfo.processInfo
+        if info.arguments.contains("-enable-diary-check") { return true }
+        return info.environment["XCTestConfigurationFilePath"] == nil && !info.arguments.contains("-reset-store")
+    }
+}

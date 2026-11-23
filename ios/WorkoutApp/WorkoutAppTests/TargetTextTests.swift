@@ -1,0 +1,61 @@
+import Foundation
+import Testing
+import WorkoutCore
+@testable import WorkoutApp
+
+/// Glance pass item 26: the §6 target wording, the reps caption rule, and XP
+/// ignoring skipped sets.
+@MainActor
+struct TargetTextTests {
+    private func q(_ lo: UInt32, _ hi: UInt32) -> Qty { Qty(lo: lo, hi: hi) }
+
+    @Test func targetHeadlines() {
+        #expect(PlannedSet.describe(.reps(qty: q(12, 15))) == "Target 12\u{2013}15 reps")
+        #expect(PlannedSet.describe(.reps(qty: q(10, 10))) == "Target 10 reps")
+        #expect(PlannedSet.describe(.totalReps(qty: q(50, 50))) == "Exercise target · 50 reps total")
+        #expect(PlannedSet.describe(.seconds(qty: q(30, 45))) == "Target 30\u{2013}45 sec")
+        #expect(PlannedSet.describe(.failure) == "To failure")
+        #expect(PlannedSet.describe(.noTarget) == "No target in your sheet")
+        #expect(PlannedSet.describe(.unparsed(text: "AMRAP-ish")) == "Sheet says: AMRAP-ish")
+        let units: [(DistanceUnit, String)] = [(.m, "m"), (.km, "km"), (.ft, "ft"), (.yd, "yd"), (.mi, "mi")]
+        for (unit, name) in units {
+            #expect(PlannedSet.describe(.distance(qty: q(400, 400), unit: unit)) == "Target 400 \(name)")
+        }
+    }
+
+    @Test func dropSetPrefix() {
+        var p = plannedSet(setIndex: 2, target: .reps(qty: q(8, 10)))
+        p.isDropSet = true
+        #expect(p.targetText == "Drop set · Target 8\u{2013}10 reps")
+    }
+
+    @Test func repsCaptionRule() {
+        #expect(SetSequence.repsSuggestionIsTargetLow(plannedSet(setIndex: 0, target: .reps(qty: q(12, 15)))))
+        #expect(!SetSequence.repsSuggestionIsTargetLow(plannedSet(setIndex: 0, target: .seconds(qty: q(30, 45)))))
+        #expect(!SetSequence.repsSuggestionIsTargetLow(plannedSet(setIndex: 0, target: .failure)))
+        #expect(!SetSequence.repsSuggestionIsTargetLow(plannedSet(setIndex: 0, target: .totalReps(qty: q(50, 50)))))
+    }
+
+    /// A session with 2 done sets and 1 skip has 2 working sets, so it does
+    /// not qualify for XP; with 3 done sets it does.
+    @Test func skippedSetEarnsNoXP() throws {
+        func xp(statuses: [SetStatus]) throws -> Int {
+            let store = try makeStore()
+            let s = UUID()
+            try store.append(.sessionStarted(SessionStarted(sessionId: s, versionId: nil, dayIndex: 0, week: 1)))
+            for (i, status) in statuses.enumerated() {
+                let p = plannedSet(setIndex: i)
+                try store.append(.setLogged(SetLogged(
+                    sessionId: s, versionId: nil, dayIndex: 0, slotRef: p.slotRef, memberIndex: 0, roundIndex: i,
+                    setIndex: i, setKind: .prescribed, exerciseName: p.exerciseName, setGroupIndex: 0, techniqueKind: nil,
+                    performed: Performed(reps: status == .done ? 12 : nil, load: nil, unit: .lb, durationSeconds: nil,
+                                         distance: nil, rpe: nil, status: status, note: nil),
+                    prescriptionSnapshot: nil)))
+            }
+            try store.append(.sessionFinished(SessionFinished(sessionId: s)))
+            return try XPPreview.compute(store: store).totalXP
+        }
+        #expect(try xp(statuses: [.done, .done, .skipped]) == 0)
+        #expect(try xp(statuses: [.done, .done, .done]) > 0)
+    }
+}

@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["core", "ffi"]
+exclude = ["core/fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Pinned exactly at the start of M1 (design doc, review amendment and Item 11).
+uniffi = { version = "=0.32.2" }
+workout-core = { path = "core" }
+# Core parser dependencies (M2a, 2026-11-22).
+calamine = { version = "0.38", features = ["dates"] }
+winnow = "0.7"
+zip = { version = "9.8", default-features = false, features = ["deflate"] }
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+
+[profile.release]
+# Unwinding (the default) is required so FFI calls can turn panics into errors.
+panic = "unwind"

@@ -1,0 +1,280 @@
+import Foundation
+import os
+import SwiftData
+
+nonisolated enum EventStoreError: Error, LocalizedError, Equatable {
+    case notEmpty
+    case saveFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notEmpty: "Restore only works in an empty app."
+        case .saveFailed(let m): "Couldn't save: \(m)"
+        }
+    }
+}
+
+/// Owns every write (design entry #51). An event and its projection changes
+/// are saved together or not at all. There is no update or delete path for
+/// `EventRecord`.
+///
+/// Runs on the main actor with the container's main context: writes are a few
+/// small rows, and one context avoids cross-context merging.
+@Observable
+final class EventStore {
+    let context: ModelContext
+    /// Tests only: makes the next save throw, to check the rollback.
+    var failNextSave = false
+    /// Bumped after every successful write, so views can refresh.
+    private(set) var revision = 0
+
+    init(context: ModelContext) {
+        self.context = context
+        self.context.autosaveEnabled = false
+    }
+
+    private func meta() throws -> Meta {
+        if let m = try context.fetch(FetchDescriptor<Meta>()).first { return m }
+        let m = Meta()
+        context.insert(m)
+        return m
+    }
+
+    /// Appends events in one save. If a finish or skip wraps the rotation while
+    /// a switch is pending, `VersionActivated(mode: scheduled)` is appended in
+    /// the same batch (review round 1 Item 5).
+    func append(_ events: [DiaryEvent], now: Date = Date()) throws {
+        var written: [(event: DiaryEvent, id: UUID)] = []
+        do {
+            let meta = try meta()
+            var queue = events
+            var i = 0
+            while i < queue.count {
+                let event = queue[i]
+                meta.lastSeq += 1
+                let record = EventRecord(seq: meta.lastSeq, id: UUIDv7.make(now: now), type: event.typeName,
+                                         schemaVersion: event.schemaVersion, payload: try event.payloadData(),
+                                         createdAtUTC: now, tzOffsetMinutes: TimeZone.current.secondsFromGMT(for: now) / 60)
+                context.insert(record)
+                written.append((event, record.id))
+                let outcome = try Projector.apply(event, record: record, in: context)
+                if outcome.wrappedWithPendingSwitch {
+                    let state = try Projector.rotationState(in: context)
+                    if let pending = state.pendingVersionId, let program = state.programId {
+                        queue.insert(.versionActivated(VersionActivated(programId: program, versionId: pending,
+                                                                        startDayIndex: 0, mode: .scheduled)), at: i + 1)
+                    }
+                }
+                i += 1
+            }
+            if failNextSave {
+                failNextSave = false
+                throw EventStoreError.saveFailed("forced failure (test)")
+            }
+            try context.save()
+            revision += 1
+        } catch {
+            context.rollback()
+            logSaveFailed(events, error: error)
+            throw error
+        }
+        logSaved(written)
+    }
+
+    func append(_ event: DiaryEvent, now: Date = Date()) throws {
+        try append([event], now: now)
+    }
+
+    // MARK: - Session log (glance pass §8)
+
+    /// One line per set event, written only after the save succeeded.
+    private func logSaved(_ written: [(event: DiaryEvent, id: UUID)]) {
+        for (event, id) in written {
+            switch event {
+            case .setLogged(let p):
+                Log.session.notice("""
+                    set saved id=\(id, privacy: .public) block=\(p.slotRef?.block ?? -1, privacy: .public) \
+                    slot=\(p.slotRef?.slot ?? -1, privacy: .public) set=\(p.setIndex, privacy: .public) \
+                    kind=\(p.setKind.rawValue, privacy: .public) status=\(p.performed.status.rawValue, privacy: .public)
+                    """)
+            case .setVoided(let p):
+                let target = try? setView(eventId: p.targetEventId)
+                Log.session.notice("""
+                    set voided id=\(id, privacy: .public) target=\(p.targetEventId, privacy: .public) \
+                    reason=\(p.reason ?? "none", privacy: .public) block=\(target?.slotBlock ?? -1, privacy: .public) \
+                    slot=\(target?.slotIndex ?? -1, privacy: .public) set=\(target?.setIndex ?? -1, privacy: .public) \
+                    kind=\(target?.setKind ?? "unknown", privacy: .public)
+                    """)
+            default:
+                break
+            }
+        }
+    }
+
+    /// Ties a failed write to its session and set, with a safe error code
+    /// (domain and number, never the message text).
+    private func logSaveFailed(_ events: [DiaryEvent], error: Error) {
+        let ns = error as NSError
+        var sessionId: UUID?
+        var position = "none"
+        for event in events {
+            switch event {
+            case .setLogged(let p):
+                sessionId = p.sessionId
+                position = "block=\(p.slotRef?.block ?? -1) slot=\(p.slotRef?.slot ?? -1) set=\(p.setIndex) kind=\(p.setKind.rawValue)"
+            case .setVoided(let p):
+                if let t = try? setView(eventId: p.targetEventId) {
+                    sessionId = t.sessionId
+                    position = "block=\(t.slotBlock ?? -1) slot=\(t.slotIndex ?? -1) set=\(t.setIndex) kind=\(t.setKind)"
+                }
+            case .sessionStarted(let p): sessionId = sessionId ?? p.sessionId
+            case .sessionFinished(let p): sessionId = sessionId ?? p.sessionId
+            case .activityLogged(let p): sessionId = sessionId ?? p.sessionId
+            default: break
+            }
+            if position != "none" { break }
+        }
+        Log.session.error("""
+            save failed session=\(sessionId?.uuidString ?? "none", privacy: .public) \
+            \(position, privacy: .public) error=\(ns.domain, privacy: .public) \(ns.code, privacy: .public)
+            """)
+    }
+
+    // MARK: - Undo hold queries (glance pass §3)
+
+    func setView(eventId: UUID) throws -> SetView? {
+        var d = FetchDescriptor<SetView>(predicate: #Predicate { $0.eventId == eventId })
+        d.fetchLimit = 1
+        return try context.fetch(d).first
+    }
+
+    /// The session's recent `SetVoided` records, newest first. `EventRecord`
+    /// has no session id, so the newest `scanLimit` voids of any session are
+    /// read and kept when their target set belongs to this session.
+    func sessionVoids(sessionId: UUID, scanLimit: Int = 50) throws -> [(seq: Int, id: UUID, reason: String?, target: UUID)] {
+        let type = "SetVoided"
+        var d = FetchDescriptor<EventRecord>(predicate: #Predicate { $0.type == type },
+                                             sortBy: [SortDescriptor(\.seq, order: .reverse)])
+        d.fetchLimit = scanLimit
+        var voids: [(seq: Int, id: UUID, reason: String?, target: UUID)] = []
+        for record in try context.fetch(d) {
+            guard case .setVoided(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
+                                                                 payload: record.payload) else { continue }
+            voids.append((record.seq, record.id, p.reason, p.targetEventId))
+        }
+        let targets = voids.map(\.target)
+        let inSession = Set(try context.fetch(FetchDescriptor<SetView>(
+            predicate: #Predicate { targets.contains($0.eventId) && $0.sessionId == sessionId })).map(\.eventId))
+        return voids.filter { inSession.contains($0.target) }
+    }
+
+    /// The highest `seq` among the session's `SetLogged` records, voided ones
+    /// included.
+    func newestSetLoggedSeq(sessionId: UUID) throws -> Int? {
+        let ids = try sets(in: sessionId).map(\.eventId)
+        guard !ids.isEmpty else { return nil }
+        var d = FetchDescriptor<EventRecord>(predicate: #Predicate { ids.contains($0.id) },
+                                             sortBy: [SortDescriptor(\.seq, order: .reverse)])
+        d.fetchLimit = 1
+        return try context.fetch(d).first?.seq
+    }
+
+    func allEvents() throws -> [EventRecord] {
+        try context.fetch(FetchDescriptor<EventRecord>(sortBy: [SortDescriptor(\.seq)]))
+    }
+
+    func isEmpty() throws -> Bool {
+        try context.fetchCount(FetchDescriptor<EventRecord>()) == 0
+    }
+
+    func hasUnknownEvents() throws -> Bool {
+        try allEvents().contains { !DiaryEvent.knownTypes.contains($0.type) || $0.schemaVersion > DiaryEvent.currentSchemaVersion }
+    }
+
+    /// Deletes every projection row and replays the diary in `seq` order.
+    func rebuild() throws {
+        do {
+            try deleteProjections()
+            for record in try allEvents() {
+                let event = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion, payload: record.payload)
+                try Projector.apply(event, record: record, in: context)
+            }
+            try context.save()
+            revision += 1
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    private func deleteProjections() throws {
+        try context.delete(model: ProgramView.self)
+        try context.delete(model: VersionView.self)
+        try context.delete(model: SessionView.self)
+        try context.delete(model: SetView.self)
+        try context.delete(model: ActivityView.self)
+        try context.delete(model: RotationState.self)
+    }
+
+    /// Inserts a validated export file into an empty store, keeping each
+    /// event's `seq` and `id`, then rebuilds the projections.
+    func restore(from file: DiaryFile) throws {
+        guard try isEmpty() else { throw EventStoreError.notEmpty }
+        try file.validate()
+        do {
+            for e in file.events {
+                context.insert(EventRecord(seq: e.seq, id: e.id, type: e.type, schemaVersion: e.schemaVersion,
+                                           payload: try e.payload.data(), createdAtUTC: e.createdAtUtc,
+                                           tzOffsetMinutes: e.tzOffsetMinutes))
+            }
+            try meta().lastSeq = file.events.last?.seq ?? 0
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        try rebuild()
+    }
+
+    // MARK: - Reads used by the screens
+
+    func rotation() throws -> Rotation {
+        Projector.load(try Projector.rotationState(in: context))
+    }
+
+    func activeVersion() throws -> VersionView? {
+        guard let id = try rotation().activeVersionId else { return nil }
+        return try Projector.version(id, in: context)
+    }
+
+    func openSession() throws -> SessionView? {
+        var d = FetchDescriptor<SessionView>(predicate: #Predicate { $0.finishedAt == nil },
+                                             sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        d.fetchLimit = 1
+        return try context.fetch(d).first
+    }
+
+    func sets(in sessionId: UUID) throws -> [SetView] {
+        try context.fetch(FetchDescriptor<SetView>(predicate: #Predicate { $0.sessionId == sessionId },
+                                                   sortBy: [SortDescriptor(\.loggedAt)]))
+    }
+
+    func activities(in sessionId: UUID) throws -> [ActivityView] {
+        try context.fetch(FetchDescriptor<ActivityView>(predicate: #Predicate { $0.sessionId == sessionId },
+                                                        sortBy: [SortDescriptor(\.loggedAt)]))
+    }
+
+    /// The most recent working set for an exercise and set position, from an
+    /// earlier session ("Last time"; warm-ups and voided sets excluded).
+    func lastTime(exercise: String, setIndex: Int, excluding sessionId: UUID) throws -> SetView? {
+        let warmup = SetKind.warmup.rawValue
+        var d = FetchDescriptor<SetView>(
+            predicate: #Predicate {
+                $0.exerciseName == exercise && $0.setIndex == setIndex && $0.sessionId != sessionId
+                    && $0.voided == false && $0.setKind != warmup
+            },
+            sortBy: [SortDescriptor(\.loggedAt, order: .reverse)])
+        d.fetchLimit = 1
+        return try context.fetch(d).first
+    }
+}

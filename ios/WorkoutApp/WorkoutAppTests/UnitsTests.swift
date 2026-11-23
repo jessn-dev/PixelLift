@@ -1,0 +1,54 @@
+import Foundation
+import Testing
+@testable import WorkoutApp
+
+struct UnitsTests {
+    @Test func conversionExamples() {
+        #expect(Weight(value: 100, unit: .kg).converted(to: .lb).storageString == "220.5")
+        #expect(Weight(value: 135, unit: .lb).converted(to: .kg).storageString == "61")
+        #expect(Weight(value: 62.5, unit: .kg).converted(to: .kg).storageString == "62.5")
+    }
+
+    @Test func typedWeightsAndStorageStrings() {
+        #expect(Weight(text: "62,5", unit: .kg)?.storageString == "62.5")
+        #expect(Weight(text: "100.0", unit: .kg)?.storageString == "100")
+        #expect(Weight(text: "", unit: .kg) == nil)
+        #expect(Weight(text: "-5", unit: .kg) == nil)
+    }
+
+    @Test func activityMinutes() {
+        #expect(AddActivityView.totalMinutes(hours: "", minutes: "30") == 30)
+        #expect(AddActivityView.totalMinutes(hours: "1.5", minutes: "") == 90)
+        #expect(AddActivityView.totalMinutes(hours: "1", minutes: "5") == 65)
+        #expect(AddActivityView.totalMinutes(hours: "0.0083", minutes: "") == nil) // rounds to 0
+        #expect(AddActivityView.totalMinutes(hours: "11", minutes: "") == nil)     // over 600
+    }
+}
+
+struct XPPreviewTests {
+    private func day(_ d: Int, sets: Int = 20, program: Bool = true, finished: Bool = true) -> XPPreview.Session {
+        // 2026-11-16 is a Monday.
+        let date = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: d, hour: 7))!
+        return XPPreview.Session(date: date, workingSets: sets, isProgramDay: program, finished: finished)
+    }
+
+    @Test func attendanceAndWeeklyQuota() {
+        // P = 3: tier 1 at 2 sessions (+100), tier 2 at 3 (+150).
+        #expect(XPPreview.totalXP(sessions: [day(16)], plannedGymDays: 3) == 100)
+        #expect(XPPreview.totalXP(sessions: [day(16), day(18)], plannedGymDays: 3) == 300)
+        #expect(XPPreview.totalXP(sessions: [day(16), day(18), day(20)], plannedGymDays: 3) == 550)
+    }
+
+    @Test func nonQualifyingSessionsEarnNothing() {
+        let s = [day(16, sets: 2), day(17, program: false), day(18, finished: false)]
+        #expect(XPPreview.totalXP(sessions: s, plannedGymDays: 3) == 0)
+        // Two sessions on one date count once.
+        #expect(XPPreview.totalXP(sessions: [day(16), day(16)], plannedGymDays: 3) == 100)
+    }
+
+    @Test func levelCurve() {
+        #expect(XPPreview.level(for: 0) == XPPreview.Result(totalXP: 0, level: 1, intoLevel: 0, levelCost: 300))
+        #expect(XPPreview.level(for: 300).level == 2)
+        #expect(XPPreview.level(for: 650) == XPPreview.Result(totalXP: 650, level: 3, intoLevel: 0, levelCost: 400))
+    }
+}

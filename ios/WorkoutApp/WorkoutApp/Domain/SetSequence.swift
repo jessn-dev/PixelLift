@@ -1,0 +1,139 @@
+import Foundation
+import WorkoutCore
+
+/// One planned set of a day, in guided order (design entry #55).
+nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
+    var slotRef: SlotRefValue
+    var memberIndex: Int
+    var roundIndex: Int
+    /// Position within this slot's expanded sets (0-based).
+    var setIndex: Int
+    var setCount: Int
+    var setGroupIndex: Int
+    var exerciseName: String
+    var target: Target
+    var isDropSet: Bool
+    var note: String?
+
+    var id: String { "\(slotRef.block)-\(slotRef.slot)-\(setIndex)" }
+
+    var isTimed: Bool {
+        if case .seconds = target { return true }
+        return false
+    }
+
+    var targetText: String {
+        let base = PlannedSet.describe(target)
+        return isDropSet ? "Drop set · \(base)" : base
+    }
+
+    /// The target headline (glance pass §6). Ranges use an en dash.
+    static func describe(_ t: Target) -> String {
+        func q(_ q: Qty) -> String { q.lo == q.hi ? "\(q.lo)" : "\(q.lo)\u{2013}\(q.hi)" }
+        switch t {
+        case .reps(let qty): return "Target \(q(qty)) reps"
+        case .totalReps(let qty): return "Exercise target · \(q(qty)) reps total"
+        case .seconds(let qty): return "Target \(q(qty)) sec"
+        case .failure: return "To failure"
+        case .distance(let qty, let unit): return "Target \(q(qty)) \(unitName(unit))"
+        case .noTarget: return "No target in your sheet"
+        case .unparsed(let text): return "Sheet says: \(text)"
+        }
+    }
+
+    static func unitName(_ u: DistanceUnit) -> String {
+        switch u {
+        case .m: "m"
+        case .km: "km"
+        case .ft: "ft"
+        case .yd: "yd"
+        case .mi: "mi"
+        }
+    }
+}
+
+enum SetSequence {
+    /// Expands a set group's count into a number of sets.
+    static func setCount(_ c: Count) -> Int {
+        switch c {
+        case .exact(let n): Int(n)
+        case .range(let lo, _): Int(lo)
+        case .open: 1
+        }
+    }
+
+    /// Straight sets in order; supersets and giant sets alternate member by
+    /// member, round by round; drop sets come right after their parent set
+    /// (they are the last set group, so they follow the last set).
+    static func plan(program: Program, dayIndex: Int, weekTemplate: Int = 0) -> [PlannedSet] {
+        guard weekTemplate < program.weeks.count, dayIndex < program.weeks[weekTemplate].days.count else { return [] }
+        let day = program.weeks[weekTemplate].days[dayIndex]
+        var out: [PlannedSet] = []
+        for (blockIndex, block) in day.blocks.enumerated() {
+            guard case .exercises(_, let slots, _) = block else { continue }
+            // Expand each slot into its list of sets.
+            let expanded: [[(group: Int, target: Target, drop: Bool)]] = slots.map { slot in
+                slot.sets.enumerated().flatMap { gi, g in
+                    let drop: Bool = {
+                        if case .dropSet = g.technique?.kind { return true }
+                        return false
+                    }()
+                    return Array(repeating: (gi, g.target, drop), count: max(1, setCount(g.count)))
+                }
+            }
+            let rounds = expanded.map(\.count).max() ?? 0
+            for round in 0..<rounds {
+                for (slotIndex, slot) in slots.enumerated() where round < expanded[slotIndex].count {
+                    let e = expanded[slotIndex][round]
+                    out.append(PlannedSet(
+                        slotRef: SlotRefValue(weekTemplate: weekTemplate, day: dayIndex, block: blockIndex, slot: slotIndex),
+                        memberIndex: slotIndex,
+                        roundIndex: round,
+                        setIndex: round,
+                        setCount: expanded[slotIndex].count,
+                        setGroupIndex: e.group,
+                        exerciseName: slot.options.first ?? "Exercise",
+                        target: e.target,
+                        isDropSet: e.drop,
+                        note: slot.note))
+                }
+            }
+        }
+        return out
+    }
+
+    /// True if a logged prescribed set covers this planned set.
+    static func isLogged(_ p: PlannedSet, in logged: [SetView]) -> Bool {
+        logged.contains { s in
+            !s.voided && s.kind == .prescribed && s.slotRef == p.slotRef && s.setIndex == p.setIndex
+        }
+    }
+
+    /// The NOW set (first unlogged) and the one after it.
+    static func nowAndNext(_ plan: [PlannedSet], logged: [SetView]) -> (now: PlannedSet?, next: PlannedSet?) {
+        let remaining = plan.filter { !isLogged($0, in: logged) }
+        return (remaining.first, remaining.dropFirst().first)
+    }
+
+    /// The NOW set (glance pass §3): a picked set that is still pending, then
+    /// the Undo hold, then the first pending set in plan order. An added
+    /// exercise in progress is checked by the caller before this.
+    static func now(plan: [PlannedSet], logged: [SetView], picked: PlannedSet?, hold: PlannedSet?) -> PlannedSet? {
+        if let picked, !isLogged(picked, in: logged) { return picked }
+        if let hold { return hold }
+        return plan.first { !isLogged($0, in: logged) }
+    }
+
+    /// The Next line: the first pending set in plan order other than NOW.
+    static func next(plan: [PlannedSet], logged: [SetView], now: PlannedSet?) -> PlannedSet? {
+        plan.first { $0 != now && !isLogged($0, in: logged) }
+    }
+
+    /// True when the reps suggestion is a reps target's low end (12 from
+    /// 12-15), which shows "Suggested · low end of target". A seconds target
+    /// shows plain "Suggested".
+    static func repsSuggestionIsTargetLow(_ p: PlannedSet) -> Bool {
+        if case .reps = p.target { return true }
+        return false
+    }
+}

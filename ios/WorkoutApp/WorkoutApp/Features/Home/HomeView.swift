@@ -1,0 +1,496 @@
+import SwiftData
+import SwiftUI
+import WorkoutCore
+
+/// Home (design entry #58, visual design): greeting, weekly rings, this week's
+/// quota, the next day with Start / Skip / Pick, and recent sessions.
+enum HomeRoute: Hashable {
+    case session(UUID)
+    case review(UUID)
+    case program
+    /// On the path (not inline links) so Home's recompute pause covers them;
+    /// `SessionDetailView` can Void and Correct.
+    case history
+    case sessionDetail(UUID)
+}
+
+struct HomeView: View {
+    @Binding var action: HomeAction?
+    /// The floating tab bar is shown only on the Home root, so it never covers
+    /// a pushed screen's bottom buttons (Save program, Finish session).
+    @Binding var showTabBar: Bool
+    @Environment(EventStore.self) private var store
+    @Environment(ImportCoordinator.self) private var importer
+    @Environment(\.floatingBarInset) private var barInset
+    @State private var drafts: [ImportDraftFile] = []
+    @State private var showPicker = false
+    @State private var version: VersionView?
+    @State private var rotation = Rotation()
+    @State private var openSession: SessionView?
+    @State private var focus = HomeFocus.noProgram
+    @State private var lastLoadedRevision = -1
+    @State private var stats = WeekStats()
+    @State private var xp = XPPreview.level(for: 0)
+    @State private var recent: [SessionView] = []
+    @State private var path: [HomeRoute] = []
+    @State private var error: String?
+    @State private var showActivity = false
+    @State private var loading = false
+
+    private var nextDay: Int? { version.flatMap { rotation.next(dayCount: $0.dayLabels.count) } }
+    private var openSessionId: UUID? { openSession?.sessionId }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.gutter) {
+                    header
+                    if let error {
+                        Text(error).foregroundStyle(Theme.red).glassCard()
+                    }
+                    focusCard
+                    if openSession == nil, let version, let day = nextDay {
+                        nextCard(day: day, version: version)
+                    } else if version == nil {
+                        noProgramCard
+                    }
+                    if !drafts.isEmpty { draftsCard }
+                    ringsCard
+                    weekCard
+                    recentCard
+                }
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, Theme.gutter)
+            }
+            .scrollIndicators(.hidden)
+            .contentMargins(.bottom, barInset, for: .scrollContent)
+            .background(Theme.screenBackground)
+            .navigationDestination(for: HomeRoute.self) { route in
+                switch route {
+                case .session(let id): SessionScreen(sessionId: id)
+                case .review(let id): ReviewView(draftId: id) { path.removeAll(); reload() }
+                case .program: ProgramDetailView()
+                case .history: HistoryView()
+                case .sessionDetail(let id): SessionDetailView(sessionId: id)
+                }
+            }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: ImportCoordinator.pickerTypes) { result in
+                if case .success(let url) = result { Task { await importer.importFile(at: url) } }
+            }
+            .onChange(of: importer.openDraftId) {
+                if let id = importer.openDraftId {
+                    importer.openDraftId = nil
+                    path = [.review(id)]
+                }
+            }
+            .sheet(item: Binding(get: { importer.failure }, set: { importer.failure = $0 })) { f in
+                ImportFailureView(failure: f)
+            }
+            .sheet(isPresented: $showActivity) {
+                AddActivityView { kind, minutes, note in quickActivity(kind: kind, minutes: minutes, note: note) }
+            }
+            // Recompute pause (glance pass §5): skip while a pushed screen
+            // covers Home; reload once on return if anything changed.
+            .task(id: store.revision) { if path.isEmpty { reload() } }
+            .onChange(of: action) { handle(action) }
+            .onChange(of: path) {
+                showTabBar = path.isEmpty
+                if path.isEmpty, store.revision != lastLoadedRevision { reload() }
+            }
+        }
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Date(), format: .dateTime.weekday(.wide).day().month(.wide))
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+            Text(greeting).font(.title.bold())
+        }
+        .padding(.top, 12)
+    }
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: "Good morning"
+        case 12..<17: "Good afternoon"
+        default: "Good evening"
+        }
+    }
+
+    private var rings: [RingValue] {
+        [
+            RingValue(id: "gym", label: "Workouts", symbol: "flame.fill", color: Theme.red,
+                      value: stats.gymSessions, goal: stats.plannedGymDays),
+            RingValue(id: "sets", label: "Sets today", symbol: "figure.strengthtraining.traditional", color: Theme.orange,
+                      value: stats.setsToday, goal: stats.plannedSetsToday),
+            RingValue(id: "activity", label: "Activity", symbol: "figure.walk", color: Theme.blue,
+                      value: stats.activityMinutes, goal: stats.activityGoal, unit: "min"),
+        ]
+    }
+
+    private var ringsCard: some View {
+        HStack(spacing: Theme.gutter) {
+            RingsView(rings: rings)
+                .frame(width: 150, height: 150)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(rings) { ring in
+                    RingLegend(ring: ring)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier(ring.id == "sets" ? "setsTodayRing" : "ring-\(ring.id)")
+                        .accessibilityValue("\(ring.value)")
+                }
+                XPLegend(result: xp)
+            }
+        }
+        .glassCard()
+    }
+
+    /// The first card (glance pass §5): the open workout, or today's
+    /// completed workout. Hidden when the Next card comes first.
+    @ViewBuilder
+    private var focusCard: some View {
+        switch focus {
+        case let .active(title, cycle, dayNumber, done, total):
+            let parts = [title, cycle.map { "Cycle \($0)" }, dayNumber.map { "Day \($0)" },
+                         "\(done) of \(total) sets logged"].compactMap { $0 }
+            resumeCard(parts.joined(separator: " · "))
+        case .activeFree:
+            resumeCard("Free session")
+        case let .completedToday(title, done, total, skipped):
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Today's completed workout").font(.headline)
+                Text("\(title) · \(done) of \(total) sets logged" + (skipped > 0 ? " · \(skipped) skipped" : ""))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("focusCard")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard()
+        case .next, .noProgram:
+            EmptyView()
+        }
+    }
+
+    private func resumeCard(_ line: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(line).font(.title3.bold()).accessibilityIdentifier("focusCard")
+            Button("Resume") { if let id = openSessionId { path.append(.session(id)) } }
+                .buttonStyle(PrimaryButtonStyle(color: Theme.orange))
+                .accessibilityIdentifier("resumeButton")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+    }
+
+    private func nextCard(day: Int, version: VersionView) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Next in your program") {
+                NavigationLink(value: HomeRoute.program) {
+                    Text("Program").font(.subheadline)
+                }
+                .accessibilityIdentifier("programLink")
+            }
+            // The sheet's full day label: the heading frames a weekday as part
+            // of the program's name, not a due date (E5).
+            Text(version.dayLabels[day])
+                .font(.title3.bold())
+                .accessibilityIdentifier("nextDayLabel")
+            Text("Cycle \(rotation.week) · Day \(day + 1)")
+                .foregroundStyle(Theme.textSecondary)
+            Button("Start") { start(day: day, version: version) }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("startButton")
+            HStack(spacing: 10) {
+                Button("Skip day") { skip(day: day, version: version) }
+                    .buttonStyle(SecondaryButtonStyle())
+                Menu {
+                    ForEach(version.dayLabels.indices, id: \.self) { i in
+                        Button("Day \(i + 1) – \(version.dayLabels[i])") { pick(i, version: version) }
+                    }
+                } label: {
+                    Text("Pick another day")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+        }
+        .glassCard()
+    }
+
+    private var noProgramCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "No program yet")
+            Text("Import your program from a spreadsheet (.xlsx). You can also open one from Mail or Files with \"Open in\".")
+                .foregroundStyle(Theme.textSecondary)
+            Button(importer.busy ? "Reading…" : "Import program") { showPicker = true }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(importer.busy)
+                .accessibilityIdentifier("importButton")
+            #if DEBUG
+            Button(loading ? "Loading…" : "Load my program (debug)") { loadFixture() }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(loading)
+                .accessibilityIdentifier("loadFixtureButton")
+            #endif
+        }
+        .glassCard()
+    }
+
+    private var draftsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Unfinished imports")
+            ForEach(drafts) { d in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(d.fileName).lineLimit(1)
+                        Text(d.updatedAt, format: .dateTime.day().month(.abbreviated).hour().minute())
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Discard") {
+                        importer.discard(d)
+                        drafts = importer.drafts.list()
+                    }
+                    .foregroundStyle(Theme.red)
+                    Button("Resume") { path.append(.review(d.draftId)) }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .glassCard()
+    }
+
+    /// The weekly quota: gym sessions this week out of planned gym days.
+    private var weekCard: some View {
+        let goal = max(stats.plannedGymDays, 1)
+        let left = max(0, stats.plannedGymDays - stats.gymSessions)
+        return VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "This week")
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text("\(stats.gymSessions)").font(.title.bold().monospacedDigit())
+                Text("/ \(stats.plannedGymDays) workouts").foregroundStyle(Theme.textSecondary)
+            }
+            ProgressView(value: Double(min(stats.gymSessions, goal)), total: Double(goal))
+                .tint(Theme.accent)
+            Text(stats.plannedGymDays == 0 ? "Load a program to set your week."
+                 : left == 0 ? "Week done. Nice work." : "\(left) more to reach this week's plan.")
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .glassCard()
+    }
+
+    private var recentCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Recent sessions") {
+                NavigationLink("All", value: HomeRoute.history).font(.subheadline)
+            }
+            if recent.isEmpty {
+                Text("No sessions yet.").foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(recent) { s in
+                NavigationLink(value: HomeRoute.sessionDetail(s.sessionId)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: s.isFree ? "figure.mixed.cardio" : "flame.fill")
+                            .foregroundStyle(s.isFree ? Theme.blue : Theme.red)
+                            .frame(width: 40, height: 40)
+                            .background(Color.white.opacity(0.08), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.dayLabel ?? "Free session").lineLimit(1)
+                            Text(s.startedAt, format: .dateTime.day().month(.abbreviated).hour().minute())
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .foregroundStyle(.white)
+            }
+        }
+        .glassCard()
+    }
+
+    // MARK: - Data and actions
+
+    private func reload() {
+        do {
+            rotation = try store.rotation()
+            version = try store.activeVersion()
+            openSession = try store.openSession()
+            stats = try WeekStats.compute(store: store, nextDay: nextDay)
+            focus = try computeFocus()
+            xp = try XPPreview.compute(store: store)
+            var d = FetchDescriptor<SessionView>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+            d.fetchLimit = 3
+            recent = try store.context.fetch(d)
+            drafts = importer.drafts.list()
+            lastLoadedRevision = store.revision
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// "Today" is `[start of day, start of next day)` in the calendar
+    /// `WeekStats` uses.
+    private func computeFocus(now: Date = Date()) throws -> HomeFocus {
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: now)
+        let nextDayStart = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        var d = FetchDescriptor<SessionView>(
+            predicate: #Predicate { $0.startedAt >= dayStart && $0.startedAt < nextDayStart && $0.finishedAt != nil
+                && $0.dayIndex != nil },
+            sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+        d.fetchLimit = 1
+        let latestFinished = try store.context.fetch(d).first
+        var cache: [UUID: Program] = [:]
+        func progress(_ s: SessionView) -> (done: Int, skipped: Int, total: Int) {
+            let plan = (try? SetProgress.plan(versionId: s.versionId, dayIndex: s.dayIndex, cache: &cache,
+                                              in: store.context)) ?? []
+            return SetProgress.progress(plan: plan, logged: (try? store.sets(in: s.sessionId)) ?? [])
+        }
+        return HomeFocus.compute(openSession: openSession, latestFinishedProgramSession: latestFinished,
+                                 dayStart: dayStart, nextDayStart: nextDayStart, progress: progress,
+                                 hasActiveVersion: version != nil)
+    }
+
+    private func handle(_ action: HomeAction?) {
+        guard let action else { return }
+        self.action = nil
+        switch action {
+        case .startNext:
+            if let id = openSessionId { path.append(.session(id)) }
+            else if let version, let day = nextDay { start(day: day, version: version) }
+            else { error = "Load a program first, or start a free session." }
+        case .startFree:
+            if let id = openSessionId { path.append(.session(id)) } else { startFree() }
+        case .logActivity:
+            showActivity = true
+        case .importProgram:
+            showPicker = true
+        }
+    }
+
+    private func run(_ body: () throws -> Void) {
+        do {
+            try body()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func start(day: Int, version: VersionView) {
+        let id = UUIDv7.make()
+        run {
+            try store.append(.sessionStarted(SessionStarted(sessionId: id, versionId: version.versionId,
+                                                            dayIndex: day, week: rotation.week)))
+            path.append(.session(id))
+        }
+    }
+
+    private func startFree() {
+        let id = UUIDv7.make()
+        run {
+            try store.append(.sessionStarted(SessionStarted(sessionId: id, versionId: nil, dayIndex: nil, week: nil)))
+            path.append(.session(id))
+        }
+    }
+
+    private func skip(day: Int, version: VersionView) {
+        run { try store.append(.daySkipped(DaySkipped(versionId: version.versionId, dayIndex: day, week: rotation.week))) }
+    }
+
+    private func pick(_ day: Int, version: VersionView) {
+        run { try store.append(.dayPicked(DayPicked(versionId: version.versionId, dayIndex: day))) }
+    }
+
+    /// A7: a quick-logged activity is a free session around it, in one batch.
+    private func quickActivity(kind: ActivityKind, minutes: Int, note: String?) {
+        let session = UUIDv7.make()
+        run {
+            try store.append([
+                .sessionStarted(SessionStarted(sessionId: session, versionId: nil, dayIndex: nil, week: nil)),
+                .activityLogged(ActivityLogged(activityId: UUIDv7.make(), sessionId: session, kind: kind,
+                                               durationMinutes: minutes, note: note)),
+                .sessionFinished(SessionFinished(sessionId: session)),
+            ])
+        }
+    }
+
+    private func loadFixture() {
+        loading = true
+        Task {
+            do {
+                try await DebugFixtureLoader.load(into: store)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            loading = false
+        }
+    }
+}
+
+/// The fourth item under the rings: level and XP (preview rules).
+struct XPLegend: View {
+    let result: XPPreview.Result
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundStyle(Theme.green)
+                Text("Level \(result.level)").foregroundStyle(Theme.textSecondary)
+                Text("preview")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.green.opacity(0.18), in: Capsule())
+            }
+            .font(.subheadline)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text("\(result.intoLevel)").font(.title2.bold().monospacedDigit())
+                Text("/\(result.levelCost) XP").font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            ProgressView(value: Double(result.intoLevel), total: Double(result.levelCost))
+                .tint(Theme.green)
+                .frame(maxWidth: 120)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("xpLegend")
+    }
+}
+
+/// Shown when an import fails (Technical Plan error table).
+struct ImportFailureView: View {
+    let failure: ImportCoordinator.Failure
+    @Environment(\.dismiss) private var dismiss
+    @State private var showDiagnostics = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: Theme.gutter) {
+                Label(failure.error.message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Theme.orange)
+                    .glassCard()
+                if failure.error.offerDiagnostics && !failure.bytes.isEmpty {
+                    Button("Export diagnostics") { showDiagnostics = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+                Spacer()
+            }
+            .padding(Theme.gutter)
+            .background(Theme.screenBackground)
+            .navigationTitle(failure.fileName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
+            .sheet(isPresented: $showDiagnostics) {
+                DiagnosticsExportView(fileName: failure.fileName, bytes: failure.bytes, sheets: nil)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}

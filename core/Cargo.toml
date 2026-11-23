@@ -1,0 +1,25 @@
+[package]
+name = "workout-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "workout_core"
+
+[features]
+# Lets LiftVault .xlsx files through the generic recognizer for the
+# non-gating report test only (Epic 1 round 2 amendment A4).
+xlsx-report = []
+
+[dependencies]
+calamine.workspace = true
+winnow.workspace = true
+zip.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+zip = { workspace = true, features = ["deflate"] }

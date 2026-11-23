@@ -1,0 +1,55 @@
+import XCTest
+
+/// M3 gate (design entry #72, adapted): load the personal program through the
+/// debug loader (import arrives in M4), log 3 sets, force-quit, relaunch, check
+/// the sets survived, finish, and check the next suggestion.
+final class GuidedSessionUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testLoggedSetsSurviveAForceQuit() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-reset-store"]
+        app.launch()
+
+        app.buttons["loadFixtureButton"].tap()
+        let next = app.staticTexts["nextDayLabel"]
+        XCTAssertTrue(next.waitForExistence(timeout: 15))
+        XCTAssertTrue(next.label.contains("Monday"), next.label)
+
+        app.buttons["startButton"].tap()
+        let logSet = app.buttons["logSetButton"]
+        XCTAssertTrue(logSet.waitForExistence(timeout: 5))
+        // The 700 ms lock disables Log set after each save: wait for the set
+        // chip to move on and the button to come back before the next tap.
+        for n in 1...3 {
+            logSet.tap()
+            if n < 3 {
+                XCTAssertTrue(app.descendants(matching: .any)["setChip"].waitForLabel(containing: "Set \(n + 1) of 3"))
+            }
+            XCTAssertTrue(logSet.waitForEnabled())
+        }
+        XCTAssertTrue(app.staticTexts["3 of 20 sets logged"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+
+        let resume = app.buttons["resumeButton"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["focusCard"].label, "Full Body A · Cycle 1 · Day 1 · 3 of 20 sets logged")
+        resume.tap()
+        XCTAssertTrue(app.staticTexts["3 of 20 sets logged"].waitForExistence(timeout: 5))
+        // Bench press is done; Resume opens the second exercise's first set.
+        XCTAssertEqual(app.staticTexts["nowExercise"].label, "Lat pulldown")
+        XCTAssertTrue(app.descendants(matching: .any)["setChip"].waitForLabel(containing: "Set 1 of 3"))
+
+        app.buttons["finishButton"].tap()
+        app.buttons["confirmFinishButton"].firstMatch.tap()
+        let after = app.staticTexts["nextDayLabel"]
+        XCTAssertTrue(after.waitForExistence(timeout: 5))
+        XCTAssertTrue(after.label.contains("Wednesday"), after.label)
+    }
+}

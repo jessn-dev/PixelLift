@@ -1,0 +1,630 @@
+//! Builds the program draft from recognized rows, and rebuilds a program from
+//! edited rows (design entry #18, review round 1 Item 1).
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CoreError, CoreResult};
+use crate::grammar::{canonical, parse_exercise_cell, parse_prescription};
+use crate::model::{
+    Block, Count, Day, Note, NoteKind, Program, Rest, SetGroup, Slot, Src, Target, WeekRange,
+    WeekTemplate,
+};
+use crate::reader::FileKind;
+use crate::recognize::{Recognition, RowRole};
+use crate::report::{ParseReport, Severity, where_text};
+use crate::sheet_score::SheetScore;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowKind {
+    Exercise,
+    DayHeading,
+    SectionLabel,
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Parsed,
+    Added,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowStatus {
+    Ok,
+    Unsure,
+    Unreadable,
+}
+
+/// One row of the review screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DraftRow {
+    pub row_id: u32,
+    pub day_index: Option<u32>,
+    pub block_title: Option<String>,
+    pub kind: RowKind,
+    pub origin: Origin,
+    pub src: Src,
+    /// For exercise rows the exercise cell; for other kinds, the row's text.
+    pub exercise_text: String,
+    pub prescription_text: String,
+    /// The slot note (for example "Starting guidance" in a header table).
+    pub note: Option<String>,
+    /// For note rows: what kind of program note it is.
+    pub note_kind: Option<NoteKind>,
+    pub status: RowStatus,
+}
+
+/// The editable text of a row, sent back from the review screen.
+/// Rows created by a quick action have `row_id` 0; the app assigns a new id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowText {
+    pub row_id: u32,
+    pub kind: RowKind,
+    pub exercise_text: String,
+    pub prescription_text: String,
+    pub acknowledged: bool,
+}
+
+impl From<&DraftRow> for RowText {
+    fn from(r: &DraftRow) -> Self {
+        RowText {
+            row_id: r.row_id,
+            kind: r.kind,
+            exercise_text: r.exercise_text.clone(),
+            prescription_text: r.prescription_text.clone(),
+            acknowledged: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportDraft {
+    pub source_file_name: String,
+    pub source_sha256: String,
+    pub file_kind: FileKind,
+    pub sheet_ranking: Vec<SheetScore>,
+    pub selected_sheets: Vec<String>,
+    pub recognizer: String,
+    pub confidence: f32,
+    pub program: Program,
+    pub rows: Vec<DraftRow>,
+    pub report: ParseReport,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuiltProgram {
+    pub program_json: String,
+    pub report_json: String,
+    pub day_labels: Vec<String>,
+}
+
+/// Turns a recognition into draft rows plus the items that don't belong to a
+/// row (noise, ignored columns). Row ids start at `next_id`.
+pub fn rows_from_recognition(
+    sheet: &str,
+    rec: &Recognition,
+    next_id: &mut u32,
+    report: &mut ParseReport,
+) -> Vec<DraftRow> {
+    let mut out = Vec::new();
+    let mut last_day: Option<String> = None;
+    let mut alloc = || {
+        let id = *next_id;
+        *next_id += 1;
+        id
+    };
+
+    for col in &rec.columns {
+        if col.role == crate::recognize::ColumnRole::Ignored && !col.header.is_empty() {
+            report.push(
+                Severity::Info,
+                Src {
+                    sheet: sheet.into(),
+                    row: None,
+                    col: Some(col.col),
+                    raw: col.header.clone(),
+                },
+                col.header.clone(),
+                format!(
+                    "Column {} '{}' ignored",
+                    crate::report::column_letter(col.col),
+                    col.header
+                ),
+                None,
+            );
+        }
+    }
+
+    for r in &rec.rows {
+        let src = Src::cell(sheet, r.row, r.exercise_col.unwrap_or(1), &r.raw);
+        match r.role {
+            RowRole::Blank | RowRole::Header => {}
+            RowRole::Noise => report.push(
+                Severity::Warning,
+                src.clone(),
+                r.raw.clone(),
+                format!("{}: not understood '{}'", where_text(&src), r.raw),
+                None,
+            ),
+            RowRole::Banner | RowRole::Title | RowRole::ProgramNote => {
+                let text = r.text.clone().unwrap_or_else(|| r.raw.clone());
+                let note_kind = note_kind_for(&text, r.role);
+                out.push(DraftRow {
+                    row_id: alloc(),
+                    day_index: None,
+                    block_title: None,
+                    kind: RowKind::Note,
+                    origin: Origin::Parsed,
+                    src,
+                    exercise_text: text,
+                    prescription_text: String::new(),
+                    note: None,
+                    note_kind: Some(note_kind),
+                    status: RowStatus::Ok,
+                });
+            }
+            RowRole::DayHeading | RowRole::SectionLabel => {
+                let kind = if r.role == RowRole::DayHeading {
+                    RowKind::DayHeading
+                } else {
+                    RowKind::SectionLabel
+                };
+                out.push(DraftRow {
+                    row_id: alloc(),
+                    day_index: None,
+                    block_title: None,
+                    kind,
+                    origin: Origin::Parsed,
+                    src,
+                    exercise_text: r.text.clone().unwrap_or_else(|| r.raw.clone()),
+                    prescription_text: String::new(),
+                    note: None,
+                    note_kind: None,
+                    status: RowStatus::Ok,
+                });
+            }
+            RowRole::Exercise => {
+                // Day-column layouts: a new day starts when the label changes.
+                if let Some(day) = &r.day_label
+                    && last_day.as_ref() != Some(day)
+                {
+                    out.push(DraftRow {
+                        row_id: alloc(),
+                        day_index: None,
+                        block_title: None,
+                        kind: RowKind::DayHeading,
+                        origin: Origin::Parsed,
+                        src: Src::cell(sheet, r.row, 1, day),
+                        exercise_text: day.clone(),
+                        prescription_text: String::new(),
+                        note: None,
+                        note_kind: None,
+                        status: RowStatus::Ok,
+                    });
+                    last_day = Some(day.clone());
+                }
+                let id = alloc();
+                for w in &r.warnings {
+                    report.push(
+                        Severity::Warning,
+                        src.clone(),
+                        r.raw.clone(),
+                        format!("{}: {w}", where_text(&src)),
+                        None,
+                    );
+                }
+                // Show canonical text when the composed text parses.
+                let prescription = r.prescription_text.clone().unwrap_or_default();
+                let prescription = parse_prescription(&prescription)
+                    .ok()
+                    .and_then(|p| canonical::write_prescription(&p.groups).ok())
+                    .unwrap_or(prescription);
+                out.push(DraftRow {
+                    row_id: id,
+                    day_index: None,
+                    block_title: None,
+                    kind: RowKind::Exercise,
+                    origin: Origin::Parsed,
+                    src,
+                    exercise_text: r.exercise_text.clone().unwrap_or_default(),
+                    prescription_text: prescription,
+                    note: r.note.clone(),
+                    note_kind: None,
+                    status: RowStatus::Ok,
+                });
+            }
+        }
+    }
+    out
+}
+
+fn note_kind_for(text: &str, role: RowRole) -> NoteKind {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("rest:") || lower.starts_with("rest ") {
+        NoteKind::RestRule
+    } else if lower.starts_with("warm up") || lower.starts_with("warm-up") {
+        NoteKind::WarmUp
+    } else {
+        match role {
+            RowRole::Banner => NoteKind::Banner,
+            RowRole::Title => NoteKind::Title,
+            _ => NoteKind::Other,
+        }
+    }
+}
+
+/// `Rest: one minute` -> 60 seconds (review round 1 Item 2 word table).
+pub fn parse_rest(text: &str) -> Rest {
+    let lower = text.to_ascii_lowercase();
+    let body = lower.split_once(':').map_or(lower.as_str(), |(_, b)| b);
+    let words = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    let mut number: Option<u32> = None;
+    let mut seconds = None;
+    for token in body.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        if let Ok(n) = token.parse::<u32>() {
+            number = Some(n);
+        } else if let Some(i) = words.iter().position(|w| *w == token) {
+            number = Some(i as u32 + 1);
+        } else if token.starts_with("min") {
+            seconds = number.map(|n| n * 60);
+            break;
+        } else if token.starts_with("sec") || token == "s" {
+            seconds = number;
+            break;
+        }
+    }
+    Rest {
+        seconds,
+        raw: text.to_string(),
+    }
+}
+
+/// The result of building a program from rows.
+pub struct Built {
+    pub program: Program,
+    pub row_report: ParseReport,
+    pub rows: Vec<DraftRow>,
+}
+
+/// Builds the program from rows in order. Used by both the importer and
+/// `build_program`, so a saved version is parsed exactly like a fresh import.
+pub fn build_from_rows(sheet: &str, rows: &[DraftRow]) -> CoreResult<Built> {
+    let mut report = ParseReport::default();
+    let mut notes = Vec::new();
+    let mut default_rest = None;
+    let mut days: Vec<Day> = Vec::new();
+    let mut block_title: Option<String> = None;
+    let mut out_rows = Vec::with_capacity(rows.len());
+
+    for row in rows {
+        let mut row = row.clone();
+        row.status = RowStatus::Ok;
+        match row.kind {
+            RowKind::Note => {
+                let kind = row.note_kind.unwrap_or(NoteKind::Other);
+                if kind == NoteKind::RestRule {
+                    default_rest = Some(parse_rest(&row.exercise_text));
+                }
+                notes.push(Note {
+                    kind,
+                    text: row.exercise_text.clone(),
+                    src: row.src.clone(),
+                });
+            }
+            RowKind::DayHeading => {
+                days.push(Day {
+                    label: row.exercise_text.clone(),
+                    rest_day: false,
+                    blocks: Vec::new(),
+                    src: row.src.clone(),
+                });
+                block_title = None;
+            }
+            RowKind::SectionLabel => {
+                block_title = Some(row.exercise_text.trim_end_matches(':').trim().to_string());
+            }
+            RowKind::Exercise => {
+                if days.is_empty() {
+                    report.push(
+                        Severity::Warning,
+                        row.src.clone(),
+                        row.exercise_text.clone(),
+                        format!(
+                            "{}: exercise before any day heading; put in 'Day 1'",
+                            where_text(&row.src)
+                        ),
+                        Some(row.row_id),
+                    );
+                    days.push(Day {
+                        label: "Day 1".into(),
+                        rest_day: false,
+                        blocks: Vec::new(),
+                        src: row.src.clone(),
+                    });
+                }
+                let (block, status) =
+                    build_exercise_block(&row, block_title.clone(), &default_rest, &mut report);
+                row.status = status;
+                if let Some(day) = days.last_mut() {
+                    day.blocks.push(block);
+                }
+            }
+        }
+        row.day_index = days.len().checked_sub(1).map(|i| i as u32);
+        row.block_title = block_title.clone();
+        out_rows.push(row);
+    }
+
+    let has_exercise = days.iter().any(|d| {
+        d.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Exercises { .. }))
+    });
+    if !has_exercise {
+        return Err(CoreError::NoProgramFound);
+    }
+
+    let program = Program {
+        schema_version: crate::codec::SCHEMA_VERSION,
+        title: notes
+            .iter()
+            .find(|n| n.kind == NoteKind::Title)
+            .map(|n| n.text.clone()),
+        notes,
+        default_rest,
+        weeks: vec![WeekTemplate {
+            applies_to: WeekRange::Open,
+            days,
+        }],
+        src: Some(Src {
+            sheet: sheet.into(),
+            row: None,
+            col: None,
+            raw: String::new(),
+        }),
+    };
+    Ok(Built {
+        program,
+        row_report: report,
+        rows: out_rows,
+    })
+}
+
+fn build_exercise_block(
+    row: &DraftRow,
+    title: Option<String>,
+    rest: &Option<Rest>,
+    report: &mut ParseReport,
+) -> (Block, RowStatus) {
+    let src = &row.src;
+    let here = where_text(src);
+    let mut status = RowStatus::Ok;
+    let worse = |s: RowStatus, status: &mut RowStatus| {
+        if s as u8 > *status as u8 {
+            *status = s;
+        }
+    };
+
+    let cell = match parse_exercise_cell(&row.exercise_text) {
+        Ok(c) => c,
+        Err(e) => {
+            report.push(
+                Severity::Unreadable,
+                src.clone(),
+                row.exercise_text.clone(),
+                format!(
+                    "{here}: could not read the exercise '{}': {e}",
+                    row.exercise_text
+                ),
+                Some(row.row_id),
+            );
+            return (
+                Block::Raw {
+                    text: row.exercise_text.clone(),
+                },
+                RowStatus::Unreadable,
+            );
+        }
+    };
+
+    let mut groups: Vec<SetGroup> = Vec::new();
+    if row.prescription_text.trim().is_empty() {
+        worse(RowStatus::Unsure, &mut status);
+        report.push(
+            Severity::Warning,
+            src.clone(),
+            row.exercise_text.clone(),
+            format!("{here}: no sets or reps for '{}'", row.exercise_text),
+            Some(row.row_id),
+        );
+    } else {
+        match parse_prescription(&row.prescription_text) {
+            Ok(p) => {
+                for w in &p.warnings {
+                    worse(RowStatus::Unsure, &mut status);
+                    report.push(
+                        Severity::Warning,
+                        src.clone(),
+                        row.prescription_text.clone(),
+                        format!("{here}: {}", w.message),
+                        Some(row.row_id),
+                    );
+                }
+                if p.groups.iter().any(|g| g.count == Count::Open) {
+                    worse(RowStatus::Unsure, &mut status);
+                    report.push(
+                        Severity::Warning,
+                        src.clone(),
+                        row.prescription_text.clone(),
+                        format!("{here}: sets missing in '{}'", row.prescription_text),
+                        Some(row.row_id),
+                    );
+                }
+                groups = p.groups;
+            }
+            Err(e) => {
+                worse(RowStatus::Unreadable, &mut status);
+                report.push(
+                    Severity::Unreadable,
+                    src.clone(),
+                    row.prescription_text.clone(),
+                    format!(
+                        "{here}: could not read the sets and reps '{}': {e}",
+                        row.prescription_text
+                    ),
+                    Some(row.row_id),
+                );
+                groups.push(SetGroup::new(
+                    Count::Open,
+                    Target::Unparsed {
+                        text: row.prescription_text.clone(),
+                    },
+                ));
+            }
+        }
+    }
+
+    if let Some(each) = &cell.each_target {
+        for g in groups.iter_mut().filter(|g| !g.is_drop_set()) {
+            if g.target == Target::None {
+                g.target = each.clone();
+            }
+        }
+    }
+    if cell.unparsed {
+        worse(RowStatus::Unreadable, &mut status);
+        report.push(
+            Severity::Unreadable,
+            src.clone(),
+            row.exercise_text.clone(),
+            format!("{here}: could not read reps in '{}'", row.exercise_text),
+            Some(row.row_id),
+        );
+        if groups.is_empty() {
+            groups.push(SetGroup::new(Count::Open, Target::None));
+        }
+        for g in groups.iter_mut().filter(|g| !g.is_drop_set()) {
+            if g.target == Target::None {
+                g.target = Target::Unparsed {
+                    text: row.exercise_text.clone(),
+                };
+            }
+        }
+    }
+
+    let note = match (&row.note, &cell.note) {
+        (Some(a), Some(b)) => Some(format!("{a} / {b}")),
+        (Some(a), None) => Some(a.clone()),
+        (None, b) => b.clone(),
+    };
+    let slots = cell
+        .members
+        .iter()
+        .map(|name| Slot {
+            options: vec![name.clone()],
+            sets: groups.clone(),
+            note: note.clone(),
+            src: src.clone(),
+        })
+        .collect();
+
+    (
+        Block::Exercises {
+            title,
+            slots,
+            rest: rest.clone(),
+        },
+        status,
+    )
+}
+
+/// Rebuilds a program from the saved draft and the edited rows
+/// (review round 1 Item 1). Rows are matched to the draft by `row_id`.
+pub fn build_program(draft: &ImportDraft, rows: &[RowText]) -> CoreResult<BuiltProgram> {
+    let sheet = draft.selected_sheets.first().cloned().unwrap_or_default();
+    let by_id: HashMap<u32, &DraftRow> = draft.rows.iter().map(|r| (r.row_id, r)).collect();
+    let mut draft_rows = Vec::with_capacity(rows.len());
+    for (i, t) in rows.iter().enumerate() {
+        let base = by_id.get(&t.row_id).filter(|_| t.row_id != 0);
+        let row = match base {
+            Some(b) => DraftRow {
+                kind: t.kind,
+                exercise_text: t.exercise_text.clone(),
+                prescription_text: t.prescription_text.clone(),
+                ..(*b).clone()
+            },
+            None => DraftRow {
+                row_id: if t.row_id == 0 {
+                    1_000_000 + i as u32
+                } else {
+                    t.row_id
+                },
+                day_index: None,
+                block_title: None,
+                kind: t.kind,
+                origin: Origin::Added,
+                src: Src {
+                    sheet: sheet.clone(),
+                    row: None,
+                    col: None,
+                    raw: String::new(),
+                },
+                exercise_text: t.exercise_text.clone(),
+                prescription_text: t.prescription_text.clone(),
+                note: None,
+                note_kind: (t.kind == RowKind::Note).then_some(NoteKind::Other),
+                status: RowStatus::Ok,
+            },
+        };
+        draft_rows.push(row);
+    }
+
+    let built = build_from_rows(&sheet, &draft_rows)?;
+    let acknowledged: std::collections::HashSet<u32> = rows
+        .iter()
+        .filter(|r| r.acknowledged)
+        .map(|r| r.row_id)
+        .collect();
+
+    let mut report = ParseReport {
+        items: draft
+            .report
+            .items
+            .iter()
+            .filter(|i| i.row_id.is_none())
+            .cloned()
+            .collect(),
+    };
+    for mut item in built.row_report.items {
+        // An acknowledged warning stays visible, but only as information.
+        if item.severity == Severity::Warning
+            && item.row_id.is_some_and(|id| acknowledged.contains(&id))
+        {
+            item.severity = Severity::Info;
+        }
+        report.items.push(item);
+    }
+
+    let day_labels = built
+        .program
+        .weeks
+        .first()
+        .map(|w| w.days.iter().map(|d| d.label.clone()).collect())
+        .unwrap_or_default();
+    Ok(BuiltProgram {
+        program_json: crate::codec::to_json(&built.program)?,
+        report_json: serde_json::to_string(&report)
+            .map_err(|e| CoreError::internal(format!("encode report: {e}")))?,
+        day_labels,
+    })
+}

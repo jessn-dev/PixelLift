@@ -1,0 +1,561 @@
+{
+  "file": "Jesse_12_Week_Muscle_Building_Program.trimmed.xlsx",
+  "sheet": "Training_#1",
+  "days": [
+    "Monday · Full Body A",
+    "Wednesday · Full Body B",
+    "Friday · Full Body C"
+  ],
+  "rows": [
+    {
+      "row": 5,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Barbell bench press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 5,
+            "hi": 8
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 6,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Lat pulldown"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 7,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Barbell squat"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 8,
+            "hi": 10
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 8,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Incline dumbbell press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 9,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Seated cable row"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 10,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Machine lateral raise"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 11,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Cable triceps pushdown"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 12,
+      "day": "Monday · Full Body A",
+      "slots": [
+        "Plank"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "seconds",
+            "lo": 60,
+            "hi": 60
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 13,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Romanian deadlift"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 8,
+            "hi": 10
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 14,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Incline dumbbell press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 15,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Chest-supported dumbbell row"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 16,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Leg press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 17,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Seated dumbbell shoulder press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 18,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Leg curl"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 19,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Dumbbell hammer curls"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 20,
+      "day": "Wednesday · Full Body B",
+      "slots": [
+        "Hanging knee raises"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 21,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Hack squat or goblet squat"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 22,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Machine chest press"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 23,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Seated cable row"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 24,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Dumbbell Romanian deadlift"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 10,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 25,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Cable lateral raise"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 26,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Face pulls"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 15,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 27,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Dumbbell biceps curl"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 28,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Overhead cable triceps extension"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 2
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 12,
+            "hi": 12
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    },
+    {
+      "row": 29,
+      "day": "Friday · Full Body C",
+      "slots": [
+        "Standing calf raise"
+      ],
+      "set_groups": [
+        {
+          "count": {
+            "kind": "exact",
+            "n": 3
+          },
+          "target": {
+            "kind": "reps",
+            "lo": 15,
+            "hi": 15
+          },
+          "technique": null
+        }
+      ],
+      "status": "ok"
+    }
+  ]
+}

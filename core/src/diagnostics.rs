@@ -1,0 +1,80 @@
+//! The consent-only diagnostics bundle (design entry #22, round 2 amendment
+//! A11): only the selected sheets' cells are included; other sheets are
+//! listed by name only, because they can hold personal data.
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::error::{CoreError, CoreResult};
+use crate::grid::Sheet;
+use crate::recognize::Recognition;
+
+#[derive(Serialize)]
+struct Bundle<'a> {
+    core_version: String,
+    file_name: &'a str,
+    sha256: String,
+    selected_sheets: Vec<String>,
+    other_sheet_names: Vec<String>,
+    grid: Vec<&'a Sheet>,
+    recognition: Option<Recognition>,
+    draft: Option<crate::assemble::ImportDraft>,
+    error: Option<CoreError>,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub fn diagnostics_bundle(
+    bytes: &[u8],
+    file_name: &str,
+    sheet_names: Option<Vec<String>>,
+) -> CoreResult<String> {
+    let sha256 = sha256_hex(bytes);
+    let (_, workbook) = crate::reader::read(bytes)?;
+    let ranking = crate::sheet_score::rank_sheets(&workbook);
+    let selected = sheet_names.unwrap_or_else(|| {
+        ranking
+            .first()
+            .map(|s| vec![s.name.clone()])
+            .unwrap_or_default()
+    });
+    let grid: Vec<&Sheet> = workbook
+        .sheets
+        .iter()
+        .filter(|s| selected.contains(&s.name))
+        .collect();
+    let other_sheet_names = workbook
+        .sheets
+        .iter()
+        .filter(|s| !selected.contains(&s.name))
+        .map(|s| s.name.clone())
+        .collect();
+    let recognition = grid.first().and_then(|sheet| {
+        crate::recognize::registry()
+            .into_iter()
+            .find(|r| r.accepts(sheet))
+            .map(|r| r.recognize(sheet))
+    });
+    let (draft, error) = match crate::parse_spreadsheet(bytes, file_name, Some(selected.clone())) {
+        Ok(d) => (Some(d), None),
+        Err(e) => (None, Some(e)),
+    };
+    let bundle = Bundle {
+        core_version: crate::core_version(),
+        file_name,
+        sha256,
+        selected_sheets: selected,
+        other_sheet_names,
+        grid,
+        recognition,
+        draft,
+        error,
+    };
+    serde_json::to_string_pretty(&bundle)
+        .map_err(|e| CoreError::internal(format!("encode diagnostics: {e}")))
+}

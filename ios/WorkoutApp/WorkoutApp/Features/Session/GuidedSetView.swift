@@ -1,0 +1,621 @@
+import os
+import SwiftUI
+import WorkoutCore
+
+/// What the NOW card is logging: a planned set, or an exercise added during
+/// the session (off-program, or every set in a free session).
+enum NowItem: Equatable {
+    case planned(PlannedSet)
+    case adHoc(name: String, timed: Bool)
+
+    var exerciseName: String {
+        switch self {
+        case .planned(let p): p.exerciseName
+        case .adHoc(let name, _): name
+        }
+    }
+
+    var isTimed: Bool {
+        switch self {
+        case .planned(let p): p.isTimed
+        case .adHoc(_, let timed): timed
+        }
+    }
+
+    /// Key for the set's draft (glance pass §2).
+    var draftKey: String {
+        switch self {
+        case .planned(let p): p.id
+        case .adHoc(let name, _): "adhoc:\(name)"
+        }
+    }
+}
+
+/// The values the NOW card suggests before the lifter types (glance pass §2).
+/// Recomputed on every reload and NOW change; drafts override it per field.
+struct Suggestion: Equatable {
+    enum WeightSource: Equatable { case thisSession, lastTime(Date), none }
+
+    var weight = ""
+    var weightSource = WeightSource.none
+    var reps = ""
+    var repsFromTargetLow = false
+}
+
+/// A write captured at the tap, replayed exactly by Retry (glance pass §1).
+enum PendingRetry {
+    case log(NowItem, SetKind, weight: String, reps: String, sessionId: UUID)
+    case undo(eventId: UUID, sessionId: UUID)
+    case skip(PlannedSet, sessionId: UUID)
+    case activity(ActivityLogged)
+    case finish(sessionId: UUID)
+}
+
+/// The session screen with the guided NOW card (design entry #63; glance pass
+/// §1-§3).
+struct SessionScreen: View {
+    let sessionId: UUID
+    @Environment(EventStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(UnitSetting.key) private var unitRaw = UnitSetting.regionDefault.rawValue
+
+    @State private var session: SessionView?
+    @State private var version: VersionView?
+    @State private var plan: [PlannedSet] = []
+    @State private var logged: [SetView] = []
+    @State private var activities: [ActivityView] = []
+    /// An exercise added during the session (takes precedence while active).
+    @State private var adHoc: NowItem?
+    /// A set picked in All sets; suppresses the Undo hold while active.
+    @State private var picked: PlannedSet?
+    @State private var hold: (planned: PlannedSet, voidId: UUID, targetId: UUID)?
+    @State private var holdHasValues = false
+    @State private var hideLastLogged = false
+    /// Re-read from storage on every reload: a cache, not a source of truth.
+    @State private var lastLogged: SetView?
+    @State private var drafts = DraftBook()
+    @State private var suggestion = Suggestion()
+    @State private var locked = false
+    @State private var successCount = 0
+    @State private var errorCount = 0
+    @State private var saveError: String?
+    @State private var pendingRetry: PendingRetry?
+    @State private var signpostState: OSSignpostIntervalState?
+    @State private var signpostPreviousId: UUID?
+    @State private var showList = false
+    @State private var showAddExercise = false
+    @State private var showAddActivity = false
+    @State private var confirmFinish = false
+    @FocusState private var focusedField: String?
+
+    private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
+
+    private var nowPlanned: PlannedSet? {
+        SetSequence.now(plan: plan, logged: logged, picked: picked, hold: hold?.planned)
+    }
+
+    private var nowItem: NowItem? {
+        if let adHoc { return adHoc }
+        return nowPlanned.map(NowItem.planned)
+    }
+
+    private var nextPlanned: PlannedSet? {
+        adHoc == nil ? SetSequence.next(plan: plan, logged: logged, now: nowPlanned) : nil
+    }
+
+    private var headerText: String {
+        if session?.isFree == false, !plan.isEmpty {
+            let p = SetProgress.progress(plan: plan, logged: logged)
+            return "\(p.done) of \(p.total) sets logged"
+        }
+        let n = logged.filter { !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue }.count
+        return "\(n) sets logged"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gutter) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session?.dayLabel ?? "Free session").font(.title2.bold())
+                    Text(headerText)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("loggedCountLabel")
+                }
+                .padding(.top, 8)
+
+                if let saveError {
+                    errorRow(saveError)
+                }
+
+                if let last = lastLogged, !hideLastLogged, session?.finishedAt == nil {
+                    lastLoggedLine(last)
+                }
+
+                if let item = nowItem {
+                    nowCard(item)
+                } else {
+                    Text(plan.isEmpty ? "Add an exercise or an activity." : "All planned sets are logged.")
+                        .foregroundStyle(Theme.textSecondary)
+                        .glassCard()
+                }
+
+                if let next = nextPlanned {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Next").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                        Text(next.exerciseName).font(.headline)
+                        HStack {
+                            Chip(text: "Set \(next.setIndex + 1) of \(next.setCount)", symbol: "square.stack.3d.up")
+                            Chip(text: next.targetText, color: Theme.blue)
+                        }
+                    }
+                    .glassCard()
+                }
+
+                if !activities.filter({ !$0.voided }).isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        CardHeader(title: "Activities")
+                        ForEach(activities.filter { !$0.voided }) { a in
+                            Label("\(a.kind.capitalized) · \(a.durationMinutes) min", systemImage: "figure.walk")
+                        }
+                    }
+                    .glassCard()
+                }
+
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        if !plan.isEmpty {
+                            Button("All sets") { showList = true }
+                                .buttonStyle(SecondaryButtonStyle())
+                                .accessibilityIdentifier("allSetsButton")
+                        }
+                        Button("Add exercise") { showAddExercise = true }.buttonStyle(SecondaryButtonStyle())
+                        Button("Add activity") { showAddActivity = true }.buttonStyle(SecondaryButtonStyle())
+                    }
+                    Button("Finish session") { confirmFinish = true }
+                        .buttonStyle(PrimaryButtonStyle(color: Theme.red.opacity(0.85)))
+                        .accessibilityIdentifier("finishButton")
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.bottom, Theme.gutter)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.screenBackground)
+        .navigationTitle("Session")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedField = nil }.accessibilityIdentifier("keyboardDoneButton")
+            }
+        }
+        .sensoryFeedback(.success, trigger: successCount)
+        .sensoryFeedback(.error, trigger: errorCount)
+        .task(id: store.revision) { reload() }
+        .onChange(of: nowItem?.draftKey, initial: true) { suggestion = suggestion(for: nowItem) }
+        .sheet(isPresented: $showList) {
+            SessionListView(plan: plan, logged: logged, locked: locked, onSelect: { p in
+                picked = p
+                showList = false
+            }, onSkip: { p in
+                startWrite(.skip(p, sessionId: sessionId))
+            })
+        }
+        .sheet(isPresented: $showAddExercise) {
+            AddExerciseView { name, timed in adHoc = .adHoc(name: name, timed: timed) }
+        }
+        .sheet(isPresented: $showAddActivity) {
+            AddActivityView { kind, minutes, note in
+                startWrite(.activity(ActivityLogged(activityId: UUIDv7.make(), sessionId: sessionId,
+                                                    kind: kind, durationMinutes: minutes, note: note)))
+            }
+        }
+        .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
+            Button("Finish") { startWrite(.finish(sessionId: sessionId)) }
+                .accessibilityIdentifier("confirmFinishButton")
+        } message: {
+            Text("Unlogged sets stay unlogged.")
+        }
+    }
+
+    // MARK: - Views
+
+    private func errorRow(_ message: String) -> some View {
+        HStack {
+            Text(message).foregroundStyle(Theme.red).font(.footnote)
+            Spacer()
+            if pendingRetry != nil {
+                Button("Retry") { retry() }
+                    .disabled(locked)
+                    .accessibilityIdentifier("retryButton")
+            }
+        }
+        .glassCard()
+    }
+
+    private func lastLoggedLine(_ s: SetView) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green)
+            Text("Last logged · \(lastLoggedText(s))")
+                .font(.subheadline)
+                .accessibilityIdentifier("lastLoggedLine")
+            Spacer()
+            Button("Undo") { startWrite(.undo(eventId: s.eventId, sessionId: sessionId)) }
+                .font(.subheadline.weight(.semibold))
+                .disabled(locked)
+                .accessibilityIdentifier("undoButton")
+        }
+        .glassCard()
+    }
+
+    /// The NOW card: large, high-contrast, readable mid-set.
+    @ViewBuilder
+    private func nowCard(_ item: NowItem) -> some View {
+        let key = item.draftKey
+        VStack(alignment: .leading, spacing: 14) {
+            Text("NOW").font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
+            Text(item.exerciseName)
+                .font(.title.bold())
+                .accessibilityIdentifier("nowExercise")
+            if case .planned(let p) = item {
+                Chip(text: "Set \(p.setIndex + 1) of \(p.setCount)", symbol: "square.stack.3d.up")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("setChip")
+                Text(p.targetText)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(p.isDropSet ? Theme.orange : Theme.blue)
+                    .accessibilityIdentifier("targetHeadline")
+                if let note = p.note {
+                    Text("Program note: \(note)").font(.footnote).foregroundStyle(Theme.textSecondary)
+                }
+                if let hold, hold.planned == p, holdHasValues {
+                    Label("Restored · edit and log again", systemImage: "arrow.uturn.backward.circle")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.orange)
+                        .accessibilityIdentifier("restoredBanner")
+                }
+            }
+            HStack(alignment: .top, spacing: 12) {
+                bigField(title: "Weight (\(unit.rawValue))", text: binding(.weight, key: key, suggestion: suggestion.weight),
+                         keyboard: .decimalPad, id: "weightField", caption: weightCaption(key))
+                bigField(title: item.isTimed ? "Seconds" : "Reps", text: binding(.reps, key: key, suggestion: suggestion.reps),
+                         keyboard: .numberPad, id: "repsField", caption: repsCaption(key))
+            }
+            Button("Log set") { logTapped(item, kind: .prescribed) }
+                .buttonStyle(PrimaryButtonStyle(color: Theme.accent))
+                .disabled(locked)
+                .accessibilityIdentifier("logSetButton")
+            HStack(spacing: 10) {
+                Menu {
+                    Button("Warm-up set") { logTapped(item, kind: .warmup) }
+                    Button("Extra set") { logTapped(item, kind: .extra) }
+                } label: {
+                    Text("+ Warm-up or extra set")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .disabled(locked)
+                if case .adHoc = item {
+                    Button("Done") { adHoc = nil }.buttonStyle(SecondaryButtonStyle())
+                }
+            }
+        }
+        .glassCard(padding: 20)
+    }
+
+    private func bigField(title: String, text: Binding<String>, keyboard: UIKeyboardType, id: String,
+                          caption: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
+            TextField("–", text: text)
+                .keyboardType(keyboard)
+                .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                .padding(.horizontal, 12)
+                .frame(minHeight: 60)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .focused($focusedField, equals: id)
+                .accessibilityIdentifier(id)
+            if let caption {
+                Text(caption).font(.caption2).foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
+    private func binding(_ field: DraftBook.Field, key: String, suggestion: String) -> Binding<String> {
+        Binding(
+            get: { drafts.value(for: key, field: field, suggestion: suggestion) },
+            set: { text in
+                if text.isEmpty { drafts.clear(key: key, field: field) } else { drafts.edit(key: key, field: field, text: text) }
+            })
+    }
+
+    private func weightCaption(_ key: String) -> String? {
+        guard !drafts.isTouched(key: key, field: .weight) else { return nil }
+        switch suggestion.weightSource {
+        case .thisSession: return "From this session"
+        case .lastTime(let date): return "From last time · \(date.formatted(.dateTime.month(.abbreviated).day()))"
+        case .none: return nil
+        }
+    }
+
+    private func repsCaption(_ key: String) -> String? {
+        guard !drafts.isTouched(key: key, field: .reps), !suggestion.reps.isEmpty else { return nil }
+        return suggestion.repsFromTargetLow ? "Suggested · low end of target" : "Suggested"
+    }
+
+    /// "Lat pulldown, set 2 · 100 lb × 12" (glance pass §3).
+    private func lastLoggedText(_ s: SetView) -> String {
+        let position: String
+        switch s.kind {
+        case .warmup:
+            position = "Warm-up"
+        case .extra where s.slotRef != nil:
+            let extras = logged.filter { !$0.voided && $0.kind == .extra && $0.slotRef == s.slotRef }
+                .sorted { $0.loggedAt < $1.loggedAt }
+            position = "Extra set \((extras.firstIndex { $0.eventId == s.eventId } ?? 0) + 1)"
+        case .extra:
+            let same = logged.filter { !$0.voided && $0.kind != .warmup && $0.exerciseName == s.exerciseName && $0.slotRef == nil }
+                .sorted { $0.loggedAt < $1.loggedAt }
+            position = "set \((same.firstIndex { $0.eventId == s.eventId } ?? 0) + 1)"
+        case .prescribed:
+            position = "set \(s.setIndex + 1)"
+        }
+        return "\(s.exerciseName), \(position) · \(valuesText(s))"
+    }
+
+    private func valuesText(_ s: SetView) -> String {
+        if s.status == SetStatus.skipped.rawValue { return "Skipped" }
+        if let d = s.durationSeconds { return "\(d) sec" }
+        let weight = s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.converted(to: unit).display
+        switch (weight, s.reps) {
+        case let (w?, r?): return "\(w) × \(r)"
+        case let (w?, nil): return w
+        case let (nil, r?): return "\(r) reps"
+        case (nil, nil): return "—"
+        }
+    }
+
+    // MARK: - Data
+
+    private func reload() {
+        do {
+            session = try Projector.session(sessionId, in: store.context)
+            if let vid = session?.versionId, let day = session?.dayIndex {
+                version = try Projector.version(vid, in: store.context)
+                if let json = version?.programJson, plan.isEmpty {
+                    plan = SetSequence.plan(program: try CoreBridge.program(json: json), dayIndex: day)
+                }
+            }
+            logged = try store.sets(in: sessionId)
+            activities = try store.activities(in: sessionId)
+            lastLogged = logged.filter { !$0.voided }.max { $0.loggedAt < $1.loggedAt }
+
+            let voids = try store.sessionVoids(sessionId: sessionId)
+            let newest = try store.newestSetLoggedSeq(sessionId: sessionId)
+            hideLastLogged = UndoHold.hidesLastLogged(newestLoggedSeq: newest, voids: voids)
+            let byId = Dictionary(logged.map { ($0.eventId, $0) }, uniquingKeysWith: { a, _ in a })
+            let found = UndoHold.find(
+                newestLoggedSeq: newest, voids: voids,
+                targetKind: { byId[$0]?.kind },
+                targetPlanned: { id in byId[id].flatMap { SetProgress.planned(for: $0.slotRef, setIndex: $0.setIndex, in: plan) } },
+                isCovered: { SetSequence.isLogged($0, in: logged) })
+            hold = found
+            holdHasValues = false
+            if let found, let target = byId[found.targetId], target.status == SetStatus.done.rawValue {
+                holdHasValues = true
+                if !drafts.hasDraft(key: found.planned.id) {
+                    drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target))
+                }
+            }
+            if let p = picked, SetSequence.isLogged(p, in: logged) { picked = nil }
+            suggestion = suggestion(for: nowItem)
+
+            if let state = signpostState, lastLogged?.eventId != signpostPreviousId {
+                Log.signposter.endInterval("logSet", state)
+                signpostState = nil
+            }
+        } catch {
+            saveError = "Couldn't load the session: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoredWeight(_ s: SetView) -> String? {
+        s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.converted(to: unit).storageString
+    }
+
+    private func restoredReps(_ s: SetView) -> String? {
+        (s.durationSeconds ?? s.reps).map(String.init)
+    }
+
+    private func lastTime(_ item: NowItem) -> SetView? {
+        let index: Int = if case .planned(let p) = item { p.setIndex } else { adHocIndex(item.exerciseName) }
+        return try? store.lastTime(exercise: item.exerciseName, setIndex: index, excluding: sessionId)
+    }
+
+    private func adHocIndex(_ name: String) -> Int {
+        logged.filter { $0.exerciseName == name && $0.kind != .warmup && !$0.voided }.count
+    }
+
+    /// Weight from the previous done set of the same exercise in this session,
+    /// else from last time; reps from a reps or seconds target's low end, else
+    /// from the previous set.
+    private func suggestion(for item: NowItem?) -> Suggestion {
+        guard let item else { return Suggestion() }
+        var s = Suggestion()
+        let inSession = logged.last {
+            $0.exerciseName == item.exerciseName && !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue
+        }
+        let previous = inSession ?? lastTime(item)
+        if let p = previous, let load = p.load, let w = Weight(text: load, unit: p.weightUnit) {
+            s.weight = w.converted(to: unit).storageString
+            s.weightSource = inSession != nil ? .thisSession : .lastTime(p.loggedAt)
+        }
+        if case .planned(let p) = item {
+            switch p.target {
+            case .reps(let q):
+                s.reps = "\(q.lo)"
+                s.repsFromTargetLow = true
+            case .seconds(let q):
+                s.reps = "\(q.lo)"
+            default:
+                s.reps = previous?.reps.map(String.init) ?? ""
+            }
+        } else {
+            s.reps = (item.isTimed ? previous?.durationSeconds : previous?.reps).map(String.init) ?? ""
+        }
+        return s
+    }
+
+    // MARK: - Writes
+
+    /// Log set and the warm-up/extra menu: capture the values on screen now.
+    private func logTapped(_ item: NowItem, kind: SetKind) {
+        let key = item.draftKey
+        startWrite(.log(item, kind,
+                        weight: drafts.value(for: key, field: .weight, suggestion: suggestion.weight),
+                        reps: drafts.value(for: key, field: .reps, suggestion: suggestion.reps),
+                        sessionId: sessionId))
+    }
+
+    private func retry() {
+        guard let action = pendingRetry else { return }
+        startWrite(action)
+    }
+
+    /// The guard: rejected while locked; otherwise locks before the write.
+    private func startWrite(_ action: PendingRetry) {
+        guard !locked else {
+            Log.session.notice("tap ignored by the lock session=\(sessionId, privacy: .public)")
+            return
+        }
+        locked = true
+        perform(action)
+    }
+
+    private func unlockAfterCooldown() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            locked = false
+        }
+    }
+
+    private func succeeded() {
+        successCount += 1
+        saveError = nil
+        pendingRetry = nil
+        unlockAfterCooldown()
+    }
+
+    private func failed(_ action: PendingRetry, _ error: Error) {
+        errorCount += 1
+        saveError = "Not saved: \(error.localizedDescription)"
+        pendingRetry = action
+        locked = false
+        if let state = signpostState {
+            Log.signposter.endInterval("logSet", state)
+            signpostState = nil
+        }
+    }
+
+    /// One write, checked against fresh data in the same main-actor step.
+    private func perform(_ action: PendingRetry) {
+        do {
+            switch action {
+            case .log(let item, let kind, let weightText, let repsText, _):
+                let fresh = try store.sets(in: sessionId)
+                if case .planned(let p) = item, !SetProgress.shouldWrite(p, kind: kind, logged: fresh) {
+                    Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
+                    successCount += 1
+                    pendingRetry = nil
+                    saveError = nil
+                    unlockAfterCooldown()
+                    return
+                }
+                signpostPreviousId = lastLogged?.eventId
+                signpostState = Log.signposter.beginInterval("logSet", id: Log.signposter.makeSignpostID())
+                try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, repsText: repsText,
+                                                      fresh: fresh)))
+                drafts.commit(key: item.draftKey, kind: kind == .prescribed ? .prescribed : kind)
+                succeeded()
+
+            case .undo(let eventId, _):
+                guard let target = try store.setView(eventId: eventId), !target.voided else {
+                    succeeded() // already voided: nothing to do
+                    return
+                }
+                try store.append(.setVoided(TargetEvent(targetEventId: eventId, reason: VoidReason.undo.rawValue)))
+                if target.kind == .prescribed {
+                    picked = nil
+                    adHoc = nil
+                }
+                succeeded()
+
+            case .skip(let p, _):
+                let fresh = try store.sets(in: sessionId)
+                guard SetProgress.shouldWrite(p, kind: .prescribed, logged: fresh) else {
+                    Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
+                    succeeded()
+                    return
+                }
+                try store.append(.setLogged(skipEvent(p)))
+                drafts.commit(key: p.id, kind: .prescribed)
+                succeeded()
+
+            case .activity(let a):
+                try store.append(.activityLogged(a))
+                succeeded()
+
+            case .finish:
+                try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
+                succeeded()
+                dismiss()
+            }
+        } catch {
+            failed(action, error)
+        }
+    }
+
+    private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, repsText: String, fresh: [SetView]) -> SetLogged {
+        let number = Int(repsText.trimmingCharacters(in: .whitespaces))
+        let weight = Weight(text: weightText, unit: unit)
+        let performed = Performed(reps: item.isTimed ? nil : number, load: weight?.storageString, unit: unit,
+                                  durationSeconds: item.isTimed ? number : nil, distance: nil, rpe: nil,
+                                  status: .done, note: nil)
+        switch item {
+        case .planned(let p):
+            let index: Int = switch kind {
+            case .prescribed, .warmup: p.setIndex
+            case .extra: p.setCount + fresh.filter { $0.slotRef == p.slotRef && $0.kind == .extra }.count
+            }
+            return SetLogged(
+                sessionId: sessionId, versionId: version?.versionId, dayIndex: session?.dayIndex,
+                slotRef: p.slotRef, memberIndex: p.memberIndex, roundIndex: p.roundIndex, setIndex: index,
+                setKind: kind, exerciseName: p.exerciseName,
+                setGroupIndex: kind == .prescribed ? p.setGroupIndex : nil,
+                techniqueKind: kind == .prescribed && p.isDropSet ? "drop_set" : nil,
+                performed: performed,
+                prescriptionSnapshot: kind == .prescribed
+                    ? version.flatMap { CoreBridge.snapshot(programJson: $0.programJson, slot: p.slotRef) } : nil)
+        case .adHoc(let name, _):
+            let index = fresh.filter { $0.exerciseName == name && $0.kind != .warmup }.count
+            return SetLogged(
+                sessionId: sessionId, versionId: version?.versionId, dayIndex: session?.dayIndex,
+                slotRef: nil, memberIndex: nil, roundIndex: index, setIndex: index,
+                setKind: kind == .prescribed ? .extra : kind, exerciseName: name,
+                setGroupIndex: nil, techniqueKind: nil, performed: performed, prescriptionSnapshot: nil)
+        }
+    }
+
+    /// The prescribed event with status skipped and no values (glance pass §4).
+    private func skipEvent(_ p: PlannedSet) -> SetLogged {
+        SetLogged(
+            sessionId: sessionId, versionId: version?.versionId, dayIndex: session?.dayIndex,
+            slotRef: p.slotRef, memberIndex: p.memberIndex, roundIndex: p.roundIndex, setIndex: p.setIndex,
+            setKind: .prescribed, exerciseName: p.exerciseName, setGroupIndex: p.setGroupIndex,
+            techniqueKind: p.isDropSet ? "drop_set" : nil,
+            performed: Performed(reps: nil, load: nil, unit: unit, durationSeconds: nil, distance: nil, rpe: nil,
+                                 status: .skipped, note: nil),
+            prescriptionSnapshot: version.flatMap { CoreBridge.snapshot(programJson: $0.programJson, slot: p.slotRef) })
+    }
+}

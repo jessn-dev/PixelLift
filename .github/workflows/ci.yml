@@ -1,0 +1,94 @@
+# Build and test. Rust checks run on GitHub's Linux runners; everything that
+# needs Xcode runs on the self-hosted Mac runner (labels: self-hosted, macOS,
+# ARM64). UI tests run on pushes to main and on manual runs.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ui_tests:
+        description: Run the UI tests
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROJECT: ios/WorkoutApp/WorkoutApp.xcodeproj
+  SCHEME: WorkoutApp
+  # The scheme's iOS 27.2 simulator on the runner Mac.
+  DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro Max,OS=27.2
+  DERIVED_DATA: ios/build/ci
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  ios:
+    name: iOS build and unit tests
+    needs: rust
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Rust core for iOS (xcframework and Swift bindings)
+        run: ./scripts/build-xcframework.sh
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project "$PROJECT" -scheme "$SCHEME" -destination "$DESTINATION" \
+            -only-testing:WorkoutAppTests -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$DERIVED_DATA/unit.xcresult" | tail -n 40
+      - name: Release build has no debug fixtures
+        run: |
+          set -o pipefail
+          xcodebuild build -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -destination "$DESTINATION" -derivedDataPath "$DERIVED_DATA-release" -quiet
+          APP="$DERIVED_DATA-release/Build/Products/Release-iphonesimulator/WorkoutApp.app"
+          test -d "$APP"
+          if find "$APP" -name '*.xlsx' | grep -q .; then
+            echo "::error::Release build contains .xlsx fixtures"; exit 1
+          fi
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-xcresult
+          path: ${{ env.DERIVED_DATA }}/unit.xcresult
+          retention-days: 7
+
+  ui:
+    name: iOS UI tests
+    needs: ios
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.ui_tests)
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Rust core for iOS
+        run: ./scripts/build-xcframework.sh
+      - name: UI tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project "$PROJECT" -scheme "$SCHEME" -destination "$DESTINATION" \
+            -only-testing:WorkoutAppUITests -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$DERIVED_DATA/ui.xcresult" | tail -n 60
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-xcresult
+          path: ${{ env.DERIVED_DATA }}/ui.xcresult
+          retention-days: 7
