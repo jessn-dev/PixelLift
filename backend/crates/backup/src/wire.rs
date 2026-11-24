@@ -20,10 +20,11 @@ pub const MAX_EVENTS_PER_REQUEST: usize = 500;
 /// Largest request body the Lambda accepts (D11: about 1 MB per call).
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
-/// Largest payload stored as one item. Provisional: it sits under DynamoDB's
-/// 400 KB item limit with room for the other attributes. The real cap is fixed
-/// after measuring the largest `ProgramVersionSaved` from a TestFlight export
-/// (design, "Also during the gate"). Client-side stubs (D10) arrive in M6.2.
+/// Largest payload stored as one item. It sits under DynamoDB's 400 KB item
+/// limit with room for the other attributes. Measured 2026-11-24: the largest
+/// real `ProgramVersionSaved` payload is 14.1 KB (the author's 3-day program),
+/// so the cap leaves about 25x headroom (design, "Data model"). Events over it
+/// become client-side stubs (D10) from M6.2.
 pub const MAX_PAYLOAD_BYTES: usize = 350 * 1024;
 
 #[derive(Debug, Deserialize)]

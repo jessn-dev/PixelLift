@@ -53,6 +53,11 @@ All notable changes to this project are recorded here, newest first.
 * `.gitignore`: Terraform state, plans, `.terraform/` and `terraform.tfvars`.
 * `docs/designs/epic1b_aws_backup.md`: finished slice 0 items ticked. The cross-build risk is marked as checked.
 
+#### Decided (Epic 1b stub cap)
+
+* The largest real `ProgramVersionSaved` payload is 14.1 KB: the author's 3-day program, rebuilt with the core's own import in a scratch crate outside the repo. The stub cap stays at 350 KB, about 25 times that. The measurement table is in the design under "Stub cap".
+* Capacity note for M6.2: a 14 KB event uses more than the table's 10 write units per second. It relies on burst capacity, and a first backup takes several minutes. This gets checked in the one-year upload test.
+
 #### Added (Adaptive Training docs; docs only, the M5 clock is not affected)
 
 * `docs/Adaptive Training/`: the Adaptive Training PRD (PDF), its decision tree, and mockups of the daily effort, expanded exercise, recommendation, performance history and spreadsheet overview screens. The files keep the earlier PixelGrind name.

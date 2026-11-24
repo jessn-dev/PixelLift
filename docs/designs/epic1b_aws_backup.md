@@ -376,7 +376,18 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 Also during the gate, none of which touch protected code:
 
-*   [ ] Measure the largest real `ProgramVersionSaved` from a TestFlight export (kept out of git) and fix the stub cap.
+*   [x] Measure the largest real `ProgramVersionSaved` and fix the stub cap (2026-11-24, see "Stub cap" below).
+
+**Stub cap (measured 2026-11-24).** The payload was rebuilt from the source spreadsheets with the core's own `parse_spreadsheet` and `build_program`, in a scratch crate outside the repo, so protected code was not touched. This is the same payload the Review screen saves when no row is edited. Only the author's program parses with today's recognizer; the LiftVault files and the old `.ods` files report "unsupported layout".
+
+| Source | Payload | `program_json` | `parse_report_json` | Days |
+| :--- | ---: | ---: | ---: | ---: |
+| The author's 12-week program (`.xlsx`, full and trimmed) | 14.1 KB | 11.4 KB | 0.5 KB | 3 |
+| `broken_program.xlsx` (test fixture) | 7.1 KB | 4.1 KB | 1.8 KB | 2 |
+
+*   **Decided:** the cap stays at 350 KB (`MAX_PAYLOAD_BYTES`), about 25 times the largest real payload. A 7-day program with three times as many rows would still be about 100 KB.
+*   **Check later:** an edited program in a real TestFlight export can be somewhat larger. Re-measure if a future recognizer accepts much bigger files.
+*   **Capacity note for M6.2:** one write unit covers 1 KB, so a 14 KB event uses 14 of the table's 10 write units per second. This relies on DynamoDB burst capacity (up to 300 seconds of unused capacity). A first backup of about 5,000 small events needs about 5,000 write units, so it takes several minutes at 10 per second. Throttled batches come back as unprocessed items or a throughput error. The Lambda then returns 503 or 500, and the client's backoff resends. Check this in the M6.2 one-year upload test before raising capacity (still within the 25 free units).
 *   [x] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(` (2026-11-24).
 
 **After the M5 gate passes**
