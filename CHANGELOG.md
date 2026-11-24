@@ -11,6 +11,10 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Added (Adaptive Training docs; docs only, the M5 clock is not affected)
+
+* `docs/Adaptive Training/`: the Adaptive Training PRD (PDF), its decision tree, and mockups of the daily effort, expanded exercise, recommendation, performance history and spreadsheet overview screens. The files keep the earlier PixelGrind name.
+
 #### Added (Epic 1b design; docs only, the M5 clock is not affected)
 
 * `docs/designs/epic1b_aws_backup.md`: the Epic 1b AWS backup and restore design. It lists the RFC points it supersedes; the RFC is not edited.
