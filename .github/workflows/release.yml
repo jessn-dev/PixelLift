@@ -8,6 +8,11 @@
 #
 # The first upload starts the M5 2-week clock (glance pass D1). Each run also
 # writes the E6 checksum inventory to paste into that build's CHANGELOG entry.
+#
+# Signing: the archive is built unsigned, so the runner never needs the local
+# keychain (a background runner service cannot use it: errSecInternalComponent).
+# The export step signs with Apple's cloud-managed distribution certificate,
+# which needs an API key with the Admin role.
 name: Release to TestFlight
 
 on:
@@ -16,6 +21,10 @@ on:
       notes:
         description: What changed in this build (for the CHANGELOG)
         required: false
+      upload:
+        description: Upload to TestFlight (off = sign and export only, to test the pipeline without a build)
+        type: boolean
+        default: true
 
 concurrency:
   group: release
@@ -62,24 +71,33 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath "$BUILD_DIR/WorkoutApp.xcarchive" \
             -derivedDataPath "$BUILD_DIR/dd-archive" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
           ARCHIVED="$BUILD_DIR/WorkoutApp.xcarchive/Products/Applications/WorkoutApp.app"
           if find "$ARCHIVED" -name '*.xlsx' | grep -q .; then
             echo "::error::Archive contains .xlsx fixtures"; exit 1
           fi
 
-      - name: Export and upload to TestFlight
+      - name: Sign with the cloud certificate, then export (and upload)
+        env:
+          UPLOAD: ${{ inputs.upload }}
         run: |
           set -o pipefail
+          OPTIONS=ios/ExportOptions.plist
+          if [ "$UPLOAD" != "true" ]; then OPTIONS=ios/ExportOptions-local.plist; fi
+          echo "Export options: $OPTIONS"
           xcodebuild -exportArchive -archivePath "$BUILD_DIR/WorkoutApp.xcarchive" \
-            -exportOptionsPlist ios/ExportOptions.plist -exportPath "$BUILD_DIR/export" \
+            -exportOptionsPlist "$OPTIONS" -exportPath "$BUILD_DIR/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
+          if [ "$UPLOAD" != "true" ]; then
+            IPA=$(find "$BUILD_DIR/export" -name '*.ipa' | head -1)
+            test -n "$IPA" || { echo "::error::No .ipa exported"; exit 1; }
+            rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa" && unzip -q "$IPA" -d "$RUNNER_TEMP/ipa"
+            codesign -dvv "$RUNNER_TEMP/ipa/Payload/WorkoutApp.app" 2>&1 | grep -E 'Authority|TeamIdentifier'
+            echo "Signed and exported locally; nothing uploaded."
+          fi
 
       - name: Checksum inventory (E6)
         env:
@@ -96,7 +114,13 @@ jobs:
           retention-days: 90
 
       - name: Summary
+        env:
+          UPLOAD: ${{ inputs.upload }}
         run: |
+          if [ "$UPLOAD" != "true" ]; then
+            echo "### Build $BUILD_NUMBER signed and exported (not uploaded)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "### TestFlight build $BUILD_NUMBER uploaded" >> "$GITHUB_STEP_SUMMARY"
           echo "Paste the inventory artifact into the CHANGELOG entry for this build." >> "$GITHUB_STEP_SUMMARY"
 
