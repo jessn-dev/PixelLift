@@ -336,7 +336,7 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 *   The backend is a separate Cargo workspace. Adding its crates to the root workspace (Cargo.toml:3) would change the shared `Cargo.lock`, and that can move the `serde` versions `core` compiles against without changing any hashed file.
 *   `contracts/` fixtures are read by both the Swift tests and the Rust tests. They cover an event type the Lambda has never seen, upper- and lower-case IDs, a partial `BatchWriteItem` result and an oversized event.
 
-**Build risk.** Cross-compiling for arm64 Linux from the Mac with `cargo lambda` uses zig, which may fail on `aws-lc-rs` (verify). Fallbacks: build `rustls` with `ring`, or build inside a local container. Neither costs AWS money.
+**Build risk.** Cross-compiling for arm64 Linux from the Mac with `cargo lambda` uses zig, which may fail on `aws-lc-rs`. Fallbacks: build `rustls` with `ring`, or build inside a local container. Neither costs AWS money. *Checked 2026-11-24: `cargo lambda build --release --arm64` (cargo-lambda 1.9.2, zig 0.17.1) builds both functions with `aws-lc-rs`; each zip is about 4.5 MB.*
 
 ## Deploy and CI
 
@@ -360,13 +360,13 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 **Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
 
 *   [ ] Create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection.
-*   [ ] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy.
-*   [ ] Terraform definitions for both stacks, local state.
+*   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
+*   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
 *   [ ] DynamoDB table, provisioned, within Always Free.
 *   [ ] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip.
 *   [ ] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role.
 *   [ ] Optional SNS email.
-*   [ ] Runbooks: deploy, kill switch, drill, re-enable.
+*   [x] Runbooks: account setup, deploy, kill switch and re-enable, drill (`docs/runbooks/`, 2026-11-24).
 *   [ ] A signed test request from the laptop with a synthetic diary.
 *   [ ] Kill-switch tests:
     *   [ ] An idle period does not trigger the kill switch.
@@ -377,7 +377,7 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 Also during the gate, none of which touch protected code:
 
 *   [ ] Measure the largest real `ProgramVersionSaved` from a TestFlight export (kept out of git) and fix the stub cap.
-*   [ ] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(`.
+*   [x] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(` (2026-11-24).
 
 **After the M5 gate passes**
 

@@ -1,0 +1,34 @@
+variable "region" {
+  description = "The one AWS region for every PixelLift resource. Must match the data stack."
+  type        = string
+}
+
+variable "table_name" {
+  description = "The backup table created by the data stack."
+  type        = string
+  default     = "pixellift-backup"
+}
+
+variable "backup_zip" {
+  description = "The backup Lambda zip built by `cargo lambda build --release --arm64 --output-format zip`."
+  type        = string
+  default     = "../../target/lambda/backup/bootstrap.zip"
+}
+
+variable "kill_switch_zip" {
+  description = "The kill-switch Lambda zip, built the same way."
+  type        = string
+  default     = "../../target/lambda/kill-switch/bootstrap.zip"
+}
+
+variable "kill_switch_threshold" {
+  description = "Backup Lambda invocations in 5 minutes that trip the kill switch (D16). The drill lowers it to 10 and puts it back."
+  type        = number
+  default     = 100
+}
+
+variable "alarm_email" {
+  description = "Optional address for alarm emails (alarms 1-3). Empty: no SNS topic is created."
+  type        = string
+  default     = ""
+}

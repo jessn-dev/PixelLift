@@ -1,0 +1,54 @@
+# Epic 1b backend checks: format, lint, tests and Terraform validation.
+# This workflow holds no AWS credentials and never deploys (D17): deploys are
+# manual from the laptop (docs/runbooks/deploy.md) until remote state is
+# approved under D15.
+name: Backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', 'contracts/**', '.github/workflows/backend.yml']
+  pull_request:
+    paths: ['backend/**', 'contracts/**', '.github/workflows/backend.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the toolchain from backend/rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+      - run: terraform fmt -recursive -check backend/infra
+      - name: Validate both stacks
+        run: |
+          for stack in data code; do
+            terraform -chdir=backend/infra/$stack init -backend=false -input=false
+            terraform -chdir=backend/infra/$stack validate
+          done
