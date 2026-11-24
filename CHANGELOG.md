@@ -11,6 +11,10 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-23
 
+#### Added (app icon)
+
+* PixelLift logo (pixel dumbbell with an orange progress cell) as the app icon: `AppIcon-1024.png` (light), `-dark.png` (same image; the background is already dark) and `-tinted.png` (light grey dumbbell, white progress cell, on black) in `Assets.xcassets/AppIcon.appiconset`. Rendered pixel-exact from the 1254 px source (`docs/brand/pixellift-logo-source.png`) by `scripts/make-app-icon.swift`: nearest-neighbour sampling, colours snapped to the logo's three, and edges snapped to straight rectangles, so there are no soft or jagged edges. The app builds with no asset warnings.
+
 #### Added (repository and pipelines)
 
 * Private GitHub repository `jessn-dev/PixelLift`; first commit.
