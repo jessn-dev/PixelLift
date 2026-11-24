@@ -1,0 +1,428 @@
+# Epic 1b: AWS Backup and Restore
+
+*   **Author:** Jesse Ngolab
+*   **Status:** Proposed
+*   **Date:** 2026-11-24
+*   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
+*   **Related designs:** [epic1_import_and_offline_logging.md](./epic1_import_and_offline_logging.md) (Epic 1, which this builds on). Reviewer findings: `concepts_brief.md`. Decision record: `epic1b_decisions.md` (D4-D20, answered 2026-11-24).
+*   **Supersedes these RFC points** (author decisions D1-D20, 2026-11-24). The RFC itself is not edited.
+    1. **Wire format** (RFC:355). The upload is the existing `DiaryFile.Event`, not the five-field envelope. The envelope cannot drive a restore because it has no `seq`, time or time zone (D6).
+    2. **What is uploaded** (RFC:427, :538). Every `EventRecord` is uploaded, including unknown events, `SetVoided` and skips, not only logged sets and program versions. Projections are rebuilt from all event types.
+    3. **Sort key** (RFC:354, :569). The sort key is the event ID, a UUIDv7 made on the phone and stored in lower case. It is not a ULID, and its order is not diary order. `seq` is stored as a number attribute and is used only for ordering.
+    4. **One writer** (RFC:370). "One writer, so conflicts can't happen" does not hold. iCloud device restore, logging before sign-in, an old phone and a shared phone can each put two diaries in one partition. A diary ID check and an Apple ID binding guard against it (D7).
+    5. **Reserved concurrency 1** (RFC:502, :554). The backup Lambda is left unreserved. The kill switch sets 0, and re-enabling removes the setting (D4).
+    6. **SSM "killed" flag** (RFC:339, :552). Dropped. The infrastructure code never declares concurrency, so a deploy cannot undo the kill switch (D5).
+    7. **Alarm window** (RFC:335, :549). 5 minutes at about 100 calls, not 1 hour at 300-500 (D16).
+    8. **Kill-switch trigger** (RFC:343, :550-551). The alarm invokes the kill-switch Lambda directly. SNS is used only for the optional email.
+    9. **Batch size** (RFC:538, :540). Up to about 500 events or 1 MB per call. The Lambda splits them into `BatchWriteItem` batches of 25 (D11).
+    10. **IaC tool and shared crate** (RFC:428, :241, :355). Terraform with local state, not SAM or CDK (D13). No Rust crate is shared with the app; golden JSON fixtures in `contracts/` replace it (D14).
+    11. **Request signing** (RFC:350, Q19). SigV4 in Swift with CryptoKit, in a new `Backup/` folder, not Rust `aws-sigv4` through UniFFI (D12).
+    12. **Cost target** (RFC:429, :501, :556). Every service shows exactly $0.00 in Cost Explorer with credits and refunds excluded, not "a $1 budget alarm" (D15).
+    13. **Restore** (RFC:427, :541, Q5). Restore is in scope: in-app, paged through the Lambda, into an empty app only (D8, D20).
+    14. **Staging** (RFC:501, :566-570). Backend-only slice 0 is built during the Epic 1 M5 gate (D17), deployed by hand from the laptop. The 1b TestFlight build gets its own 2-week gate from M7 (D18).
+*   **Also supersedes in the Epic 1 design:** `Meta.lastUploadedSeq` through a SchemaV2 migration (Epic 1 design :1625). 1b makes no SwiftData schema change; the upload position lives in a backup-owned file and on the server (D9).
+
+--------------------------------------------------------------------------------
+
+## Overview
+
+Epic 1b adds a one-way backup of the phone's diary to AWS and a restore onto a new or reset phone. The phone is the only writer. Data comes back only when the user explicitly restores.
+
+The main purpose is learning AWS end to end: IAM, a Rust Lambda, DynamoDB modelling, Cognito sign-in, CloudWatch alarms, cost control and one infrastructure-as-code tool. A second purpose is a portfolio project that shows AWS infrastructure, security and automation. The users are the author and family members, each with their own Apple ID, on an allowlist.
+
+1b does not fill a data-safety gap. Epic 1 already ships Export my data, Restore from file into an empty store, Rebuild projections and the launch diary check, and the store is in iCloud device backup. So 1b is judged by what it teaches, and it must never put the local diary at risk.
+
+## The rule above every other rule: no spending before monetization
+
+The app earns nothing yet, so AWS must cost nothing.
+
+1. Design and test locally first.
+2. Provision nothing until its cost under D15 is checked. No service is assumed free.
+3. No S3 bucket of any kind until its cost meets D15. Terraform state stays local and the Lambda zip is uploaded directly.
+4. No real diary data is uploaded until the identity spike (D1-D3) has fixed the partition key.
+5. Paid infrastructure comes only when it is funded.
+
+Choosing AWS as the backend does not mean paying for AWS today.
+
+## Glossary
+
+*   **Diary:** the phone's `EventRecord` rows, in `seq` order.
+*   **Event ID:** a UUIDv7 made on the phone. The only identity that crosses systems. Stored in lower case.
+*   **`seq`:** the event's position in the diary. Used only for ordering, never as a key.
+*   **Diary ID:** the event ID of the `seq` 1 event. It exists in every store and survives export and restore.
+*   **Identity ID:** the Cognito identity ID. The partition key, if the spike passes (D2).
+*   **Apple `sub`:** Apple's user identifier.
+*   **User-pool `sub`:** the Cognito user pool's user identifier. The partition key under the spike fallback.
+*   **High-water mark:** the highest `seq` up to which the server holds every event with no gap.
+*   **Stub:** a server item that stands in for an event too big to store (D10).
+*   **Entries waiting:** events above the high-water mark. The app says "entries", never "events" or "sets".
+*   **Backup paused:** the kill switch is on.
+*   **No duplicates:** one item per event ID, and each `seq` appears once in the partition.
+*   **Slice 0:** the backend-only build allowed during the M5 gate (D17).
+*   **Protected code:** `Storage/`, `core/`, `ffi/` and diary-writer files. Changing any of them restarts the 2-week clock (glance_log_put_down.md:421).
+
+## Goals and non-goals
+
+**Goals**
+
+*   **G1.** Exercise each AWS skill end to end: IAM, a Rust Lambda (`provided.al2023`, arm64), DynamoDB modelling, Cognito sign-in, CloudWatch alarms, cost control and Terraform.
+*   **G2.** One-way backup of every diary event, including unknown events, `SetVoided` and skips. Uploads are batched, retried and idempotent.
+*   **G3.** Restore onto a fresh phone. Pass when the two exports are equal after removing `exportedAt`, `appVersion` and `coreVersion`, and DiaryCheck reports Match.
+*   **G4.** AWS costs exactly $0.00 under D15.
+*   **G5.** The kill switch stops runaway use automatically, and the drill passes as written.
+*   **G6.** Only allowlisted family members get in. A refused sign-in never reaches the Lambda and never counts toward the alarm.
+*   **G7.** The sign-in design does not block later App Store account deletion and Apple token revocation.
+*   **G8.** 1b ships with no SwiftData schema migration. No 1b code touches protected code before the M5 gate passes.
+
+**Non-goals**
+
+*   Merging two diaries, multi-device sync, and real-time or two-way sync.
+*   Account deletion, Apple token revocation and open sign-up. These are later App Store work, but their paths stay open.
+*   Server-side parsing of domain types. The Lambda checks only the event's structure.
+*   Sharing Rust types between the Lambda and `core/` or `ffi/`.
+*   API Gateway, S3 (as backup storage, artifact storage or remote state, until D15 allows it), Secrets Manager, KMS customer-managed keys, VPC, a custom domain, SES and email/password sign-in.
+*   Deploying infrastructure from GitHub Actions, until remote state is approved under D15.
+
+## Architecture
+
+```
+iPhone                                   AWS (one region)
+──────                                   ────────────────
+Diary (SwiftData, unchanged)
+  │ read-only sync reader
+  ▼
+Backup/ ── SigV4 (CryptoKit) ──► Lambda Function URL (auth AWS_IAM)
+  │   credentials from Cognito         │ rejects unsigned and
+  │   (identity pool, D1-D3)           │ non-allowlisted calls
+  │                                    ▼                before the function runs
+  │                               backup Lambda (Rust) ──► DynamoDB table
+  │                                    │                   (provisioned, no auto scaling)
+  │                                    ▼
+  │                               CloudWatch: Invocations alarm (5 min, ~100)
+  │                                    │ invokes directly
+  │                                    ▼
+  │                               kill-switch Lambda ──► sets backup Lambda
+  │                                                      reserved concurrency to 0
+Application Support/Backup/state.json   (optional SNS email on alarm)
+```
+
+Two planes, so a failure in one never costs data or money:
+
+*   **Data plane:** Cognito, IAM and provisioned DynamoDB. IAM rejections are not billed, and provisioned capacity throttles instead of billing (verify). This plane cannot run up a bill.
+*   **Learning plane:** the backup Lambda, alarms, the kill switch, SNS and Budgets. Losing any of it never loses data.
+
+The app keeps working if the whole backend is deleted (RFC:378).
+
+## Identity and sign-in (D1-D3)
+
+**Decided: spike first.** The partition key is permanent from the first write. Changing it later orphans every backup, and `prevent_destroy` cannot help. So no real diary data is uploaded until the spike has fixed it.
+
+The design keeps two sign-in packages open:
+
+*   **Package A:** a Cognito user pool with Sign in with Apple, plus an identity pool. Backup runs silently using refresh tokens. If the identity ID does not reach the Lambda, the app sends the user-pool ID token in a header, and the Lambda checks it against the pool's JWKS with `aud` and `iss` pinned. Allowlist: an `invited` group with role mapping, no default role, and `AmbiguousRoleResolution = Deny`.
+*   **Package B:** an identity pool that federates Apple directly. The user sees Apple's native sheet, with one Face ID tap per backup (a manual "Back up now", or right after "Finish session"). Allowlist: identity-pool rules on the Apple `sub`, one per person, kept in the infrastructure code.
+
+**Spike (first task of M6, after the M5 gate).** Sign one request from the simulator to an echo Lambda and log the raw Function URL event.
+
+*   **Pass:** `requestContext.authorizer.iam.cognitoIdentity` holds an identity ID, and its pool ID is the project's pool. Partition key = that identity ID. The author then picks A or B: silent backup or the native sheet.
+*   **Fail:** package A with the header fallback. Partition key = the user-pool `sub`.
+*   Also clear the 403 checkpoints: `lambda:InvokeFunctionUrl`, `lambda:InvokeFunction` with the `lambda:InvokedViaFunctionUrl` condition, and the identity pool's session policy (RFC:352).
+
+Under every outcome:
+
+*   The partition key comes only from the authenticated caller. The request body carries no user ID the server trusts.
+*   Guest identities and the basic (classic) flow are off.
+*   The callable role allows only `lambda:InvokeFunctionUrl` on the one function, with `lambda:FunctionUrlAuthType = AWS_IAM`.
+*   The allowlist is never keyed on email. Hide My Email produces relay addresses.
+*   Cognito stays on a tier with a free allowance for this user count; no Plus features (verify).
+
+## Data model
+
+One DynamoDB table, explicitly named, with `prevent_destroy`.
+
+*   **Capacity:** provisioned, no auto scaling, no secondary index. The always-free allowance is 25 read and 25 write units per region across all tables. Start at 10 and 10, so a later table never breaks the allowance. Auto scaling would also add about 4 alarms against the 10 free ones.
+*   **Partition key `pk`:** the identity from D2.
+*   **Sort key `sk`:** the event ID in lower case, or `#head` for the head item.
+
+**Event item** (D6). Field names are snake_case, as in the export file.
+
+| Attribute | Type | Meaning |
+| :--- | :--- | :--- |
+| `pk` | S | Identity (D2). |
+| `sk` | S | Event ID, lower case. Swift writes upper case and the Rust `uuid` crate writes lower case, so the Lambda stores one form, or a retry creates a duplicate. |
+| `seq` | N | Diary order. |
+| `type` | S | Event type, stored as sent. The Lambda never rejects an unknown type. |
+| `schema_version` | N | Never rejected for being newer than the Lambda knows. |
+| `created_at_utc` | S | As in the export file (millisecond precision). |
+| `tz_offset_minutes` | N | As in the export file. |
+| `payload` | S | The payload as an exact string, so it comes back byte for byte. Never stored as a map (`M`). |
+| `stub` | BOOL | Present and true only on a stub (D10). A stub has no `payload`. |
+
+**Head item** (`sk = #head`), one per partition:
+
+| Attribute | Meaning |
+| :--- | :--- |
+| `diary_id` | The diary this partition holds (D7). Set by the first upload, which must start at `seq` 1. |
+| `high_water_seq` | The high-water mark. The server's answer is the source of truth (D9). |
+| `format` / `format_version` | `pixellift-backup` / 1 (D6). The app ships as PixelLift because the name PixelGrind was taken on the App Store. |
+
+**Wire format.** A request or a downloaded page is `{format, format_version, diary_id, events: [...]}`. Each event is a `DiaryFile.Event` (Domain/DiaryFile.swift:25-33). Restore builds a `DiaryFile` from the pages and runs the existing `validate()` and `EventStore.restore(from:)`, so there is no new replay code.
+
+## Backend API
+
+One Rust Lambda behind one Function URL with auth `AWS_IAM`. Paths are versioned from the start, so a later `DELETE /v1/account` is an addition, not a change.
+
+**`POST /v1/events`: upload** (D11)
+
+*   Body: up to about 500 events or 1 MB, with contiguous `seq` values starting at the client's high-water mark + 1.
+*   The Lambda checks structure only: required fields present, `seq` contiguous, the request's `diary_id` equals the head's. It splits the events into `BatchWriteItem` batches of 25 and retries `UnprocessedItems` with backoff inside its own time limit. Writes are plain overwrites; event IDs make retries safe.
+*   After every item is stored, it moves the head with a conditional update: set `high_water_seq` to the request's last `seq` only if the current value is at least the first `seq` minus 1. The high-water mark therefore never passes a gap.
+*   Responses:
+    *   **200:** every item stored. Returns `high_water_seq`.
+    *   **409:** the partition already holds a different diary (D7). Nothing is stored.
+    *   **412:** the request does not start at the server's high-water mark + 1, for example because the head is missing and the request does not start at `seq` 1. Returns the server's `high_water_seq`. The client moves to it and resends.
+    *   **5xx:** not every item was stored. The client resends the whole request later. That is safe because writes are idempotent.
+*   Limits to pin in slice 0: the Lambda timeout, memory (start at 128 MB), and the 6 MB Function URL payload limit (verify).
+
+**`GET /v1/head`:** returns `diary_id` and `high_water_seq`. Used at sign-in (D7) and before the first upload.
+
+**`GET /v1/events?after=<token>`: restore** (D20)
+
+*   Returns one page of items in sort-key order, under the 6 MB response limit and within the read capacity.
+*   The page token is opaque and holds only the sort key. The Lambda always sets the partition key to the caller's identity, so nobody can read another person's data.
+
+**Observability.** The client sends a batch ID and its first and last `seq`. The Lambda writes one JSON log line per call at INFO: request ID, batch ID, a hash of the identity, item count, unprocessed count and outcome. Nothing else at INFO. Log groups keep 7 days.
+
+## App client (after the M5 gate)
+
+Everything lives in new folders, `Backup/` and `Features/Backup/`, outside protected code where possible.
+
+*   **Sync reader.** Read-only. Fetches `EventRecord` rows with `seq` above the high-water mark through `store.context`, as DiaryCheck does (Storage/DiaryCheck.swift:54-70). `store.revision` signals new events.
+*   **Signer** (D12). About 150 lines of Swift with CryptoKit, tested against AWS's SigV4 test vectors. No AWS SDK and no Rust signer. Clock skew over about 5 minutes causes 403.
+*   **State file** (D9). `Application Support/Backup/state.json` holds the bound identity, the diary ID and the last high-water mark the server confirmed. It is only a cache. Losing it costs one full re-upload and no data. After a reinstall or restore, the server's head wins.
+*   **Upload loop.** At most one sync in flight. It runs on app foreground or a network change, with backoff, under a ceiling of 200 calls per device per day. Restore calls count toward the ceiling and the alarm (D11). First backup: a year is about 5,000 events, so about 10 calls.
+*   **Oversized events** (D10). The client checks each event's size before sending. An event over the cap is sent as a stub (event ID, `seq`, type, `stub: true`, no payload). Backup carries on, the high-water mark can pass it, and the status shows "1 entry couldn't be backed up". The event stays in the local diary. The cap sits safely under DynamoDB's 400 KB item limit; measure the largest real `ProgramVersionSaved` from a TestFlight export (kept out of git) before fixing it.
+*   **Diary guard** (D7). At first sign-in the app reads `/v1/head`. If the cloud holds a different diary ID, upload is refused. The diary is also bound to the first identity that backs it up. If a different Apple ID signs in, backup is refused and nothing is uploaded under the new identity.
+*   **Status.** One `BackupStatus` enum behind a pure, unit-tested reducer. Each state has one meaning and one user action:
+    *   Backed up (time)
+    *   Waiting for network (N entries)
+    *   Paused by the app owner: the kill switch. Shown after a lasting 429, which means 429 on every attempt for at least 2 hours across at least 3 tries.
+    *   Sign in again
+    *   Not on the family list (code)
+    *   Daily limit reached
+    *   Backup problem (code)
+    *   N entries couldn't be backed up
+*   **Never during logging.** No sign-in sheet the user did not ask for, never during a session, and the session screen never shows backup state.
+*   **Export stays available** in every backup state.
+*   **Sign-out** stops backup and keeps all local data.
+*   **Logging.** A new `Log.backup` category (the `sync` category in RFC:300 does not exist).
+
+## Restore (D8, D20)
+
+*   **Only into an empty app.** Offered as "Restore from backup" on the first-launch empty state, before Import. `EventStore.restore` already refuses a store with events. No merging, and no automatic wipe or replace. A catch-up restore (D8 b) is a possible later addition.
+*   **Steps:**
+    1. Download every page.
+    2. Sort by `seq`. Check that `seq` runs from 1 to the head's `high_water_seq` with each value exactly once.
+    3. If any item is a stub, stop. Explain that the backup is incomplete and that Restore from file is the way to get every entry back (see open question 2).
+    4. Dry-run `DiaryEvent.decode` on every event. `restore` saves the events before `rebuild()`, and a failed rebuild would leave a store that is non-empty and has no projections.
+    5. Build a `DiaryFile`, run `validate()`, then `EventStore.restore(from:)`, then DiaryCheck.
+    6. Show a summary, then ask for the same `RESTORE` confirmation that Restore from file uses.
+    7. Write the state file: bound identity, diary ID and high-water mark = the restored highest `seq`.
+*   **Restore from file while signed in** leaves the cursor at 0, so those events upload. The diary guard still applies.
+
+## Cost guardrail
+
+**Kill switch** (D4, D5, D16)
+
+*   The backup Lambda has no reserved concurrency. New accounts often have a total quota of 10, and AWS then refuses any positive reservation. Reserving 0 still works.
+*   The infrastructure code never declares `reserved_concurrent_executions` on the backup Lambda. Leaving it out is enough. If it is ever declared, add `lifecycle { ignore_changes = [reserved_concurrent_executions] }`. A deploy while killed succeeds, the function stays stopped, and the deploy summary warns.
+*   Hazard: renaming the function or changing its resource address creates a new function with no throttle. Treat either as a guardrail change and re-run the drill.
+*   **Alarm:** `Invocations` on the backup Lambda, sum over 5 minutes, at or above about 100. `treat_missing_data = "notBreaching"`, because the metric has no data while the app is idle.
+*   **Action:** the alarm invokes a separate kill-switch Lambda directly. No SNS in this path.
+*   The kill-switch Lambda is independent of the backup Lambda, so it still runs when the backup Lambda is stopped. Its role allows `lambda:PutFunctionConcurrency` on the backup Lambda's ARN only, plus its own logs.
+*   Its invoke permission is limited to the one alarm in this account:
+
+    ```hcl
+    resource "aws_lambda_permission" "alarm_invokes_kill_switch" {
+      statement_id   = "AllowBackupCallsAlarm"
+      action         = "lambda:InvokeFunction"
+      function_name  = aws_lambda_function.kill_switch.function_name
+      principal      = "lambda.alarms.cloudwatch.amazonaws.com"
+      source_arn     = aws_cloudwatch_metric_alarm.backup_calls.arn
+      source_account = data.aws_caller_identity.current.account_id
+    }
+    ```
+
+*   Alarm actions run on state transitions, not continuously while in ALARM. Recovery:
+    1. The alarm enters ALARM.
+    2. CloudWatch invokes the kill-switch Lambda.
+    3. The kill switch sets the backup Lambda's reserved concurrency to 0.
+    4. Investigate the cause before restoring service.
+    5. Remove the setting by hand: `aws lambda delete-function-concurrency --function-name <backup>`.
+    6. Check that the alarm is back in OK. Removing the setting does not reset the alarm; the metric evaluation does. Throttled calls are not counted in `Invocations`, so the alarm usually returns to OK while the function is stopped.
+    7. The next transition into ALARM invokes the kill switch again.
+
+    The operating steps go in `docs/runbooks/kill-switch.md`, not here.
+
+**Alarm budget** (10 free standard alarm metrics):
+
+| # | Alarm | Why |
+| :--- | :--- | :--- |
+| 1 | Backup Lambda `Invocations`, 5 min, ~100 | The kill switch. |
+| 2 | Backup Lambda `Errors` | Backup is failing. |
+| 3 | Kill-switch Lambda `Errors` | The kill switch itself failed silently. |
+| 4 | Backup Lambda `Throttles` | Calls arriving while killed; `Invocations` does not count them. |
+| 5 | Function URL `Url4xxCount` | Signing or allowlist trouble, or probing. |
+| 6 | Log group `IncomingBytes` | Log ingestion is a cost path the kill switch does not cover. |
+
+Four stay spare. No composite alarms, no anomaly-detection alarms, and no DynamoDB auto scaling.
+
+**Notification.** An optional SNS email when alarm 1, 2 or 3 fires. The first 1,000 email notifications a month are free; confirm that applies to the account and region first, and confirm the subscription.
+
+**$0.00** (D15)
+
+*   Cost Explorer, credits and refunds excluded, every service exactly $0.00. Fractions of a cent fail. A charge paid by promotional credits is not free.
+*   Stay within Always Free allowances:
+
+| Service | Always Free allowance relied on | Rule |
+| :--- | :--- | :--- |
+| DynamoDB | 25 GB, 25 provisioned read and 25 write units | Provisioned mode only, never on-demand. No auto scaling, no secondary index. |
+| Lambda | 1M requests and 400,000 GB-s a month | Both functions together. |
+| CloudWatch | 10 standard alarm metrics, 5 GB of logs | 6 alarms used, 7-day log retention, JSON logs. |
+| Budgets | Budgets without actions | Alert-only budgets, at most 2 with actions. |
+| SNS | 1,000 email notifications a month (verify for the account) | Email only. |
+| Cognito | Free allowance for small user counts (verify the tier) | No Plus features. |
+| S3 | None for accounts created from 2025-07-15; new accounts get credits instead | Not used. |
+
+*   A zero-spend budget alerts at the first cent (verify how the template treats credits). Cost Anomaly Detection is on as an extra warning, not a replacement for checking Cost Explorer.
+*   Any charge: find the resource, then remove or disable it.
+*   No Secrets Manager and no customer-managed KMS keys. Any future secret, such as the Apple `.p8` key for revocation, goes in an SSM SecureString.
+
+## Infrastructure as code (D13, D14)
+
+**Tool:** Terraform, with its version pinned in `required_version`. Chosen because the author already uses Terraform on GCP and Azure, and the skill transfers across clouds.
+
+**State.** Local during the zero-spend phase.
+
+*   State files are git-ignored and backed up with the laptop. Losing the data stack's state is recoverable with `import`, because every retained resource has an explicit name.
+*   The table, the user pool and the identity pool have `lifecycle { prevent_destroy = true }`, the Terraform counterpart of the RFC's `Retain`.
+*   When remote state is approved under D15: a state bucket separate from any artifacts, versioning on, no blanket expiry, the current state never expired, only noncurrent versions expired, native locking with `use_lockfile = true`, and no DynamoDB lock table:
+
+    ```hcl
+    terraform {
+      backend "s3" {
+        bucket       = "YOUR-STATE-BUCKET"
+        key          = "pixellift/terraform.tfstate"
+        region       = "YOUR-AWS-REGION"
+        use_lockfile = true
+      }
+    }
+    ```
+
+**Lambda artifacts.** Built locally and uploaded directly with `filename` and `source_code_hash`. The direct-upload limit is about 50 MB zipped. No artifact bucket.
+
+**Layout:**
+
+```
+backend/                 separate Cargo workspace, own Cargo.lock and rust-toolchain.toml
+  crates/backup/         upload, head and restore handler
+  crates/kill-switch/    sets concurrency to 0
+  infra/data/            stack: table, Cognito pools, identity-pool roles (rarely applied)
+  infra/code/            stack: both Lambdas, Function URL, alarms, SNS, budgets
+contracts/               golden DiaryFile.Event fixtures, synthetic or scrubbed
+docs/runbooks/           deploy, kill switch, drill, re-enable
+```
+
+*   The backend is a separate Cargo workspace. Adding its crates to the root workspace (Cargo.toml:3) would change the shared `Cargo.lock`, and that can move the `serde` versions `core` compiles against without changing any hashed file.
+*   `contracts/` fixtures are read by both the Swift tests and the Rust tests. They cover an event type the Lambda has never seen, upper- and lower-case IDs, a partial `BatchWriteItem` result and an oversized event.
+
+**Build risk.** Cross-compiling for arm64 Linux from the Mac with `cargo lambda` uses zig, which may fail on `aws-lc-rs` (verify). Fallbacks: build `rustls` with `ring`, or build inside a local container. Neither costs AWS money.
+
+## Deploy and CI
+
+**Deploy by hand from the laptop.**
+
+*   Credentials come from an IAM Identity Center user through `aws sso login`. No long-lived access keys. The root user has MFA and is not used day to day.
+*   No `terraform apply` from GitHub Actions. There is no OIDC role yet.
+*   **Signed test request:** `curl --aws-sigv4 "aws:amz:<region>:lambda"` with the session's credentials and `x-amz-security-token`, against a synthetic diary only.
+
+**CI (`.github/workflows/backend.yml`)**
+
+*   Triggered by `backend/**` and `contracts/**`.
+*   Runs `cargo fmt --check`, `cargo clippy`, `cargo test`, `terraform fmt -check`, and `terraform validate` after `init -backend=false`.
+*   Holds no AWS credentials and has no `id-token: write`.
+*   Runs on GitHub-hosted Linux, preferably `ubuntu-24.04-arm`. Check that private repos can use it and how it counts against free minutes.
+*   `ci.yml` gets `paths-ignore` for the backend paths, so backend commits don't queue the self-hosted Mac jobs.
+*   Reconsider a CI deploy only after remote state is approved. It would then need OIDC with `StringEquals` on `aud` and `sub = repo:<owner>/<repo>:environment:<env>`, a required reviewer, and `cancel-in-progress: false`.
+
+## Staging
+
+**Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
+
+*   [ ] Create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection.
+*   [ ] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy.
+*   [ ] Terraform definitions for both stacks, local state.
+*   [ ] DynamoDB table, provisioned, within Always Free.
+*   [ ] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip.
+*   [ ] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role.
+*   [ ] Optional SNS email.
+*   [ ] Runbooks: deploy, kill switch, drill, re-enable.
+*   [ ] A signed test request from the laptop with a synthetic diary.
+*   [ ] Kill-switch tests:
+    *   [ ] An idle period does not trigger the kill switch.
+    *   [ ] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.
+    *   [ ] `aws cloudwatch set-alarm-state --state-value ALARM` tests the alarm-to-kill-switch path without real traffic. It does not replace the two tests above.
+*   [ ] Every service still shows $0.00.
+
+Also during the gate, none of which touch protected code:
+
+*   [ ] Measure the largest real `ProgramVersionSaved` from a TestFlight export (kept out of git) and fix the stub cap.
+*   [ ] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(`.
+
+**After the M5 gate passes**
+
+1. **M6.1 Identity spike.** Cognito pools in the data stack, the spike, the 403 checkpoints. Freeze the partition-key rule and record it here.
+2. **M6.2 Upload contract.** Head, conditional high-water mark, 409 and 412, stubs. Exit: a signed command-line upload of a synthetic one-year diary is idempotent, and no alarm fires at the production threshold.
+3. **M6.3 Drill with command-line traffic.** Lower the threshold to 10, confirm concurrency reaches 0 and calls get 429, confirm the email, re-enable, confirm the alarm re-arms, run a deploy and confirm it does not re-enable the function, put the threshold back.
+4. **M6.4 App upload.** `Backup/`, the sync reader, signer, state file, upload loop, status, diary guard, sign-in. Exit: backfill completes and the drill passes with the app.
+5. **M6.5 Restore.** Paged fetch, checks, dry-run decode, restore, DiaryCheck, state file. Exit: the "same history" check (G3) passes on a second device.
+6. **M7 TestFlight with backup.** The production drill and one calendar month meeting D15. A new 2-week real-use gate starts here (D18): sync and restore write the diary, so they get their own real-world check.
+
+The exact file set for M6.4 and M6.5 is listed as one reviewed change before work starts. Known edits: the sync trigger in `WorkoutAppApp.swift`, a Settings entry in SettingsView.swift (a writer file), and any raw-bytes restore entry in `EventStore.swift`.
+
+## Alternatives
+
+Rejected by the author in the RFC and not reopened: Swift only with CloudKit, backup inside Epic 1, two-way sync, the phone writing to DynamoDB directly (kept as a fallback), the padded single Lambda, Function URL auth `NONE`, sign-in without Cognito, API Gateway, on-demand DynamoDB, the AWS Free plan, and Budgets alone as the cost cap.
+
+Rejected in the D4-D20 decisions:
+
+*   **Raising the concurrency quota and reserving 1** (D4 b). Go-live would wait for AWS, and the kill switch already caps cost. Raising the quota without a reservation is worse: it raises the worst case to about $36 an hour (verify).
+*   **SSM "killed" flag, or a deploy role without concurrency permissions** (D5 b, c). More moving parts than leaving concurrency out of the code.
+*   **Payload as parsed JSON** (D6 b). Only "the same meaning", not byte-identical.
+*   **Writer epoch or install ID** (D7 b, c). More state than a diary ID check needs.
+*   **Fast-forward, blue-green merge, replace, or refuse** (D8 b-e). Merge needs `Storage/` changes. Fast-forward stays a possible later addition.
+*   **`Meta.lastUploadedSeq` in SwiftData** (D9 d). The store's first migration would end the rollback check, and the pre-migration backup misses the `-wal` and `-shm` files.
+*   **Stop on an unstorable event** (D10 b). One event would block backup for good.
+*   **Rust `aws-sigv4` through UniFFI, or the AWS SDK for Swift** (D12 b, c). Touches `ffi/`, or adds a large dependency.
+*   **SAM or CDK** (D13 a, b). Both need an S3 artifact bucket, and Terraform builds on existing experience.
+*   **Restore through a CLI export and AirDrop** (D20 b). Covers "restore onto a fresh phone" only by hand.
+*   **Infrastructure deploys from GitHub Actions in slice 0.** Needs remote state, which needs S3, which D15 rules out for now.
+*   **Sort key = `seq`.** A second phone's `seq` 1 would overwrite the first phone's history.
+*   **Converting event IDs to ULIDs.** Creates a second identity for every event.
+*   **A shared envelope crate in `core/` or `ffi/`.** Puts the wire format in protected code. Golden fixtures replace it.
+
+## Open questions
+
+1. **Sign-in package A or B.** Decided by the spike (D1-D3).
+2. **Restoring an incomplete backup.** This design refuses a cloud restore when any stub exists. Should a partial restore ever be offered, and is it safe? A missing `ProgramVersionSaved` could break the rebuild of later events.
+3. **Refresh-token lifetime** if package A is chosen.
+4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
+5. **Rollback drill.** Keep the Lambda-alias drill from RFC:570, or redeploy the previous commit from the laptop.
+6. **Family testers.** The Epic 1 design mentions one external tester; the concept says an internal "Family" group. Inviting a person means keeping three lists in step: the TestFlight group, the allowlist and the alarm email list.
+
+## References
+
+*   RFC: [workout_program_importer.md](./workout_program_importer.md). It holds the original 1b guardrail and alternatives.
+*   Epic 1 design: [epic1_import_and_offline_logging.md](./epic1_import_and_offline_logging.md). Export, Restore from file and the event store that 1b reuses.
+*   Reviewer brief: `concepts_brief.md`. Findings A1-A7 and the code references behind them.
+*   Decision record: `epic1b_decisions.md`. D4-D20 with the author's answers.
