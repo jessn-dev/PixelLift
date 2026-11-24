@@ -11,6 +11,24 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Added (Epic 1b design; docs only, the M5 clock is not affected)
+
+* `docs/designs/epic1b_aws_backup.md`: the Epic 1b AWS backup and restore design. It lists the RFC points it supersedes; the RFC is not edited.
+* `concepts_brief.md`: the seven-lens review brief behind the design.
+* `epic1b_decisions.md`: decisions D4-D20 with the author's answers.
+
+#### Decided (Epic 1b, D1-D20)
+
+* D1-D3: identity spike first. No real diary data is uploaded until it fixes the partition key.
+* No AWS spending before monetization: every service exactly $0.00 in Cost Explorer, credits and refunds excluded (D15). No S3 for now, so Terraform state stays local and the Lambda zip is uploaded directly.
+* Terraform (D13). Backend-only slice 0 may be built during the M5 gate, deployed by hand from the laptop, with no deploy from GitHub Actions (D17).
+* The kill switch is automatic: a 5-minute alarm at about 100 calls invokes a separate kill-switch Lambda that sets the backup Lambda's concurrency to 0 (D4, D5, D16).
+* The backup format is `pixellift-backup` v1. The app is PixelLift because the name PixelGrind was taken on the App Store.
+
+#### Changed
+
+* `docs/designs/epic1_import_and_offline_logging.md`: links the Epic 1b design, and item 47 no longer plans `Meta.lastUploadedSeq` (1b makes no SwiftData schema change, D9).
+
 #### Released: TestFlight build 5 (version 1.0, commit `5119d41`)
 
 * First build uploaded to TestFlight by `release.yml` run #5. **The M5 2-week clock starts here.** Runs #1-#4 uploaded nothing: #1-#3 failed at the archive signing step (`errSecInternalComponent`, the runner as a background service could not use the signing key), #4 failed at export (`Cloud signing permission error`, the API key had the App Manager role). Fixes: the runner runs in the foreground in the login session, and the API key is an Admin key (the App Manager key was revoked).

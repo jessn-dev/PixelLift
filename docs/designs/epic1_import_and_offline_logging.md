@@ -4,7 +4,7 @@
 *   **Status:** Proposed (amended 2026-11-18 and 2026-11-22)
 *   **Date:** 2026-11-17
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
-*   **Related designs:** [pixellift_rpg_concepts.md](./pixellift_rpg_concepts.md) (habit layer and RPG layer, brainstorm). To be written: Epic 1b AWS backup, L1 LiftVault spreadsheets, L2 text-layer PDF.
+*   **Related designs:** [pixellift_rpg_concepts.md](./pixellift_rpg_concepts.md) (habit layer and RPG layer, brainstorm); [epic1b_aws_backup.md](./epic1b_aws_backup.md) (Epic 1b AWS backup and restore). To be written: L1 LiftVault spreadsheets, L2 text-layer PDF.
 *   **Supersedes these RFC points** (author decision, 2026-11-17):
     1. Unknown `.ods` layouts are attempted by the generic recognizer, not refused.
     2. The Swift-to-Rust interface has 10 calls (see the Technical Plan), not 4.
@@ -1622,7 +1622,7 @@ New files (they extend the iOS target-file list below): `Domain/SetProgress.swif
 *   **Type / Scope:** SwiftData model, one row.
 *   **Proposed Changes:**
     *   `lastSeq: Int` and `createdAt`.
-    *   Epic 1b will add `lastUploadedSeq` through a migration stage. That stage should be written in the 1b design, not here.
+    *   Epic 1b does not add `lastUploadedSeq` or any other field here (superseded by [epic1b_aws_backup.md](./epic1b_aws_backup.md), D9). The upload position lives in `Application Support/Backup/state.json` as a cache, and the server's high-water mark is the source of truth. 1b makes no SwiftData schema change.
 
 ##### 48. `ios/WorkoutApp/Storage/Events.swift` (Create)
 
