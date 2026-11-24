@@ -6,8 +6,8 @@
 use aws_lambda_events::lambda_function_urls::{
     LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
 };
-use backup::App;
-use backup::store::{DynamoWriter, Retry};
+use backup::store::{DynamoStore, Retry};
+use backup::{App, PAGE_LIMIT};
 use lambda_runtime::{Error, LambdaEvent, service_fn};
 
 #[tokio::main]
@@ -18,12 +18,13 @@ async fn main() -> Result<(), Error> {
     let allow_iam_caller = std::env::var("ALLOW_IAM_CALLER").as_deref() == Ok("1");
     let config = aws_config::load_from_env().await;
     let app = App {
-        writer: DynamoWriter {
+        store: DynamoStore {
             client: aws_sdk_dynamodb::Client::new(&config),
             table,
         },
         allow_iam_caller,
         retry: Retry::LAMBDA,
+        page_limit: PAGE_LIMIT,
     };
     let app = &app;
 

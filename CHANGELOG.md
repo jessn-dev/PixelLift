@@ -11,6 +11,30 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Decided (Epic 1b: AWS account later)
+
+* The AWS account is created after the rest of the Epic 1b work is done. Every step that needs it is a placeholder, listed in the design under "Waiting for the AWS account". `docs/runbooks/account-setup.md` is marked as a placeholder.
+* App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
+
+#### Added (Epic 1b: server half of M6.2 and M6.5, backend only; the M5 clock is not affected)
+
+* Backup Lambda, upload contract:
+    * `POST /v1/events` reads the head and refuses a second diary with 409 `other_diary`.
+    * A batch that doesn't start at `high_water_seq + 1` gets 412 `not_next` with the server's mark.
+    * Stubs are stored with `stub = true` and no payload.
+    * The head moves with one conditional update, so the mark never passes a gap or moves back.
+    * A batch from `seq` 1 must name its first event as the diary.
+* `GET /v1/head`: the diary id and high-water mark. An empty partition answers `null` and 0.
+* `GET /v1/events?after=<token>`: restore pages of up to 100 items, with payload bytes unchanged. Events above the mark are left out.
+* Tests:
+    * The handler tests run against an in-memory store with the same conditions.
+    * `tests/dynamodb_local.rs` runs the same flows against DynamoDB Local in Docker: the real condition and key expressions, and a full 500-event batch.
+    * 44 unit tests, 6 DynamoDB Local tests and 2 kill-switch tests pass.
+* `contracts/upload/with_stub.json` and `contracts/restore/valid_upload.page.json`: the golden restore page for the Swift tests.
+* `backend.yml`: a DynamoDB Local service container, so CI runs the integration tests.
+* The backup Lambda role gains `dynamodb:GetItem`, `UpdateItem` and `Query`.
+* `docs/runbooks/deploy.md`: the post-deploy checks now expect 412 on a resend, and cover the head and restore routes.
+
 #### Verified (M3 gate)
 
 * The last hand check passed: a full session logged on the iPhone in airplane mode. M3 is done.

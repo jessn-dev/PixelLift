@@ -28,9 +28,16 @@ resource "aws_iam_role" "backup" {
 }
 
 data "aws_iam_policy_document" "backup" {
+  # Upload (BatchWriteItem, head GetItem and conditional UpdateItem) and
+  # restore (Query). No Scan, no DeleteItem: the Lambda never removes data.
   statement {
-    sid       = "WriteEvents"
-    actions   = ["dynamodb:BatchWriteItem"]
+    sid = "BackupTable"
+    actions = [
+      "dynamodb:BatchWriteItem",
+      "dynamodb:GetItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:Query",
+    ]
     resources = [data.aws_dynamodb_table.backup.arn]
   }
   statement {

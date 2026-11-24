@@ -23,6 +23,13 @@ jobs:
   rust:
     name: Rust (fmt, clippy, tests)
     runs-on: ubuntu-latest
+    services:
+      # DynamoDB Local for tests/dynamodb_local.rs (no AWS account involved).
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ['8000:8000']
+    env:
+      DYNAMODB_LOCAL_ENDPOINT: http://localhost:8000
     defaults:
       run:
         working-directory: backend

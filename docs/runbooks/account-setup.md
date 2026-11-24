@@ -1,5 +1,7 @@
 # AWS account setup (Epic 1b slice 0, step 1)
 
+> **Status: placeholder. The account does not exist yet.** The author creates it after the rest of the Epic 1b work is done (decided 2026-11-24). Until then, every step that needs AWS is listed in the design under "Waiting for the AWS account", and the backend is tested against DynamoDB Local instead.
+
 Do this once, by hand, before anything is provisioned. Nothing here costs money. Each step is done in the AWS console unless it shows a command.
 
 ## 1. Create the account

@@ -40,9 +40,11 @@ If you set `alarm_email`, confirm the subscription from the email AWS sends.
 ## Check it
 
 ```sh
-scripts/signed-call.sh                # POST the synthetic diary; expect HTTP 200, "stored": 10
-scripts/signed-call.sh                # again: HTTP 200, still 10 items (idempotent)
-aws dynamodb scan --table-name pixellift-backup --select COUNT   # Count: 10 per caller
+scripts/signed-call.sh                # POST the synthetic diary; expect HTTP 200, "high_water_seq": 10
+scripts/signed-call.sh                # again: HTTP 412, "high_water_seq": 10 (already stored, nothing duplicated)
+scripts/signed-call.sh GET /v1/head   # HTTP 200, the diary id and high_water_seq 10
+scripts/signed-call.sh GET /v1/events # HTTP 200, one restore page with all 10 events
+aws dynamodb scan --table-name pixellift-backup --select COUNT   # Count: 11 per caller (10 events + head)
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$(terraform -chdir=infra/code output -raw backup_url)v1/events"
                                       # unsigned: expect 403
 ```

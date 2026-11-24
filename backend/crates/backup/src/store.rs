@@ -1,24 +1,90 @@
-//! DynamoDB items and batched writes (Epic 1b design, "Data model" and D11).
+//! DynamoDB items, the head item and batched writes (Epic 1b design, "Data
+//! model", "Backend API" and D11).
 //!
 //! Event item: `pk` (identity), `sk` (event id, lower case), `seq`, `type`,
-//! `schema_version`, `created_at_utc`, `tz_offset_minutes`, `payload` (exact
-//! string, never a map). Writes are plain overwrites, so retries are safe.
+//! `schema_version`, `created_at_utc`, `tz_offset_minutes`, then either
+//! `payload` (exact string, never a map) or `stub = true`. Writes are plain
+//! overwrites, so retries are safe.
+//!
+//! Head item (`sk = #head`): `diary_id`, `high_water_seq`, `format`,
+//! `format_version`. `#` sorts before every hex digit, so the head is never
+//! inside a restore page that starts after it.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
 use aws_sdk_dynamodb::types::{AttributeValue, PutRequest, WriteRequest};
+use serde_json::value::RawValue;
 
-use crate::wire::WireEvent;
+use crate::wire::{FORMAT_NAME, FORMAT_VERSION, WireEvent};
 
 pub type Item = HashMap<String, AttributeValue>;
 
 /// DynamoDB's `BatchWriteItem` limit.
 pub const BATCH_SIZE: usize = 25;
 
+/// Sort key of the head item.
+pub const HEAD_SK: &str = "#head";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Head {
+    pub diary_id: String,
+    pub high_water_seq: i64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum StoreError {
+    /// Items still unprocessed after every retry. The client resends the whole
+    /// request later (5xx), which is safe because writes are idempotent.
+    Incomplete { unprocessed: usize },
+    /// The SDK call itself failed.
+    Sdk(String),
+    /// A stored item does not have the expected shape.
+    Corrupt(String),
+}
+
+/// One page of a partition's events in sort-key order.
+pub struct Page {
+    pub items: Vec<Item>,
+    /// Sort key of the last item, when DynamoDB says there may be more.
+    pub last_sk: Option<String>,
+}
+
+/// Everything the Lambda needs from the table. The DynamoDB implementation is
+/// [`DynamoStore`]; tests use an in-memory one.
+pub trait Store {
+    /// The partition's head, read with strong consistency.
+    fn get_head(&self, pk: &str) -> impl Future<Output = Result<Option<Head>, StoreError>>;
+
+    /// One `BatchWriteItem` call of at most [`BATCH_SIZE`] items. Returns the
+    /// items DynamoDB did not process.
+    fn write_batch(&self, items: Vec<Item>) -> impl Future<Output = Result<Vec<Item>, StoreError>>;
+
+    /// Moves the high-water mark to `last` in one conditional update. It
+    /// succeeds only if the head names `diary_id` and its mark is between
+    /// `first - 1` and `last - 1`, or, when `first` is 1, if there is no head
+    /// yet (then it creates one). So the mark never passes a gap and never moves
+    /// back. Returns `false` when the condition fails.
+    fn advance_head(
+        &self,
+        pk: &str,
+        diary_id: &str,
+        first: i64,
+        last: i64,
+    ) -> impl Future<Output = Result<bool, StoreError>>;
+
+    /// Up to `limit` event items with a sort key after `after`.
+    fn query_events(
+        &self,
+        pk: &str,
+        after: &str,
+        limit: i32,
+    ) -> impl Future<Output = Result<Page, StoreError>>;
+}
+
 pub fn event_item(pk: &str, e: &WireEvent) -> Item {
-    HashMap::from([
+    let mut item = HashMap::from([
         ("pk".into(), AttributeValue::S(pk.into())),
         ("sk".into(), AttributeValue::S(e.id.clone())),
         ("seq".into(), AttributeValue::N(e.seq.to_string())),
@@ -35,23 +101,71 @@ pub fn event_item(pk: &str, e: &WireEvent) -> Item {
             "tz_offset_minutes".into(),
             AttributeValue::N(e.tz_offset_minutes.to_string()),
         ),
-        ("payload".into(), AttributeValue::S(e.payload.get().into())),
-    ])
+    ]);
+    match &e.payload {
+        Some(p) if !e.stub => {
+            item.insert("payload".into(), AttributeValue::S(p.get().into()));
+        }
+        _ => {
+            item.insert("stub".into(), AttributeValue::Bool(true));
+        }
+    }
+    item
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum StoreError {
-    /// Items still unprocessed after every retry. The client resends the whole
-    /// request later (5xx), which is safe because writes are idempotent.
-    Incomplete { unprocessed: usize },
-    /// The SDK call itself failed.
-    Sdk(String),
+/// Turns a stored event item back into the wire event restore returns.
+pub fn item_event(item: &Item) -> Result<WireEvent, StoreError> {
+    let s = |k: &str| match item.get(k) {
+        Some(AttributeValue::S(v)) => Ok(v.clone()),
+        _ => Err(StoreError::Corrupt(format!(
+            "{k} is missing or not a string"
+        ))),
+    };
+    let n = |k: &str| match item.get(k) {
+        Some(AttributeValue::N(v)) => v
+            .parse::<i64>()
+            .map_err(|_| StoreError::Corrupt(format!("{k} is not an integer"))),
+        _ => Err(StoreError::Corrupt(format!(
+            "{k} is missing or not a number"
+        ))),
+    };
+    let stub = matches!(item.get("stub"), Some(AttributeValue::Bool(true)));
+    let payload = if stub {
+        None
+    } else {
+        let raw = s("payload")?;
+        Some(
+            RawValue::from_string(raw)
+                .map_err(|e| StoreError::Corrupt(format!("payload is not JSON: {e}")))?,
+        )
+    };
+    Ok(WireEvent {
+        seq: n("seq")?,
+        id: s("sk")?,
+        event_type: s("type")?,
+        schema_version: n("schema_version")?,
+        created_at_utc: s("created_at_utc")?,
+        tz_offset_minutes: n("tz_offset_minutes")?,
+        payload,
+        stub,
+    })
 }
 
-/// One `BatchWriteItem` call of at most [`BATCH_SIZE`] items. Returns the items
-/// DynamoDB did not process.
-pub trait BatchWriter {
-    fn write_batch(&self, items: Vec<Item>) -> impl Future<Output = Result<Vec<Item>, StoreError>>;
+fn head_from_item(item: &Item) -> Result<Head, StoreError> {
+    let diary_id = match item.get("diary_id") {
+        Some(AttributeValue::S(v)) => v.clone(),
+        _ => return Err(StoreError::Corrupt("head has no diary_id".into())),
+    };
+    let high_water_seq = match item.get("high_water_seq") {
+        Some(AttributeValue::N(v)) => v
+            .parse()
+            .map_err(|_| StoreError::Corrupt("head high_water_seq is not an integer".into()))?,
+        _ => return Err(StoreError::Corrupt("head has no high_water_seq".into())),
+    };
+    Ok(Head {
+        diary_id,
+        high_water_seq,
+    })
 }
 
 /// Retry policy for `UnprocessedItems`: `attempts` calls per batch in total,
@@ -72,8 +186,8 @@ impl Retry {
 
 /// Writes every item in batches of 25, retrying unprocessed items with backoff.
 /// Returns the number of items stored.
-pub async fn write_all<W: BatchWriter>(
-    writer: &W,
+pub async fn write_all<S: Store>(
+    store: &S,
     items: Vec<Item>,
     retry: Retry,
 ) -> Result<usize, StoreError> {
@@ -83,7 +197,7 @@ pub async fn write_all<W: BatchWriter>(
         let mut pending: Vec<Item> = rest.by_ref().take(BATCH_SIZE).collect();
         let mut attempt = 0;
         loop {
-            pending = writer.write_batch(pending).await?;
+            pending = store.write_batch(pending).await?;
             attempt += 1;
             if pending.is_empty() {
                 break;
@@ -100,12 +214,30 @@ pub async fn write_all<W: BatchWriter>(
     Ok(total)
 }
 
-pub struct DynamoWriter {
+pub struct DynamoStore {
     pub client: aws_sdk_dynamodb::Client,
     pub table: String,
 }
 
-impl BatchWriter for DynamoWriter {
+fn sdk_err<E: std::error::Error + 'static>(e: E) -> StoreError {
+    StoreError::Sdk(aws_sdk_dynamodb::error::DisplayErrorContext(e).to_string())
+}
+
+impl Store for DynamoStore {
+    async fn get_head(&self, pk: &str) -> Result<Option<Head>, StoreError> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(HEAD_SK.into()))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        out.item.as_ref().map(head_from_item).transpose()
+    }
+
     async fn write_batch(&self, items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
         let requests = items
             .into_iter()
@@ -113,7 +245,7 @@ impl BatchWriter for DynamoWriter {
                 let put = PutRequest::builder()
                     .set_item(Some(item))
                     .build()
-                    .map_err(|e| StoreError::Sdk(e.to_string()))?;
+                    .map_err(sdk_err)?;
                 Ok(WriteRequest::builder().put_request(put).build())
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
@@ -123,9 +255,7 @@ impl BatchWriter for DynamoWriter {
             .request_items(&self.table, requests)
             .send()
             .await
-            .map_err(|e| {
-                StoreError::Sdk(aws_sdk_dynamodb::error::DisplayErrorContext(e).to_string())
-            })?;
+            .map_err(sdk_err)?;
         let unprocessed = out
             .unprocessed_items
             .and_then(|mut m| m.remove(&self.table))
@@ -135,33 +265,176 @@ impl BatchWriter for DynamoWriter {
             .collect();
         Ok(unprocessed)
     }
+
+    async fn advance_head(
+        &self,
+        pk: &str,
+        diary_id: &str,
+        first: i64,
+        last: i64,
+    ) -> Result<bool, StoreError> {
+        let moves = "(diary_id = :d AND high_water_seq >= :from AND high_water_seq < :last)";
+        let condition = if first == 1 {
+            format!("attribute_not_exists(sk) OR {moves}")
+        } else {
+            moves.to_string()
+        };
+        let result = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(HEAD_SK.into()))
+            .update_expression(
+                "SET high_water_seq = :last, diary_id = if_not_exists(diary_id, :d), \
+                 #format = :format, format_version = :fv",
+            )
+            .condition_expression(condition)
+            .expression_attribute_names("#format", "format")
+            .expression_attribute_values(":d", AttributeValue::S(diary_id.into()))
+            .expression_attribute_values(":from", AttributeValue::N((first - 1).to_string()))
+            .expression_attribute_values(":last", AttributeValue::N(last.to_string()))
+            .expression_attribute_values(":format", AttributeValue::S(FORMAT_NAME.into()))
+            .expression_attribute_values(":fv", AttributeValue::N(FORMAT_VERSION.to_string()))
+            .send()
+            .await;
+        match result {
+            Ok(_) => Ok(true),
+            Err(e)
+                if e.as_service_error()
+                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(sdk_err(e)),
+        }
+    }
+
+    async fn query_events(&self, pk: &str, after: &str, limit: i32) -> Result<Page, StoreError> {
+        // Eventually consistent: half the read units. A restore runs long after
+        // the uploads it reads.
+        let out = self
+            .client
+            .query()
+            .table_name(&self.table)
+            .key_condition_expression("pk = :pk AND sk > :after")
+            .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
+            .expression_attribute_values(":after", AttributeValue::S(after.into()))
+            .limit(limit)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        let last_sk = out
+            .last_evaluated_key
+            .and_then(|mut k| k.remove("sk"))
+            .and_then(|v| v.as_s().ok().cloned());
+        Ok(Page {
+            items: out.items.unwrap_or_default(),
+            last_sk,
+        })
+    }
+}
+
+/// In-memory [`Store`] for unit tests, with the same conditions as DynamoDB.
+#[cfg(test)]
+pub mod memory {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    pub struct MemoryStore {
+        /// (pk, sk) to item; BTreeMap keeps sort-key order like DynamoDB.
+        pub items: RefCell<BTreeMap<(String, String), Item>>,
+        pub heads: RefCell<HashMap<String, Head>>,
+        /// For call `n` of `write_batch`, leave the first `drop[n]` items unprocessed.
+        pub drop: Vec<usize>,
+        pub batch_calls: RefCell<Vec<usize>>,
+    }
+
+    impl Store for MemoryStore {
+        async fn get_head(&self, pk: &str) -> Result<Option<Head>, StoreError> {
+            Ok(self.heads.borrow().get(pk).cloned())
+        }
+
+        async fn write_batch(&self, mut items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
+            let n = self.batch_calls.borrow().len();
+            self.batch_calls.borrow_mut().push(items.len());
+            assert!(items.len() <= BATCH_SIZE);
+            let keep = self.drop.get(n).copied().unwrap_or(0).min(items.len());
+            let stored = items.split_off(keep);
+            for item in stored {
+                let key = |k: &str| item[k].as_s().unwrap().clone();
+                self.items
+                    .borrow_mut()
+                    .insert((key("pk"), key("sk")), item.clone());
+            }
+            Ok(items)
+        }
+
+        async fn advance_head(
+            &self,
+            pk: &str,
+            diary_id: &str,
+            first: i64,
+            last: i64,
+        ) -> Result<bool, StoreError> {
+            let mut heads = self.heads.borrow_mut();
+            let ok = match heads.get(pk) {
+                None => first == 1,
+                Some(h) => {
+                    h.diary_id == diary_id
+                        && h.high_water_seq >= first - 1
+                        && h.high_water_seq < last
+                }
+            };
+            if ok {
+                heads.insert(
+                    pk.into(),
+                    Head {
+                        diary_id: diary_id.into(),
+                        high_water_seq: last,
+                    },
+                );
+            }
+            Ok(ok)
+        }
+
+        async fn query_events(
+            &self,
+            pk: &str,
+            after: &str,
+            limit: i32,
+        ) -> Result<Page, StoreError> {
+            let items: Vec<Item> = self
+                .items
+                .borrow()
+                .iter()
+                .filter(|((p, s), _)| p == pk && s.as_str() > after)
+                .take(limit as usize)
+                .map(|(_, v)| v.clone())
+                .collect();
+            let last_sk = (items.len() == limit as usize)
+                .then(|| items.last().map(|i| i["sk"].as_s().unwrap().clone()))
+                .flatten();
+            Ok(Page { items, last_sk })
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::memory::MemoryStore;
     use super::*;
-    use std::cell::RefCell;
-
-    /// Leaves the first `drop[n]` items of call `n` unprocessed.
-    struct FakeWriter {
-        drop: Vec<usize>,
-        calls: RefCell<Vec<usize>>,
-    }
-
-    impl BatchWriter for FakeWriter {
-        async fn write_batch(&self, mut items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
-            let n = self.calls.borrow().len();
-            self.calls.borrow_mut().push(items.len());
-            assert!(items.len() <= BATCH_SIZE);
-            let keep = self.drop.get(n).copied().unwrap_or(0).min(items.len());
-            items.truncate(keep);
-            Ok(items)
-        }
-    }
 
     fn items(n: usize) -> Vec<Item> {
         (0..n)
-            .map(|i| HashMap::from([("sk".into(), AttributeValue::S(i.to_string()))]))
+            .map(|i| {
+                HashMap::from([
+                    ("pk".into(), AttributeValue::S("p".into())),
+                    ("sk".into(), AttributeValue::S(format!("{i:04}"))),
+                ])
+            })
             .collect()
     }
 
@@ -172,50 +445,108 @@ mod tests {
 
     #[tokio::test]
     async fn splits_into_batches_of_25() {
-        let w = FakeWriter {
-            drop: vec![],
-            calls: RefCell::default(),
-        };
-        assert_eq!(write_all(&w, items(60), NO_WAIT).await, Ok(60));
-        assert_eq!(*w.calls.borrow(), vec![25, 25, 10]);
+        let s = MemoryStore::default();
+        assert_eq!(write_all(&s, items(60), NO_WAIT).await, Ok(60));
+        assert_eq!(*s.batch_calls.borrow(), vec![25, 25, 10]);
+        assert_eq!(s.items.borrow().len(), 60);
     }
 
     #[tokio::test]
     async fn retries_unprocessed_items() {
-        let w = FakeWriter {
+        let s = MemoryStore {
             drop: vec![7, 2],
-            calls: RefCell::default(),
+            ..Default::default()
         };
-        assert_eq!(write_all(&w, items(25), NO_WAIT).await, Ok(25));
-        assert_eq!(*w.calls.borrow(), vec![25, 7, 2]);
+        assert_eq!(write_all(&s, items(25), NO_WAIT).await, Ok(25));
+        assert_eq!(*s.batch_calls.borrow(), vec![25, 7, 2]);
+        assert_eq!(s.items.borrow().len(), 25);
     }
 
     #[tokio::test]
     async fn gives_up_after_the_last_attempt_and_counts_what_is_left() {
-        let w = FakeWriter {
+        let s = MemoryStore {
             drop: vec![5, 5, 5],
-            calls: RefCell::default(),
+            ..Default::default()
         };
-        let err = write_all(&w, items(40), NO_WAIT).await.unwrap_err();
+        let err = write_all(&s, items(40), NO_WAIT).await.unwrap_err();
         // 5 stuck in the first batch plus the 15 never sent.
         assert_eq!(err, StoreError::Incomplete { unprocessed: 20 });
-        assert_eq!(*w.calls.borrow(), vec![25, 5, 5]);
+        assert_eq!(*s.batch_calls.borrow(), vec![25, 5, 5]);
+    }
+
+    fn wire(body: &str) -> WireEvent {
+        serde_json::from_str(body).unwrap()
     }
 
     #[test]
-    fn event_item_stores_payload_as_an_exact_string() {
-        let body = r#"{"seq":3,"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","type":"SetVoided",
+    fn event_item_stores_payload_as_an_exact_string_and_round_trips() {
+        let e = wire(
+            r#"{"seq":3,"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","type":"SetVoided",
             "schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z",
-            "tz_offset_minutes":-300,"payload":{"b":1, "a":2}}"#;
-        let e: WireEvent = serde_json::from_str(body).unwrap();
+            "tz_offset_minutes":-300,"payload":{"b":1, "a":2.50}}"#,
+        );
         let item = event_item("test#abc", &e);
         assert_eq!(
             item["payload"],
-            AttributeValue::S(r#"{"b":1, "a":2}"#.into())
+            AttributeValue::S(r#"{"b":1, "a":2.50}"#.into())
         );
         assert_eq!(item["seq"], AttributeValue::N("3".into()));
         assert_eq!(item["tz_offset_minutes"], AttributeValue::N("-300".into()));
-        assert_eq!(item["type"], AttributeValue::S("SetVoided".into()));
         assert_eq!(item.len(), 8);
+        assert!(!item.contains_key("stub"));
+
+        let back = item_event(&item).unwrap();
+        assert_eq!(
+            serde_json::to_string(&back).unwrap(),
+            serde_json::to_string(&e).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_stub_is_stored_without_payload_and_round_trips() {
+        let e = wire(
+            r#"{"seq":9,"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","type":"ProgramVersionSaved",
+            "schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z",
+            "tz_offset_minutes":0,"stub":true}"#,
+        );
+        let item = event_item("p", &e);
+        assert_eq!(item["stub"], AttributeValue::Bool(true));
+        assert!(!item.contains_key("payload"));
+        let back = item_event(&item).unwrap();
+        assert!(back.stub && back.payload.is_none());
+    }
+
+    #[test]
+    fn a_corrupt_item_is_reported() {
+        let mut item = event_item(
+            "p",
+            &wire(
+                r#"{"seq":1,"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","type":"X",
+                "schema_version":1,"created_at_utc":"t","tz_offset_minutes":0,"payload":{}}"#,
+            ),
+        );
+        item.insert("payload".into(), AttributeValue::S("{not json".into()));
+        assert!(matches!(item_event(&item), Err(StoreError::Corrupt(_))));
+    }
+
+    #[tokio::test]
+    async fn the_memory_head_follows_the_dynamodb_conditions() {
+        let s = MemoryStore::default();
+        assert!(
+            !s.advance_head("p", "d", 2, 5).await.unwrap(),
+            "no head: must start at 1"
+        );
+        assert!(s.advance_head("p", "d", 1, 5).await.unwrap());
+        assert!(
+            !s.advance_head("p", "other", 6, 9).await.unwrap(),
+            "other diary"
+        );
+        assert!(!s.advance_head("p", "d", 7, 9).await.unwrap(), "gap");
+        assert!(
+            !s.advance_head("p", "d", 1, 5).await.unwrap(),
+            "would not move"
+        );
+        assert!(s.advance_head("p", "d", 6, 9).await.unwrap());
+        assert_eq!(s.get_head("p").await.unwrap().unwrap().high_water_seq, 9);
     }
 }
