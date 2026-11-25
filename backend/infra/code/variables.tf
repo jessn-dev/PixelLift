@@ -27,6 +27,16 @@ variable "kill_switch_threshold" {
   default     = 100
 }
 
+variable "identity_mode" {
+  description = "How the backup Lambda identifies callers: \"test\" (slice 0: test# + IAM ARN hash, synthetic data only) or \"cognito\" (the invited role plus a verified user-pool ID token). Stays \"test\" until the app can sign in."
+  type        = string
+  default     = "test"
+  validation {
+    condition     = contains(["test", "cognito"], var.identity_mode)
+    error_message = "identity_mode must be \"test\" or \"cognito\"."
+  }
+}
+
 variable "alarm_email" {
   description = "Optional address for alarm emails (alarms 1-3). Empty: no SNS topic is created."
   type        = string

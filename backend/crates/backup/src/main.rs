@@ -1,11 +1,15 @@
 //! Backup Lambda entry point. Configuration comes from the environment:
 //!
 //! * `TABLE_NAME`: the DynamoDB table.
-//! * `ALLOW_IAM_CALLER`: `1` in slice 0 only (see `caller.rs`).
+//! * Production identity (`auth.rs`): `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`,
+//!   `COGNITO_JWKS` (the pool's JWKS JSON) and `INVITED_ROLE_NAME`.
+//! * `ALLOW_IAM_CALLER`: `1` in slice 0 only, used when no Cognito settings
+//!   are present (see `caller.rs`).
 
 use aws_lambda_events::lambda_function_urls::{
     LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
 };
+use backup::auth::{CognitoConfig, IdentityMode};
 use backup::store::{DynamoStore, Retry};
 use backup::{App, PAGE_LIMIT};
 use lambda_runtime::{Error, LambdaEvent, service_fn};
@@ -15,14 +19,14 @@ async fn main() -> Result<(), Error> {
     lambda_runtime::tracing::init_default_subscriber();
 
     let table = std::env::var("TABLE_NAME").map_err(|_| "TABLE_NAME is not set")?;
-    let allow_iam_caller = std::env::var("ALLOW_IAM_CALLER").as_deref() == Ok("1");
+    let identity = identity_from_env()?;
     let config = aws_config::load_from_env().await;
     let app = App {
         store: DynamoStore {
             client: aws_sdk_dynamodb::Client::new(&config),
             table,
         },
-        allow_iam_caller,
+        identity,
         retry: Retry::LAMBDA,
         page_limit: PAGE_LIMIT,
     };
@@ -34,4 +38,32 @@ async fn main() -> Result<(), Error> {
         },
     ))
     .await
+}
+
+/// Cognito settings win; all four must be present. Without them, slice 0's
+/// test rule applies only if `ALLOW_IAM_CALLER=1`; otherwise every call is refused.
+fn identity_from_env() -> Result<IdentityMode, Error> {
+    let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    match (
+        get("COGNITO_ISSUER"),
+        get("COGNITO_CLIENT_ID"),
+        get("COGNITO_JWKS"),
+        get("INVITED_ROLE_NAME"),
+    ) {
+        (Some(issuer), Some(client_id), Some(jwks), Some(invited_role)) => {
+            Ok(IdentityMode::Cognito(CognitoConfig {
+                issuer,
+                client_id,
+                jwks: serde_json::from_str(&jwks).map_err(|e| format!("COGNITO_JWKS: {e}"))?,
+                invited_role,
+            }))
+        }
+        (None, None, None, None) if get("ALLOW_IAM_CALLER").as_deref() == Some("1") => {
+            Ok(IdentityMode::IamCallerTest)
+        }
+        (None, None, None, None) => Ok(IdentityMode::Off),
+        _ => Err(
+            "set all of COGNITO_ISSUER, COGNITO_CLIENT_ID, COGNITO_JWKS, INVITED_ROLE_NAME".into(),
+        ),
+    }
 }

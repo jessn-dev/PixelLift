@@ -151,7 +151,7 @@ The spike ran from the laptop, with no app change. A Lite-tier user pool and an 
 *   **Package A:** a Cognito user pool with Sign in with Apple, plus an identity pool for the IAM credentials that sign the call.
 *   **Partition key = the user-pool `sub`.** It comes from the user-pool **ID token** the app sends in a header (`X-Pixellift-Id-Token`) with every call. The Lambda verifies it: RS256 signature against the pool's JWKS (cached), `iss` = the pool's URL, `aud` = the app client id, `token_use = id`, and not expired. A missing or invalid token gets 401.
 *   Both checks apply to every call. IAM (SigV4 plus the invited role) proves the caller is on the family list. The ID token proves which family member it is.
-*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then.
+*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then. *Built 2026-11-24:* `backend/crates/backup/src/auth.rs`, plus `backend/infra/data/cognito.tf` and the code stack's `identity_mode` switch (`test` until the app can sign in).
 *   Still after the M5 gate: Sign in with Apple through the user pool from the app on a simulator, and the refresh-token lifetime (open question 3).
 
 Under every outcome:

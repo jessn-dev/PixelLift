@@ -39,6 +39,21 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Added (Epic 1b: family identity, backend only)
+
+* `backend/crates/backup/src/auth.rs`: in production mode, each call must come from the `pixellift-invited` role **and** carry a user-pool ID token in `X-Pixellift-Id-Token`.
+    * The token is verified locally: RS256 against the pool's JWKS (baked in at deploy time), `iss`, `aud`, `token_use = id`, expiry with 60 s leeway.
+    * Partition key = the token's `sub`. Errors: 403 `not_invited`; 401 `id_token_missing`, `id_token_invalid`, `id_token_expired` or `id_token_unknown_key`.
+    * Slice 0's `test#` rule stays available as a mode.
+    * 10 new tests sign fake tokens with a test-only RSA key (`src/testdata/`). 54 unit tests pass.
+* `backend/infra/data/cognito.tf`: the family user pool and identity pool.
+    * User pool `pixellift-family`: Lite tier, deletion protection, `prevent_destroy`, no password sign-up.
+    * App client `pixellift-ios`: no secret, refresh-token flow, 60-minute ID token, 30-day refresh token.
+    * The `invited` group maps to role `pixellift-invited`. Identity pool: no guests, no classic flow, ambiguous = Deny, and a default role that allows nothing.
+    * Sign in with Apple is not configured yet.
+* `backend/infra/code`: `identity_mode` (`test` by default, or `cognito`). In `cognito` mode the Lambda gets the issuer, client ID, invited role name and the JWKS (fetched with the `http` provider). The invited role gets `InvokeFunctionUrl` + `InvokeFunction` (via URL) on the backup Lambda only.
+* Not applied yet: plans only.
+
 #### Decided (Epic 1b M6.1 identity spike, CLI version)
 
 * The spike ran from the laptop with a disposable stack (`backend/infra/spike`): a Lite-tier user pool, an identity pool, and an echo Lambda behind an `AWS_IAM` Function URL. No app change.
