@@ -11,6 +11,21 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Added (Epic 1b launch sign-in screen, on the unmerged branch `feat/epic1b-app-backup`)
+
+* `Features/SignIn/`: the launch sign-in screen from the author's mockup.
+    * "Log your first set" with **Sign up with Apple** on a phone that never signed in. "Welcome back" with **Sign in with Apple** on one that did. A link switches between the two.
+    * The PixelLift wordmark is drawn in code (`PixelWordmark`). The bench art is the author's sprite with the old "PixelGrind" text cropped off (`SignInHero`).
+    * **Continue offline** shows during the beta only (`BetaFlags.showsContinueOffline`). The author plans to move it to Settings at public launch. Open question: App Store rule 5.1.1(v) forbids requiring an account for features that don't need one.
+    * Backup sign-in is a placeholder: a successful Apple sign-in explains that backup isn't on yet and opens the app.
+    * UI tests skip the screen (`-reset-store`). `-show-sign-in` forces it.
+* Decided (author, 2026-11-24): the sign-in screen appears at launch. This changes the design's "no sign-in screen the user did not ask for" rule.
+* Tests reorganized to mirror the app:
+    * Unit tests: `Core/`, `Domain/`, `Storage/`, `Features/SignIn/`, `Backup/`, `Support/`.
+    * UI tests: `App/`, `Features/Import/`, `Features/Session/`.
+    * `ImportTests.swift` split three ways.
+* All 99 unit tests and 11 UI tests pass.
+
 #### Added (Epic 1b app side, on the unmerged branch `feat/epic1b-app-backup`; merged only after the M5 gate passes)
 
 * `WorkoutApp/Backup/`, all new files. No protected or writer file is changed, and none of them calls `store.append(`, `store.restore(` or `store.rebuild(`.
