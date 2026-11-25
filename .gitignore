@@ -33,3 +33,6 @@ workout_samples/
 tfplan
 terraform.tfvars
 crash.log
+
+# Terraform archive_file output (spike)
+backend/infra/spike/.build/

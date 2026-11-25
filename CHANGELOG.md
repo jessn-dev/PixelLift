@@ -39,6 +39,15 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Decided (Epic 1b M6.1 identity spike, CLI version)
+
+* The spike ran from the laptop with a disposable stack (`backend/infra/spike`): a Lite-tier user pool, an identity pool, and an echo Lambda behind an `AWS_IAM` Function URL. No app change.
+* **Result: fail.** `requestContext.authorizer.iam.cognitoIdentity` is absent. Two different identities show the same `userId` (`…:CognitoIdentityCredentials`), so IAM alone can't tell family members apart.
+* **Decision:** package A. The partition key is the **user-pool `sub`**, taken from an ID token the app sends in `X-Pixellift-Id-Token`, which the Lambda verifies (JWKS, `iss`, `aud`, `token_use`, expiry). IAM still proves the caller is invited.
+* The allowlist works: a user outside `invited` is refused credentials (`AmbiguousRoleResolution = Deny`).
+* 403 checkpoint: the caller role needs `lambda:InvokeFunctionUrl` **and** `lambda:InvokeFunction` (with `lambda:InvokedViaFunctionUrl`).
+* The spike stack was destroyed afterwards. Left for after the M5 gate: Sign in with Apple from the app, and the refresh-token lifetime.
+
 #### Verified (Epic 1b kill-switch drill, 2026-11-24)
 
 * Every test in `docs/runbooks/drill.md` passed in `us-east-2`.
