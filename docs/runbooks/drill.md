@@ -52,9 +52,9 @@ This test does not replace test 3.
    scripts/signed-call.sh GET /v1/drill      # record the status code (expect a throttle: 429)
    ```
 
-   **Pass:** `ALARM`, concurrency `0`, and the call is refused.
+   **Pass:** `ALARM`, concurrency `0`, and the call is refused with **HTTP 429** (`ReservedFunctionConcurrentInvocationLimitExceeded`).
 4. **A deploy does not re-enable it.** Run `scripts/deploy-code.sh -var kill_switch_threshold=10` again. **Pass:** the script prints the WARNING, and concurrency is still `0`.
-5. **Recover.** Re-enable the function, then wait until the alarm is `OK` ([kill-switch.md](./kill-switch.md) steps 4-5).
+5. **Recover.** Re-enable the function, then wait until the alarm is `OK` ([kill-switch.md](./kill-switch.md) steps 4-5). This takes about 15 minutes after a real breach. **Don't start step 6 before `OK`:** without a fresh change into ALARM, the kill switch doesn't run, and the re-arm test proves nothing.
 6. **Re-arm.** Send 12 calls again, as in step 2, and wait. **Pass:** `ALARM` again and concurrency `0`. The kill switch ran a second time.
 7. **Put it back:**
 
@@ -64,6 +64,19 @@ This test does not replace test 3.
    ```
 
    Wait until the alarm is `OK`.
+
+## Results
+
+**2026-11-24, first drill (`us-east-2`): all tests passed.**
+
+| Test | Result |
+| :--- | :--- |
+| 1. Idle | All alarms `OK` with no traffic. During 14 minutes with only throttled calls, alarm 1 went to `OK` with "1 missing datapoint was treated as [NonBreaching]". |
+| 2. Forced alarm path | The kill switch set concurrency to 0 about 1 second after `set-alarm-state`. A call got 429. Back to `OK` about 90 seconds after re-enabling. |
+| 3. Real breach (threshold 10) | 13 calls led to `ALARM` about 90 seconds later. Concurrency 0, and calls got 429. |
+| 4. Deploy while killed | `terraform plan`: "No changes" (the `ignore_changes` fix). After the apply, concurrency was still 0. |
+| 5-6. Recover and re-arm | `OK` about 14 minutes after re-enabling. The second breach led to `ALARM` again. The kill switch ran 3 times in total. |
+| 7. Restore | Threshold 100, all alarms `OK`, Lambda answering, no Terraform drift. |
 
 ## Record
 
