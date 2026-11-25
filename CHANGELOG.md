@@ -39,6 +39,12 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Added (Epic 1b: Cognito pools applied)
+
+* Data stack applied: user pool `pixellift-family` (Lite tier, deletion protection on), app client `pixellift-ios`, group `invited`, identity pool `pixellift_family` (no guests, no classic flow, ambiguous = Deny), and roles `pixellift-invited` and `pixellift-no-access`.
+* Code stack applied: the invited role may call the backup URL (`InvokeFunctionUrl` + `InvokeFunction` via URL). Both Lambdas were redeployed with the `auth.rs` code. `identity_mode` stays `test`, so the Lambda still uses slice 0's rule until the app can sign in.
+* Checks: an unsigned call gets 403, and a signed head call gets 200. The backup Lambda has no reserved concurrency, and both stacks show no drift.
+
 #### Decided (Epic 1b: Sign in with Apple)
 
 * Native Face ID sheet in the beta and at release, not the hosted web sign-in.
