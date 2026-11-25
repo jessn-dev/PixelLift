@@ -1,14 +1,18 @@
-//! Who is calling, and which partition they may write (Epic 1b design D1-D3).
+//! Slice 0's caller rule, and hashing for log lines.
 //!
-//! The partition key comes only from the authenticated caller in the Function
-//! URL's request context, never from the request body.
+//! The partition key comes only from the authenticated caller in the
+//! [Function URL request context], never from the request body.
 //!
-//! **Slice 0 rule (temporary).** The permanent rule is fixed by the M6.1
-//! identity spike: the Cognito identity ID if the spike passes, the user-pool
-//! `sub` if not. Until then the only callers are the author's laptop
-//! credentials, so with `ALLOW_IAM_CALLER=1` the partition is `test#` plus a
-//! hash of the caller's IAM ARN. Only synthetic diaries are written under it,
-//! and those partitions are deleted when the real rule lands.
+//! **Slice 0 rule (temporary).** The M6.1 spike fixed the permanent rule: the
+//! user-pool `sub`, in [`crate::auth`]. Until the app signs in, the only
+//! callers are the author's laptop credentials, so with
+//! [`IdentityMode::IamCallerTest`](crate::auth::IdentityMode::IamCallerTest)
+//! the partition is [`TEST_PARTITION_PREFIX`] plus a hash of the caller's IAM
+//! ARN. Only synthetic diaries are written under it, and those partitions are
+//! deleted when the switch to Cognito lands (design ["Spike result"]).
+//!
+//! [Function URL request context]: https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html#urls-payloads
+//! ["Spike result"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#identity-and-sign-in-d1-d3
 
 use aws_lambda_events::lambda_function_urls::LambdaFunctionUrlRequestContext;
 use sha2::{Digest, Sha256};
@@ -16,6 +20,27 @@ use sha2::{Digest, Sha256};
 /// Prefix for slice 0 partitions, so they can never collide with a real one.
 pub const TEST_PARTITION_PREFIX: &str = "test#";
 
+/// Slice 0's partition: `test#` plus the first 32 hex digits of the SHA-256 of
+/// the caller's IAM ARN. `None` unless `allow_iam_caller`, or when the request
+/// has no IAM caller.
+///
+/// It never panics: a SHA-256 hex string is always 64 characters, so the
+/// slice is in range.
+///
+/// # Examples
+///
+/// ```
+/// use aws_lambda_events::lambda_function_urls::LambdaFunctionUrlRequestContext;
+/// use backup::caller::partition_key;
+///
+/// let ctx: LambdaFunctionUrlRequestContext = serde_json::from_value(serde_json::json!({
+///     "timeEpoch": 0, "http": {},
+///     "authorizer": { "iam": { "userArn": "arn:aws:sts::123456789012:assumed-role/Admin/me" } }
+/// })).unwrap();
+/// let pk = partition_key(&ctx, true).unwrap();
+/// assert!(pk.starts_with("test#") && pk.len() == 5 + 32);
+/// assert_eq!(partition_key(&ctx, false), None);
+/// ```
 pub fn partition_key(
     ctx: &LambdaFunctionUrlRequestContext,
     allow_iam_caller: bool,
@@ -31,7 +56,14 @@ pub fn partition_key(
     Some(format!("{TEST_PARTITION_PREFIX}{}", &sha256_hex(arn)[..32]))
 }
 
-/// Short hash of the partition key for log lines. Logs never hold the key.
+/// Short hash of the partition key for log lines (16 hex digits). Logs never
+/// hold the key itself, which for real users is their user-pool `sub`.
+///
+/// It never panics (see [`partition_key`]).
+///
+/// ```
+/// assert_eq!(backup::caller::identity_hash("anything").len(), 16);
+/// ```
 pub fn identity_hash(pk: &str) -> String {
     sha256_hex(pk)[..16].to_string()
 }

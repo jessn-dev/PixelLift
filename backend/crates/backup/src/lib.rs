@@ -1,11 +1,60 @@
-//! Backup Lambda (Epic 1b design, "Backend API").
+//! The PixelLift backup Lambda: one-way backup and restore of a phone's diary.
 //!
-//! * `POST /v1/events`: upload a batch (M6.2 contract: head, 409, 412, stubs).
-//! * `GET /v1/head`: the partition's diary id and high-water mark.
-//! * `GET /v1/events?after=<token>`: one restore page (D20).
+//! It runs behind a [Lambda Function URL] with auth `AWS_IAM`, so unsigned
+//! calls never reach it. [`App::handle`] routes three calls:
 //!
-//! Every route takes the partition key from the authenticated caller only:
-//! the invited IAM role plus a verified user-pool ID token (`auth.rs`).
+//! | Route | What it does | Replies |
+//! | :--- | :--- | :--- |
+//! | `POST /v1/events` | Stores a batch ([`wire`]); moves the high-water mark | 200 `{stored, high_water_seq, stubs}`, 409 `other_diary`, 412 `not_next` + the mark, 400/413 [`wire::WireError`], 503 `incomplete` |
+//! | `GET /v1/head` | The partition's diary id and mark | 200 `{diary_id, high_water_seq}` (`null` and 0 when empty) |
+//! | `GET /v1/events?after=<token>` | One restore page, up to [`PAGE_LIMIT`] events | 200 `{events, next}`, 400 `bad_token` |
+//!
+//! Every route first takes the partition key from the authenticated caller
+//! ([`auth::partition_key`]): never from the body. Errors: 401/403
+//! ([`auth::AuthError`]), 500 `store_error`.
+//!
+//! Modules: [`wire`] (format and checks), [`store`] (DynamoDB), [`auth`]
+//! (identity), [`caller`] (slice 0 rule). Design: ["Backend API"]. Runbooks:
+//! [`docs/runbooks/`].
+//!
+//! # Examples
+//!
+//! Driving the handler with a Function URL event (here with the slice 0 test
+//! identity and a store with no data):
+//!
+//! ```
+//! use backup::{App, PAGE_LIMIT, auth::IdentityMode, store::*};
+//!
+//! struct NoTable;
+//! impl Store for NoTable {
+//!     async fn get_head(&self, _: &str) -> Result<Option<Head>, StoreError> { Ok(None) }
+//!     async fn write_batch(&self, i: Vec<Item>) -> Result<Vec<Item>, StoreError> { Ok(i) }
+//!     async fn advance_head(&self, _: &str, _: &str, _: i64, _: i64) -> Result<bool, StoreError> { Ok(false) }
+//!     async fn query_events(&self, _: &str, _: &str, _: i32) -> Result<Page, StoreError> {
+//!         Ok(Page { items: vec![], last_sk: None })
+//!     }
+//! }
+//!
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+//! let app = App { store: NoTable, identity: IdentityMode::IamCallerTest,
+//!                 retry: Retry::LAMBDA, page_limit: PAGE_LIMIT };
+//! let event = serde_json::from_value(serde_json::json!({
+//!     "rawPath": "/v1/head", "isBase64Encoded": false,
+//!     "requestContext": { "timeEpoch": 0, "http": { "method": "GET" },
+//!         "authorizer": { "iam": { "userArn": "arn:aws:sts::1:assumed-role/Admin/me" } } }
+//! })).unwrap();
+//! let reply = app.handle(event).await;
+//! assert_eq!(reply.status_code, 200);
+//! assert!(reply.body.unwrap().contains(r#""high_water_seq":0"#));
+//! # });
+//! ```
+//!
+//! [Lambda Function URL]: https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html
+//! ["Backend API"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#backend-api
+//! [`docs/runbooks/`]: https://github.com/jessn-dev/PixelLift/tree/main/docs/runbooks
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 pub mod auth;
 pub mod caller;
@@ -23,17 +72,24 @@ use serde_json::json;
 use store::{HEAD_SK, Head, Retry, Store, StoreError};
 use wire::{FORMAT_NAME, FORMAT_VERSION, MAX_BODY_BYTES, WireError, WireEvent};
 
-/// Header the client may send so one upload can be traced across retries.
+/// Header the client may send so one upload can be traced across retries. Its
+/// first 64 characters go into the call's log line.
 pub const BATCH_ID_HEADER: &str = "x-pixellift-batch-id";
 
 /// Items per restore page. DynamoDB also stops a page at 1 MB, which keeps a
 /// response far under the 6 MB Function URL limit.
 pub const PAGE_LIMIT: i32 = 100;
 
+/// The handler and its dependencies. The binary builds one at cold start
+/// with a [`store::DynamoStore`]; tests use other [`Store`]s.
 pub struct App<S> {
+    /// The table.
     pub store: S,
+    /// How callers are identified ([`auth::IdentityMode`]).
     pub identity: auth::IdentityMode,
+    /// Backoff for unprocessed batch items ([`Retry::LAMBDA`] in production).
     pub retry: Retry,
+    /// Items per restore page ([`PAGE_LIMIT`] in production).
     pub page_limit: i32,
 }
 
@@ -52,6 +108,11 @@ struct CallLog {
 type Reply = (i64, &'static str, String);
 
 impl<S: Store> App<S> {
+    /// Handles one Function URL request and writes one JSON log line
+    /// (request id, batch id, hashed identity, counts, status, outcome; never
+    /// payloads or tokens). See the [crate docs](crate) for routes and replies.
+    ///
+    /// It never fails: every error becomes an HTTP status in the response.
     pub async fn handle(&self, req: LambdaFunctionUrlRequest) -> LambdaFunctionUrlResponse {
         let ctx = &req.request_context;
         let method = ctx.http.method.as_deref().unwrap_or("");

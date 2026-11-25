@@ -6,6 +6,9 @@
 //! * `ALLOW_IAM_CALLER`: `1` in slice 0 only, used when no Cognito settings
 //!   are present (see `caller.rs`).
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
 use aws_lambda_events::lambda_function_urls::{
     LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
 };
