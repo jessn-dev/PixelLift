@@ -134,6 +134,26 @@ The design keeps two sign-in packages open:
 *   **Fail:** package A with the header fallback. Partition key = the user-pool `sub`.
 *   Also clear the 403 checkpoints: `lambda:InvokeFunctionUrl`, `lambda:InvokeFunction` with the `lambda:InvokedViaFunctionUrl` condition, and the identity pool's session policy (RFC:352).
 
+**Spike result, CLI version (2026-11-24): fail. The partition key is the user-pool `sub`.**
+
+The spike ran from the laptop, with no app change. A Lite-tier user pool and an identity pool (no guests, no classic flow) were set up, with role mapping by token and `AmbiguousRoleResolution = Deny`. Two test users (alice in `invited`, bob not) went through user-pool ID token, then `GetId`, then `GetCredentialsForIdentity`, then one SigV4 call to an echo Lambda behind an `AWS_IAM` Function URL. The stack (`backend/infra/spike`) was destroyed afterwards.
+
+| Check | Result |
+| :--- | :--- |
+| `requestContext.authorizer.iam.cognitoIdentity` | **Absent.** The context holds only `accountId`, `callerId`, `principalOrgId`, `userArn` and `userId`. |
+| Can the context tell two users apart? | **No.** For two different identity IDs, `userId` and `callerId` were the same: `AROA…:CognitoIdentityCredentials`. The ARN is `assumed-role/<invited role>/CognitoIdentityCredentials`. |
+| Allowlist (`invited` group, role mapping, Deny) | **Works.** bob (not invited) was refused credentials; alice got the invited role. |
+| 403 checkpoint | Confirmed: the caller's role needs **both** `lambda:InvokeFunctionUrl` (with `lambda:FunctionUrlAuthType = AWS_IAM`) **and** `lambda:InvokeFunction` (with `lambda:InvokedViaFunctionUrl = true`). With only the first: 403. |
+| Cost | Lite tier (10,000 MAU a month free), identity pool free. |
+
+**Decision (fail branch, as planned):**
+
+*   **Package A:** a Cognito user pool with Sign in with Apple, plus an identity pool for the IAM credentials that sign the call.
+*   **Partition key = the user-pool `sub`.** It comes from the user-pool **ID token** the app sends in a header (`X-Pixellift-Id-Token`) with every call. The Lambda verifies it: RS256 signature against the pool's JWKS (cached), `iss` = the pool's URL, `aud` = the app client id, `token_use = id`, and not expired. A missing or invalid token gets 401.
+*   Both checks apply to every call. IAM (SigV4 plus the invited role) proves the caller is on the family list. The ID token proves which family member it is.
+*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then.
+*   Still after the M5 gate: Sign in with Apple through the user pool from the app on a simulator, and the refresh-token lifetime (open question 3).
+
 Under every outcome:
 
 *   The partition key comes only from the authenticated caller. The request body carries no user ID the server trusts.
@@ -415,13 +435,13 @@ Also during the gate, none of which touch protected code:
 | Signed test request, head and restore calls | Account | `backend/scripts/signed-call.sh` |
 | Kill-switch tests (idle, alarm path, full cycle, deploy while killed) | Account | `docs/runbooks/drill.md` |
 | $0.00 check in Cost Explorer | Account | `docs/runbooks/account-setup.md` step 4 |
-| M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Account; after the M5 gate | Not started: it decides package A or B |
+| M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Done from the CLI 2026-11-24 | Fail branch: package A, partition key = user-pool `sub` (see "Spike result") |
 | M6.2 one-year signed upload and capacity check | Account | Server code and DynamoDB Local tests done |
 | M6.3 drill with command-line traffic | Account | `docs/runbooks/drill.md` |
 
 **After the M5 gate passes**
 
-1. **M6.1 Identity spike.** Cognito pools in the data stack, the spike, the 403 checkpoints. Freeze the partition-key rule and record it here.
+1. **M6.1 Identity spike.** *CLI part done 2026-11-24: partition key = user-pool `sub`, package A (see "Spike result").* Left: Sign in with Apple through the user pool from the app, and the Cognito pools in the data stack.
 2. **M6.2 Upload contract.** Head, conditional high-water mark, 409 and 412, stubs. Exit: a signed command-line upload of a synthetic one-year diary is idempotent, and no alarm fires at the production threshold.
 3. **M6.3 Drill with command-line traffic.** Lower the threshold to 10, confirm concurrency reaches 0 and calls get 429, confirm the email, re-enable, confirm the alarm re-arms, run a deploy and confirm it does not re-enable the function, put the threshold back.
 4. **M6.4 App upload.** `Backup/`, the sync reader, signer, state file, upload loop, status, diary guard, sign-in. Exit: backfill completes and the drill passes with the app.
@@ -453,7 +473,7 @@ Rejected in the D4-D20 decisions:
 
 ## Open questions
 
-1. **Sign-in package A or B.** Decided by the spike (D1-D3).
+1. ~~**Sign-in package A or B.**~~ Decided 2026-11-24 by the spike: **A** (the fail branch).
 2. **Restoring an incomplete backup.** This design refuses a cloud restore when any stub exists. Should a partial restore ever be offered, and is it safe? A missing `ProgramVersionSaved` could break the rebuild of later events.
 3. **Refresh-token lifetime** if package A is chosen.
 4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
