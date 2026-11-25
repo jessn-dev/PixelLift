@@ -370,14 +370,14 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 *   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
 *   [x] DynamoDB table, provisioned, within Always Free (2026-11-24, `us-east-2`).
 *   [x] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip (2026-11-24).
-*   [x] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role (2026-11-24; drill pending).
+*   [x] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role (2026-11-24).
 *   [ ] Optional SNS email.
 *   [x] Runbooks: account setup, deploy, kill switch and re-enable, drill (`docs/runbooks/`, 2026-11-24).
 *   [x] A signed test request from the laptop with a synthetic diary (2026-11-24: 200, resend 412, head and restore OK).
-*   [ ] Kill-switch tests:
-    *   [ ] An idle period does not trigger the kill switch.
-    *   [ ] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.
-    *   [ ] `aws cloudwatch set-alarm-state --state-value ALARM` tests the alarm-to-kill-switch path without real traffic. It does not replace the two tests above.
+*   [x] Kill-switch tests (2026-11-24 drill, all passed; results in `docs/runbooks/drill.md`):
+    *   [x] An idle period does not trigger the kill switch.
+    *   [x] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.
+    *   [x] `aws cloudwatch set-alarm-state --state-value ALARM` tests the alarm-to-kill-switch path without real traffic.
 *   [ ] Every service still shows $0.00.
 
 Also during the gate, none of which touch protected code:

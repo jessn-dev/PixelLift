@@ -39,6 +39,16 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Verified (Epic 1b kill-switch drill, 2026-11-24)
+
+* Every test in `docs/runbooks/drill.md` passed in `us-east-2`.
+    * A forced alarm stopped the Lambda in about 1 second. A real breach (13 calls against a threshold of 10) stopped it about 90 seconds later. Calls while stopped get HTTP 429.
+    * A deploy while stopped changed nothing (`ignore_changes` fix).
+    * After recovery, a second breach stopped the Lambda again, so the kill switch re-arms.
+    * The threshold is back to 100, and all alarms are `OK`.
+* Lesson recorded in the runbooks: after a real breach, alarm 1 takes about 14 minutes to return to `OK`, because CloudWatch keeps using the last datapoint. The re-arm test must wait for `OK`.
+* Still to check: Cost Explorer shows $0.00 for every service once its data arrives (up to 24 hours).
+
 * App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
 
 #### Added (Epic 1b: server half of M6.2 and M6.5, backend only; the M5 clock is not affected)
