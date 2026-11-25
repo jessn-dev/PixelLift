@@ -3,8 +3,10 @@ import Testing
 @testable import WorkoutApp
 
 struct SignInGateTests {
-    private func defaults() -> UserDefaults {
-        let name = "sign-in-gate-\(UUID().uuidString)"
+    /// One fixed suite per test (named after it), cleared first, so runs
+    /// don't leave a new preferences file behind each time.
+    private func defaults(_ test: String = #function) -> UserDefaults {
+        let name = "sign-in-gate-tests-" + test.filter(\.isLetter)
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d
