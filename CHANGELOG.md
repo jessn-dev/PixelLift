@@ -15,9 +15,12 @@ All notable changes to this project are recorded here, newest first.
 
 * `contracts/upload/*` now use the app's real payload shapes: `ProgramVersionSaved` with a `program_json` string, `SetLogged` with `performed`, `SetVoided` with `target_event_id`, and so on. The Swift restore dry-runs `DiaryEvent.decode` on every event, so made-up payloads would be refused. `contracts/generate.py` regenerates the files. The restore page is regenerated with `UPDATE_CONTRACTS=1 cargo test`.
 
-#### Decided (Epic 1b: AWS account later)
+#### Decided (Epic 1b: AWS account)
 
-* The AWS account is created after the rest of the Epic 1b work is done. Every step that needs it is a placeholder, listed in the design under "Waiting for the AWS account". `docs/runbooks/account-setup.md` is marked as a placeholder.
+* The AWS account was created on 2026-11-24, earlier than the "create it last" plan.
+    * It is on the **Free plan**, not the Paid plan the design named. AWS cannot charge the card, and usage beyond Always Free comes out of the $100 credits.
+    * The account closes on 2027-05-24 unless upgraded. It is upgraded before M7, the first real family backups. Recorded as a design amendment and in the M7 step.
+    * Region: `us-east-1`. Root MFA is done. "Happy Path" in the billing page is the default project AWS creates; the account is used only for PixelLift.
 * App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
 
 #### Added (Epic 1b: server half of M6.2 and M6.5, backend only; the M5 clock is not affected)

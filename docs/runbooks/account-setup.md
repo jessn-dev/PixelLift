@@ -1,13 +1,14 @@
 # AWS account setup (Epic 1b slice 0, step 1)
 
-> **Status: placeholder. The account does not exist yet.** The author creates it after the rest of the Epic 1b work is done (decided 2026-11-24). Until then, every step that needs AWS is listed in the design under "Waiting for the AWS account", and the backend is tested against DynamoDB Local instead.
+> **Status (2026-11-24):** the account exists, on the **Free plan**, region `us-east-1`. Root MFA is done. Steps 2 and 4-6 are in progress.
 
 Do this once, by hand, before anything is provisioned. Nothing here costs money. Each step is done in the AWS console unless it shows a command.
 
 ## 1. Create the account
 
-1. Sign up at aws.amazon.com and choose the **Paid plan**. The Free plan closes the account after 6 months (RFC:464).
-2. New accounts get promotional credits. Credits do not make a charge free: the target is $0.00 before credits (D15).
+1. Sign up at aws.amazon.com. PixelLift uses the **Free plan** for now (design amendment, 2026-11-24): AWS cannot charge the card, and usage beyond Always Free comes out of the credits.
+2. **Upgrade to the Paid plan before M7**, the first real family backups. The Free plan closes the account after 6 months (this account: 2027-05-24), and its resources are deleted after a grace period.
+3. Credits do not make a charge free: the target is $0.00 before credits (D15).
 
 ## 2. Lock down the root user
 

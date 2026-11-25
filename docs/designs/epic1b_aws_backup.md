@@ -20,6 +20,7 @@
     12. **Cost target** (RFC:429, :501, :556). Every service shows exactly $0.00 in Cost Explorer with credits and refunds excluded, not "a $1 budget alarm" (D15).
     13. **Restore** (RFC:427, :541, Q5). Restore is in scope: in-app, paged through the Lambda, into an empty app only (D8, D20).
     14. **Staging** (RFC:501, :566-570). Backend-only slice 0 is built during the Epic 1 M5 gate (D17), deployed by hand from the laptop. The 1b TestFlight build gets its own 2-week gate from M7 (D18).
+*   **Amendment, 2026-11-24 (author):** the account was created on the AWS **Free plan**, not the Paid plan (RFC:464, staging checklist). On the Free plan AWS cannot charge the card: usage beyond Always Free comes out of the $100 credits. The account closes on 2027-05-24 unless upgraded. It is upgraded before M7, the first real family backups. D15 is unchanged: Cost Explorer must show $0.00 before credits.
 *   **Also supersedes in the Epic 1 design:** `Meta.lastUploadedSeq` through a SchemaV2 migration (Epic 1 design :1625). 1b makes no SwiftData schema change; the upload position lives in a backup-owned file and on the server (D9).
 
 --------------------------------------------------------------------------------
@@ -359,7 +360,9 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 **Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
 
-*   [ ] ⏸ **Placeholder:** create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection. Deferred until the rest of the Epic 1b work is done (see "Waiting for the AWS account").
+*   [x] Create the AWS account (2026-11-24): **Free plan** (amendment above), region `us-east-1`.
+*   [x] Root MFA (2026-11-24).
+*   [ ] Billing alerts, the zero-spend budget, Cost Anomaly Detection, Cost Explorer, an Identity Center admin, the laptop's `pixellift` SSO profile.
 *   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
 *   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
 *   [ ] DynamoDB table, provisioned, within Always Free.
@@ -420,7 +423,7 @@ Also during the gate, none of which touch protected code:
 3. **M6.3 Drill with command-line traffic.** Lower the threshold to 10, confirm concurrency reaches 0 and calls get 429, confirm the email, re-enable, confirm the alarm re-arms, run a deploy and confirm it does not re-enable the function, put the threshold back.
 4. **M6.4 App upload.** `Backup/`, the sync reader, signer, state file, upload loop, status, diary guard, sign-in. Exit: backfill completes and the drill passes with the app.
 5. **M6.5 Restore.** Paged fetch, checks, dry-run decode, restore, DiaryCheck, state file. Exit: the "same history" check (G3) passes on a second device.
-6. **M7 TestFlight with backup.** The production drill and one calendar month meeting D15. A new 2-week real-use gate starts here (D18): sync and restore write the diary, so they get their own real-world check.
+6. **M7 TestFlight with backup.** First, upgrade the AWS account from the Free plan to the Paid plan. The Free plan closes the account on 2027-05-24, and M7 puts real family diaries in it. Then the production drill and one calendar month meeting D15. A new 2-week real-use gate starts here (D18): sync and restore write the diary, so they get their own real-world check.
 
 The exact file set for M6.4 and M6.5 is listed as one reviewed change before work starts. Known edits: the sync trigger in `WorkoutAppApp.swift`, a Settings entry in SettingsView.swift (a writer file), and any raw-bytes restore entry in `EventStore.swift`.
 
