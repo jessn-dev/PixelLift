@@ -11,6 +11,17 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Added (Epic 1b app sign-in through Cognito, on the unmerged branch `feat/epic1b-app-backup`)
+
+* The Sign in with Apple capability: `WorkoutApp.entitlements` (`com.apple.developer.applesignin`), set on the app target. The author enabled it on app ID `io.github.jessn-dev.WorkoutApp`.
+* `Backup/Auth/`:
+    * `CognitoAuthClient`: unsigned JSON calls for the public app client. `SignUp` with the Apple token and nonce (an existing user is fine), `CUSTOM_AUTH` and `RespondToAuthChallenge` with the Apple token as the answer, `REFRESH_TOKEN_AUTH`, then `GetId` and `GetCredentialsForIdentity`.
+    * `CognitoSession`: tokens in the Keychain (this device only, after first unlock). The ID token refreshes with less than 5 minutes left. A dead refresh token signs out. Identity-pool credentials are cached.
+    * `AppAuth`: the app's one session.
+* The launch sign-in screen now signs in for real. The Apple sheet's token creates the user the first time, then signs in through the pool's triggers. Errors offer "Try again" or "Continue offline".
+* Backup calls carry `X-Pixellift-Id-Token`, which is covered by the SigV4 signature. Backup itself stays off until the backup Lambda's `identity_mode` is `cognito` and `BackupConfig.current` is set.
+* 8 new tests against a scripted Cognito. All 108 unit tests pass.
+
 #### Added (Epic 1b launch sign-in screen, on the unmerged branch `feat/epic1b-app-backup`)
 
 * `Features/SignIn/`: the launch sign-in screen from the author's mockup.

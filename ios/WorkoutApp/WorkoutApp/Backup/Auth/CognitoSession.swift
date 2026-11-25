@@ -1,0 +1,112 @@
+import Foundation
+import os
+import Security
+
+/// Where the user-pool tokens live between launches.
+nonisolated protocol TokenStore: Sendable {
+    func load() -> CognitoTokens?
+    func save(_ tokens: CognitoTokens) throws
+    func clear()
+}
+
+/// The Keychain: this device only, readable after first unlock (so a
+/// background sync can refresh).
+nonisolated struct KeychainTokenStore: TokenStore {
+    var service = "io.github.jessn-dev.WorkoutApp.cognito"
+    var account = "family"
+
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    func load() -> CognitoTokens? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return try? JSONDecoder().decode(CognitoTokens.self, from: data)
+    }
+
+    func save(_ tokens: CognitoTokens) throws {
+        let data = try JSONEncoder().encode(tokens)
+        let attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        var status = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query.merging(attrs) { $1 } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw CognitoError.service(type: "Keychain", message: "status \(status)") }
+    }
+
+    func clear() { SecItemDelete(query as CFDictionary) }
+}
+
+/// The signed-in family member: Sign in with Apple through Cognito, token
+/// refresh, and the backup credentials (`BackupCredentialsProvider`).
+actor CognitoSession: BackupCredentialsProvider {
+    private let client: CognitoAuthClient
+    private let store: any TokenStore
+    private var tokens: CognitoTokens?
+    private var cached: AWSCredentials?
+
+    init(client: CognitoAuthClient, store: any TokenStore) {
+        self.client = client
+        self.store = store
+        self.tokens = store.load()
+    }
+
+    var isSignedIn: Bool { tokens != nil }
+
+    /// After the native Apple sheet: create the user if new, then sign in.
+    func signInWithApple(appleToken: String, appleUser: String, email: String?, rawNonce: String) async throws {
+        try await client.signUp(username: appleUser, email: email, appleToken: appleToken, rawNonce: rawNonce)
+        let t = try await client.signIn(username: appleUser, appleToken: appleToken, rawNonce: rawNonce)
+        try store.save(t)
+        tokens = t
+        cached = nil
+        Log.backup.info("signed in with Apple")
+    }
+
+    func signOut() {
+        store.clear()
+        tokens = nil
+        cached = nil
+    }
+
+    /// A valid ID token, refreshed when it has less than 5 minutes left.
+    func idToken() async throws -> String {
+        guard var t = tokens else { throw CognitoError.signedOut }
+        if t.expiresAt.timeIntervalSince(client.now()) < 300 {
+            do {
+                t = try await client.refresh(t)
+            } catch CognitoError.signedOut {
+                signOut()
+                throw CognitoError.signedOut
+            }
+            try? store.save(t)
+            tokens = t
+            cached = nil
+        }
+        return t.idToken
+    }
+
+    // MARK: BackupCredentialsProvider
+
+    func identity() async throws -> String {
+        guard let t = tokens else { throw BackupCredentialsError.signedOut }
+        return t.username
+    }
+
+    func credentials() async throws -> AWSCredentials {
+        if let c = cached, let exp = c.expiration, exp.timeIntervalSince(client.now()) > 300 { return c }
+        let token: String
+        do { token = try await idToken() } catch { throw BackupCredentialsError.signedOut }
+        let c = try await client.credentials(idToken: token)
+        cached = c
+        return c
+    }
+
+    func currentIdToken() async throws -> String? { try await idToken() }
+}

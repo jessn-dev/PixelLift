@@ -14,15 +14,21 @@ nonisolated struct BackupConfig: Sendable, Equatable {
 
 /// Supplies signing credentials and the identity they belong to.
 ///
-/// **Placeholder.** The real provider uses Cognito; the M6.1 identity spike
-/// decides between package A (user pool + identity pool, silent refresh) and
-/// package B (identity pool federating Apple directly). See the Epic 1b design,
-/// "Identity and sign-in".
+/// In the app this is `CognitoSession` (package A, decided by the M6.1 spike):
+/// Sign in with Apple through the family user pool, credentials from the
+/// identity pool.
 nonisolated protocol BackupCredentialsProvider: Sendable {
     /// The identity bound to the diary (D7): the Cognito identity id or the
     /// user-pool `sub`, whichever the spike picks.
     func identity() async throws -> String
     func credentials() async throws -> AWSCredentials
+    /// The user-pool ID token sent as `X-Pixellift-Id-Token` (M6.1 spike:
+    /// the Lambda can't tell members apart from IAM alone).
+    func currentIdToken() async throws -> String?
+}
+
+extension BackupCredentialsProvider {
+    func currentIdToken() async throws -> String? { nil }
 }
 
 nonisolated enum BackupCredentialsError: Error, Equatable {
@@ -50,6 +56,7 @@ nonisolated struct URLSessionTransport: BackupTransport {
 /// The three backup routes, signed with SigV4 (Epic 1b design, "Backend API").
 nonisolated struct BackupClient: Sendable {
     static let batchIdHeader = "X-Pixellift-Batch-Id"
+    static let idTokenHeader = "X-Pixellift-Id-Token"
 
     let config: BackupConfig
     let credentials: any BackupCredentialsProvider
@@ -67,6 +74,9 @@ nonisolated struct BackupClient: Sendable {
     private func call(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.timeoutInterval = 30
+        if let token = try await credentials.currentIdToken() {
+            request.setValue(token, forHTTPHeaderField: Self.idTokenHeader)
+        }
         let signed = signer.sign(request, credentials: try await credentials.credentials(), now: now())
         return try await transport.send(signed)
     }

@@ -4,17 +4,19 @@ import SwiftUI
 /// the app. Logging never waits on it: the diary opens the moment the user
 /// continues.
 ///
-/// **Placeholder:** backup sign-in (Apple token to the Cognito user pool, then
-/// identity-pool credentials) lands after the M6.1 spike and the first deploy
-/// of the pools. Until then a successful Apple sign-in says so and opens the
-/// app offline.
+/// Sign in with Apple goes to the family user pool (`AppAuth.session`): the
+/// native sheet's token signs the user up the first time and signs them in
+/// through the pool's Apple triggers. Backup itself stays off until the
+/// backup Lambda is switched to Cognito identity (`BackupConfig.current`).
 struct LaunchGate<Content: View>: View {
     private let gate: SignInGate
     @State private var showsSignIn: Bool
     @State private var notice: String?
+    @State private var signingIn = false
     private let content: () -> Content
 
-    init(gate: SignInGate = SignInGate(), @ViewBuilder content: @escaping () -> Content) {
+    init(gate: SignInGate = SignInGate(isSignedIn: AppAuth.hasStoredSession),
+         @ViewBuilder content: @escaping () -> Content) {
         self.gate = gate
         _showsSignIn = State(initialValue: gate.showsAtLaunch)
         self.content = content
@@ -27,13 +29,28 @@ struct LaunchGate<Content: View>: View {
                 case .continueOffline:
                     gate.recordContinuedOffline()
                     showsSignIn = false
-                case .apple:
-                    // No backup endpoint yet (BackupConfig.current is nil).
-                    notice = "Signed in with Apple. Backup isn't switched on in this beta yet, so PixelLift keeps everything on this iPhone for now."
+                case .apple(let token, let user, let email, let rawNonce):
+                    guard !signingIn, let tokenString = String(data: token, encoding: .utf8) else { return }
+                    signingIn = true
+                    Task {
+                        do {
+                            try await AppAuth.session.signInWithApple(appleToken: tokenString, appleUser: user,
+                                                                      email: email, rawNonce: rawNonce)
+                            gate.recordSignedIn()
+                            showsSignIn = false
+                        } catch {
+                            notice = "Sign in didn't finish: \(error.localizedDescription) You can keep logging offline and try again from Settings."
+                        }
+                        signingIn = false
+                    }
                 }
             }
-            .alert("Backup is coming", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("OK") {
+            .overlay {
+                if signingIn { ProgressView().controlSize(.large).tint(.white) }
+            }
+            .alert("Sign in with Apple", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Button("Try again", role: .cancel) {}
+                Button("Continue offline") {
                     gate.recordContinuedOffline()
                     showsSignIn = false
                 }
