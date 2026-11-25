@@ -9,18 +9,44 @@
 # Cost (D15): Lite tier, 10,000 MAU a month free with no expiry; identity
 # pools are free.
 #
-# Sign in with Apple is not configured yet: it needs the Apple Services ID and
-# key, and the choice between the native sheet and the hosted web sign-in.
+# Sign in with Apple: the native Face ID sheet (author's decision). The
+# pool's triggers (code stack: pixellift-auth-triggers) verify Apple's token
+# at sign-up and at every sign-in. With the triggers on, self sign-up is
+# allowed, but the pre sign-up trigger refuses anything without a valid Apple
+# token. Being in `invited` is still what grants backup.
+
+variable "auth_triggers_enabled" {
+  description = "Attach the Sign in with Apple triggers and allow Apple-only self sign-up. The first rollout applies with false, creates the trigger Lambda in the code stack, then applies with true."
+  type        = bool
+  default     = true
+}
+
+data "aws_caller_identity" "current" {}
+
+locals {
+  # By name: the function lives in the code stack, which depends on this one.
+  auth_triggers_arn = "arn:aws:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:pixellift-auth-triggers"
+}
 
 resource "aws_cognito_user_pool" "family" {
   name                = "pixellift-family"
   user_pool_tier      = "LITE"
   deletion_protection = "ACTIVE"
 
-  # No self sign-up with a password. Members arrive through Sign in with
-  # Apple; being in `invited` is what grants backup.
+  # Self sign-up only with the Apple triggers on (they refuse any sign-up
+  # without a valid Apple token).
   admin_create_user_config {
-    allow_admin_create_user_only = true
+    allow_admin_create_user_only = !var.auth_triggers_enabled
+  }
+
+  dynamic "lambda_config" {
+    for_each = var.auth_triggers_enabled ? [1] : []
+    content {
+      pre_sign_up                    = local.auth_triggers_arn
+      define_auth_challenge          = local.auth_triggers_arn
+      create_auth_challenge          = local.auth_triggers_arn
+      verify_auth_challenge_response = local.auth_triggers_arn
+    }
   }
 
   password_policy {
@@ -40,7 +66,7 @@ resource "aws_cognito_user_pool_client" "app" {
   name                          = "pixellift-ios"
   user_pool_id                  = aws_cognito_user_pool.family.id
   generate_secret               = false
-  explicit_auth_flows           = ["ALLOW_REFRESH_TOKEN_AUTH"]
+  explicit_auth_flows           = var.auth_triggers_enabled ? ["ALLOW_CUSTOM_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"] : ["ALLOW_REFRESH_TOKEN_AUTH"]
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
 
@@ -126,6 +152,10 @@ resource "aws_cognito_identity_pool_roles_attachment" "family" {
 
 output "user_pool_id" {
   value = aws_cognito_user_pool.family.id
+}
+
+output "user_pool_arn" {
+  value = aws_cognito_user_pool.family.arn
 }
 
 output "user_pool_issuer" {

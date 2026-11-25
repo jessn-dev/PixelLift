@@ -1,5 +1,5 @@
-# Alarm budget (design, "Cost guardrail"): 6 of the 10 free standard alarm
-# metrics. No composite or anomaly-detection alarms.
+# Alarm budget (design, "Cost guardrail"): 7 of the 10 free standard alarm
+# metrics (the 7th, for the sign-in triggers, is in auth_triggers.tf). No composite or anomaly-detection alarms.
 #
 # Alarm actions run on state transitions only. After the kill switch fires,
 # re-enabling the function does not reset alarm 1; the metric evaluation does
