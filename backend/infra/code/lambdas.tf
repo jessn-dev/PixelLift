@@ -74,12 +74,19 @@ resource "aws_lambda_function" "backup" {
   timeout          = 10
 
   environment {
-    variables = {
-      TABLE_NAME = data.aws_dynamodb_table.backup.name
-      # Slice 0 only: partition = hash of the caller's IAM ARN, synthetic data
-      # only. Removed when M6.1 fixes the identity rule (backup/src/caller.rs).
-      ALLOW_IAM_CALLER = "1"
-    }
+    variables = merge(
+      { TABLE_NAME = data.aws_dynamodb_table.backup.name },
+      var.identity_mode == "cognito" ? {
+        COGNITO_ISSUER    = local.cognito.user_pool_issuer
+        COGNITO_CLIENT_ID = local.cognito.app_client_id
+        COGNITO_JWKS      = data.http.jwks[0].response_body
+        INVITED_ROLE_NAME = local.cognito.invited_role_name
+        } : {
+        # Slice 0 only: partition = hash of the caller's IAM ARN, synthetic
+        # data only (backup/src/caller.rs).
+        ALLOW_IAM_CALLER = "1"
+      },
+    )
   }
 
   logging_config {
@@ -173,4 +180,38 @@ resource "aws_lambda_permission" "alarm_invokes_kill_switch" {
   principal      = "lambda.alarms.cloudwatch.amazonaws.com"
   source_arn     = aws_cloudwatch_metric_alarm.backup_calls.arn
   source_account = data.aws_caller_identity.current.account_id
+}
+
+# ---------------------------------------------------------------------------
+# Invited family members may call the backup URL, and nothing else. Both
+# permissions are needed for a Function URL (M6.1 spike, 403 checkpoint).
+# ---------------------------------------------------------------------------
+
+data "aws_iam_policy_document" "invited_calls_backup" {
+  statement {
+    sid       = "InvokeBackupUrl"
+    actions   = ["lambda:InvokeFunctionUrl"]
+    resources = [aws_lambda_function.backup.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "lambda:FunctionUrlAuthType"
+      values   = ["AWS_IAM"]
+    }
+  }
+  statement {
+    sid       = "InvokeViaUrlOnly"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_function.backup.arn]
+    condition {
+      test     = "Bool"
+      variable = "lambda:InvokedViaFunctionUrl"
+      values   = ["true"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "invited_calls_backup" {
+  name   = "call-backup-url"
+  role   = local.cognito.invited_role_name
+  policy = data.aws_iam_policy_document.invited_calls_backup.json
 }

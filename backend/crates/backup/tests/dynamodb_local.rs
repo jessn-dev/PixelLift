@@ -78,7 +78,7 @@ async fn app(test: &str) -> Option<App<DynamoStore>> {
         .expect("create table on DynamoDB Local");
     Some(App {
         store: DynamoStore { client, table },
-        allow_iam_caller: true,
+        identity: backup::auth::IdentityMode::IamCallerTest,
         retry: Retry {
             attempts: 5,
             base_delay: Duration::from_millis(20),

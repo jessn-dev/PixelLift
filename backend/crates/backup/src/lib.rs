@@ -4,8 +4,10 @@
 //! * `GET /v1/head`: the partition's diary id and high-water mark.
 //! * `GET /v1/events?after=<token>`: one restore page (D20).
 //!
-//! Every route takes the partition key from the authenticated caller only.
+//! Every route takes the partition key from the authenticated caller only:
+//! the invited IAM role plus a verified user-pool ID token (`auth.rs`).
 
+pub mod auth;
 pub mod caller;
 pub mod store;
 pub mod wire;
@@ -30,7 +32,7 @@ pub const PAGE_LIMIT: i32 = 100;
 
 pub struct App<S> {
     pub store: S,
-    pub allow_iam_caller: bool,
+    pub identity: auth::IdentityMode,
     pub retry: Retry,
     pub page_limit: i32,
 }
@@ -64,9 +66,9 @@ impl<S: Store> App<S> {
         let mut log = CallLog::default();
         let (status, outcome, body) = match (method, path) {
             ("POST", "/v1/events") | ("GET", "/v1/events") | ("GET", "/v1/head") => {
-                match caller::partition_key(ctx, self.allow_iam_caller) {
-                    None => error(403, "forbidden", "caller has no backup identity"),
-                    Some(pk) => {
+                match auth::partition_key(&self.identity, ctx, &req.headers) {
+                    Err(e) => error(e.status(), e.code(), "caller has no valid backup identity"),
+                    Ok(pk) => {
                         log.identity_hash = Some(caller::identity_hash(&pk));
                         match method {
                             "POST" => self.upload(&pk, &req, &mut log).await,

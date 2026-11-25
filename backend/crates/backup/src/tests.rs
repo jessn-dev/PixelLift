@@ -10,7 +10,7 @@ const ARN: &str = "arn:aws:sts::123456789012:assumed-role/x/dev";
 fn app() -> App<MemoryStore> {
     App {
         store: MemoryStore::default(),
-        allow_iam_caller: true,
+        identity: crate::auth::IdentityMode::IamCallerTest,
         retry: Retry {
             attempts: 2,
             base_delay: Duration::ZERO,
@@ -315,7 +315,7 @@ async fn unknown_routes_are_404() {
 #[tokio::test]
 async fn without_an_identity_every_route_is_403() {
     let mut a = app();
-    a.allow_iam_caller = false;
+    a.identity = crate::auth::IdentityMode::Off;
     for (m, p) in [
         ("POST", "/v1/events"),
         ("GET", "/v1/events"),
@@ -347,4 +347,62 @@ async fn a_base64_body_is_refused() {
 async fn an_oversized_body_is_413() {
     let big = " ".repeat(MAX_BODY_BYTES + 1);
     assert_eq!(post(&app(), &big).await.status_code, 413);
+}
+
+/// Production mode end to end: invited role + ID token.
+fn cognito_request(
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &str,
+) -> LambdaFunctionUrlRequest {
+    let mut req = request_as(crate::auth::tests::INVITED_ARN, method, path, None, body);
+    if let Some(t) = token {
+        req.headers
+            .insert(crate::auth::ID_TOKEN_HEADER, t.parse().unwrap());
+    }
+    req
+}
+
+#[tokio::test]
+async fn cognito_mode_partitions_by_the_tokens_sub() {
+    let mut a = app();
+    a.identity = crate::auth::IdentityMode::Cognito(crate::auth::tests::config());
+    let alice = crate::auth::tests::token("sub-alice", json!({}));
+    let bob = crate::auth::tests::token("sub-bob", json!({}));
+
+    let r = a
+        .handle(cognito_request(
+            "POST",
+            "/v1/events",
+            Some(&alice),
+            &batch(DIARY, 1, 3),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    // Bob uses the same IAM role (CognitoIdentityCredentials) but has his own partition.
+    let r = a
+        .handle(cognito_request("GET", "/v1/head", Some(&bob), ""))
+        .await;
+    assert_eq!(body(&r)["high_water_seq"], 0);
+    let r = a
+        .handle(cognito_request("GET", "/v1/head", Some(&alice), ""))
+        .await;
+    assert_eq!(body(&r)["high_water_seq"], 3);
+    assert!(
+        a.store
+            .items
+            .borrow()
+            .keys()
+            .all(|(pk, _)| pk == "sub-alice")
+    );
+}
+
+#[tokio::test]
+async fn cognito_mode_without_a_token_is_401() {
+    let mut a = app();
+    a.identity = crate::auth::IdentityMode::Cognito(crate::auth::tests::config());
+    let r = a.handle(cognito_request("GET", "/v1/head", None, "")).await;
+    assert_eq!(r.status_code, 401);
+    assert_eq!(body(&r)["error"], "id_token_missing");
 }

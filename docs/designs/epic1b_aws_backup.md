@@ -151,8 +151,16 @@ The spike ran from the laptop, with no app change. A Lite-tier user pool and an 
 *   **Package A:** a Cognito user pool with Sign in with Apple, plus an identity pool for the IAM credentials that sign the call.
 *   **Partition key = the user-pool `sub`.** It comes from the user-pool **ID token** the app sends in a header (`X-Pixellift-Id-Token`) with every call. The Lambda verifies it: RS256 signature against the pool's JWKS (cached), `iss` = the pool's URL, `aud` = the app client id, `token_use = id`, and not expired. A missing or invalid token gets 401.
 *   Both checks apply to every call. IAM (SigV4 plus the invited role) proves the caller is on the family list. The ID token proves which family member it is.
-*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then.
+*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then. *Built 2026-11-24:* `backend/crates/backup/src/auth.rs`, plus `backend/infra/data/cognito.tf` and the code stack's `identity_mode` switch (`test` until the app can sign in).
 *   Still after the M5 gate: Sign in with Apple through the user pool from the app on a simulator, and the refresh-token lifetime (open question 3).
+
+**Sign in with Apple (author's decision, 2026-11-24).**
+
+*   **Native sheet with Face ID**, in the beta and at release (`ASAuthorizationAppleIDProvider` through SwiftUI's `SignInWithAppleButton`). Not Cognito's hosted web sign-in.
+*   **Sign-up uses the Apple email.** The app requests the `email` scope, so Apple returns the user's address or a Hide My Email relay. The email is stored as a user-pool attribute for account contact only. The allowlist stays the `invited` group, never the email.
+*   **How the native token reaches the user pool:** Cognito custom authentication with Lambda triggers (Define, Create and Verify Auth Challenge). The app sends Apple's identity token as the challenge answer. The verify trigger checks it against Apple's JWKS: `iss = https://appleid.apple.com`, `aud` = the app's bundle ID, expiry, and the nonce the app set. The first sign-in creates the user (username = Apple's stable `sub`). The pool then issues ID and refresh tokens, and backup stays silent afterwards.
+*   To check before building: that the Lite tier allows custom-auth triggers, and that the trigger Lambdas stay within D15.
+*   The launch sign-in screen (author's mockup) appears at launch, with "Continue offline" during the beta. This changes the rule "no sign-in sheet the user did not ask for". Open question: App Store rule 5.1.1(v).
 
 Under every outcome:
 
@@ -479,6 +487,7 @@ Rejected in the D4-D20 decisions:
 4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
 5. **Rollback drill.** Keep the Lambda-alias drill from RFC:570, or redeploy the previous commit from the laptop.
 6. **Family testers.** The Epic 1 design mentions one external tester; the concept says an internal "Family" group. Inviting a person means keeping three lists in step: the TestFlight group, the allowlist and the alarm email list.
+7. **Public launch without "Continue offline".** App Store rule 5.1.1(v) forbids requiring an account for features that don't need one, and offline logging doesn't. Decide how offline use stays reachable before removing the button from the sign-in screen.
 
 ## References
 
