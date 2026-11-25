@@ -486,8 +486,8 @@ Rejected in the D4-D20 decisions:
 3. **Refresh-token lifetime** if package A is chosen.
 4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
 5. **Rollback drill.** Keep the Lambda-alias drill from RFC:570, or redeploy the previous commit from the laptop.
-7. **Public launch without "Continue offline".** App Store rule 5.1.1(v) forbids requiring an account for features that don't need one, and offline logging doesn't. Decide how offline use stays reachable before removing the button from the sign-in screen.
 6. **Family testers.** The Epic 1 design mentions one external tester; the concept says an internal "Family" group. Inviting a person means keeping three lists in step: the TestFlight group, the allowlist and the alarm email list.
+7. **Public launch without "Continue offline".** App Store rule 5.1.1(v) forbids requiring an account for features that don't need one, and offline logging doesn't. Decide how offline use stays reachable before removing the button from the sign-in screen.
 
 ## References
 
