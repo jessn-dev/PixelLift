@@ -183,3 +183,27 @@ nonisolated final class HeaderRecorder: BackupTransport, @unchecked Sendable {
         return try await inner.send(request)
     }
 }
+
+struct AuthStateTests {
+    private func jwt(_ claims: [String: Any]) -> String {
+        let payload = try! JSONSerialization.data(withJSONObject: claims).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return "eyJhbGciOiJSUzI1NiJ9.\(payload).sig"
+    }
+
+    @Test func readsTheEmailClaimForDisplay() {
+        #expect(AuthState.email(fromIdToken: jwt(["email": "me@example.com", "sub": "x"])) == "me@example.com")
+        #expect(AuthState.email(fromIdToken: jwt(["sub": "x"])) == nil)
+        #expect(AuthState.email(fromIdToken: "not-a-jwt") == nil)
+    }
+
+    @MainActor @Test func signedInStateComesFromTheTokenStore() {
+        let t = CognitoTokens(idToken: jwt(["email": "a@privaterelay.appleid.com"]), refreshToken: "r",
+                              expiresAt: Date(), username: "u")
+        let state = AuthState(store: MemoryTokenStore(t))
+        #expect(state.isSignedIn)
+        #expect(ProfileView.displayEmail(state.email!) == "Hide My Email address")
+        #expect(!AuthState(store: MemoryTokenStore()).isSignedIn)
+    }
+}

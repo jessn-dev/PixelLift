@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage(UnitSetting.key) private var unitRaw = UnitSetting.regionDefault.rawValue
     @AppStorage(ActivityGoal.key) private var activityGoal = ActivityGoal.defaultMinutes
     @State private var exportURL: URL?
+    @Environment(AuthState.self) private var auth
+    @State private var showSignIn = false
     @State private var showRestorePicker = false
     @State private var pendingRestore: DiaryFile?
     @State private var confirmText = ""
@@ -61,6 +63,15 @@ struct SettingsView: View {
             if let message { Section { Text(message) } }
             if hasUnknown {
                 Section { Text("Some entries come from a newer version of the app.").foregroundStyle(.orange) }
+            }
+            Section("Account") {
+                if auth.isSignedIn {
+                    LabeledContent("Signed in with Apple", value: auth.email.map(ProfileView.displayEmail) ?? "Email hidden")
+                    LogOutButton()
+                } else {
+                    Button("Sign in with Apple") { showSignIn = true }
+                        .accessibilityIdentifier("settingsSignIn")
+                }
             }
             Section("Units") {
                 Picker("Weight", selection: $unitRaw) {
@@ -128,6 +139,19 @@ struct SettingsView: View {
         .contentMargins(.bottom, barInset, for: .scrollContent)
         .background(Theme.screenBackground)
         .navigationTitle("Settings")
+        .fullScreenCover(isPresented: $showSignIn) {
+            SignInScreen(variant: SignInGate().initialVariant) {
+                SignInGate().recordSignedIn()
+                showSignIn = false
+            }
+            .overlay(alignment: .topTrailing) {
+                Button { showSignIn = false } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white.opacity(0.7))
+                }
+                .padding()
+                .accessibilityLabel("Close")
+            }
+        }
         .task(id: store.revision) {
             storeEmpty = (try? store.isEmpty()) ?? false
             hasUnknown = (try? store.hasUnknownEvents()) ?? false

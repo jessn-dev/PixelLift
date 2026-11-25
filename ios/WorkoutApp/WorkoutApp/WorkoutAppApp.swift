@@ -14,6 +14,7 @@ struct WorkoutAppApp: App {
     @State private var store: EventStore
     @State private var importer = ImportCoordinator()
     @State private var diaryCheck = DiaryCheckStatus()
+    @State private var auth = AuthState()
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -38,12 +39,13 @@ struct WorkoutAppApp: App {
     var body: some Scene {
         WindowGroup {
             // Epic 1b: the launch sign-in screen (author's mockup, 2026-11-24).
-            LaunchGate {
+            LaunchGate(gate: SignInGate(isSignedIn: auth.isSignedIn)) {
                 RootView()
                     .environment(store)
                     .environment(importer)
                     .environment(diaryCheck)
             }
+            .environment(auth)
             .task {
                 if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
             }
