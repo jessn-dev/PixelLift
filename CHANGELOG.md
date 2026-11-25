@@ -39,6 +39,12 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Decided (Epic 1b: Sign in with Apple)
+
+* Native Face ID sheet in the beta and at release, not the hosted web sign-in.
+* Sign-up requests the Apple **email** scope (the real address or a Hide My Email relay). It is stored for contact only; the allowlist stays the `invited` group.
+* The Apple token reaches the user pool through Cognito custom-auth Lambda triggers that verify it against Apple's keys (issuer, bundle ID, expiry, nonce). To check first: the Lite tier allows these triggers, and they stay at $0.00.
+
 #### Added (Epic 1b: family identity, backend only)
 
 * `backend/crates/backup/src/auth.rs`: in production mode, each call must come from the `pixellift-invited` role **and** carry a user-pool ID token in `X-Pixellift-Id-Token`.
