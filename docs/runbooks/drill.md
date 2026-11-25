@@ -2,7 +2,7 @@
 
 Proves the guardrail works end to end. Run it in slice 0, after any guardrail change, and again with the app in M6.3. The drill uses about 30 calls, all inside the Always Free allowance. It uses `GET` calls, which return 404 and write nothing.
 
-Before you start: complete [deploy.md](./deploy.md) and sign in (`export AWS_PROFILE=pixellift; aws sso login`). Run commands from `backend/`.
+Before you start: complete [deploy.md](./deploy.md) and sign in (`export AWS_PROFILE=pixellift`; run `aws login --profile pixellift` if the session has expired). Run commands from `backend/`.
 
 ## Test 1: an idle period does not trigger it
 

@@ -15,12 +15,22 @@ All notable changes to this project are recorded here, newest first.
 
 * `contracts/upload/*` now use the app's real payload shapes: `ProgramVersionSaved` with a `program_json` string, `SetLogged` with `performed`, `SetVoided` with `target_event_id`, and so on. The Swift restore dry-runs `DiaryEvent.decode` on every event, so made-up payloads would be refused. `contracts/generate.py` regenerates the files. The restore page is regenerated with `UPDATE_CONTRACTS=1 cargo test`.
 
-#### Decided (Epic 1b: AWS account)
+#### Decided (Epic 1b: AWS account setup)
 
-* The AWS account was created on 2026-11-24, earlier than the "create it last" plan.
-    * It is on the **Free plan**, not the Paid plan the design named. AWS cannot charge the card, and usage beyond Always Free comes out of the $100 credits.
-    * The account closes on 2027-05-24 unless upgraded. It is upgraded before M7, the first real family backups. Recorded as a design amendment and in the M7 step.
-    * Region: `us-east-1`. Root MFA is done. "Happy Path" in the billing page is the default project AWS creates; the account is used only for PixelLift.
+* The AWS account was created on 2026-11-24, earlier than the "create it last" plan. It is in AWS's Projects console, which changed several plans. Recorded as a design amendment and in `docs/runbooks/account-setup.md`.
+    * The first project ("Happy Path", Free plan) denied Lambda and DynamoDB. The author upgraded to **pay-as-you-go** and made a new project, "PixelLift", account `730406059689`.
+    * Region **`us-east-2`**: AWS denies regional services outside the account's home region. `us-east-1` was the plan until that showed up.
+    * Sign-in is the AWS Builder ID as `AccountFullAccessRole`. The laptop uses `aws login` (short-lived credentials), not IAM Identity Center, which needs "advanced features". Those were not activated: they can't be reversed. No IAM users exist; a trial `pixellift-admin` user was deleted.
+    * Billing alerts and Cost Anomaly Detection are not available in this mode. The zero-spend budget `pixellift-zero-spend` and Cost Explorer are on.
+
+#### Fixed (Epic 1b kill switch)
+
+* `backend/infra/code/lambdas.tf`: the backup Lambda now has `lifecycle { ignore_changes = [reserved_concurrent_executions] }`. The first plan showed the AWS provider defaults the attribute to -1. Without this, the next apply after the kill switch set 0 would have re-enabled the function (D5). The design's "leaving it out is enough" is corrected.
+
+#### Added (Epic 1b first deploy)
+
+* Data stack applied in `us-east-2`: table `pixellift-backup` (provisioned 10/10, deletion protection on, PITR off).
+
 * App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
 
 #### Added (Epic 1b: server half of M6.2 and M6.5, backend only; the M5 clock is not affected)
