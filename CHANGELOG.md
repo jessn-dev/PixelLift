@@ -11,6 +11,24 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Added (Epic 1b app side, on the unmerged branch `feat/epic1b-app-backup`; merged only after the M5 gate passes)
+
+* `WorkoutApp/Backup/`, all new files. No protected or writer file is changed, and none of them calls `store.append(`, `store.restore(` or `store.rebuild(`.
+    * `SigV4Signer`: CryptoKit SigV4 (D12). It matches botocore's vectors, including AWS's published `get-vanilla` signature.
+    * `BackupBatchBuilder`: batches of at most 500 events and 1 MB. Payload bytes are spliced in unchanged. A payload over 350 KB, or one that is not JSON, goes as a stub (D10).
+    * `BackupClient`: the head, upload and restore-page calls.
+    * `BackupConfig` and `BackupCredentialsProvider` are placeholders: the endpoint comes after the first deploy, and Cognito after the M6.1 spike.
+    * `BackupEngine`: one sync at a time. It applies the diary guard and the identity binding (D7), follows 412s to the server's mark (D9), and applies the 200-calls-a-day ceiling (D11).
+    * `BackupStatus` and its pure reducer: "Paused by the app owner" only after 429s for at least 2 hours across at least 3 tries.
+    * `BackupStateFile`: `Application Support/Backup/state.json`.
+    * `RestorePlanner`: downloads every page, checks `seq` 1 to the mark, refuses stubs, dry-run decodes, and builds the `DiaryFile` that Restore from file uses.
+    * `Log.backup`: a new log category.
+* 26 Swift tests in `WorkoutAppTests/Backup/`. With them, all 93 unit tests pass.
+* Not done yet:
+    * Sync triggers in `WorkoutAppApp.swift`, the Settings row and the restore entry point. These touch app and writer files, so they wait for the M5 gate.
+    * The Cognito credentials provider waits for the M6.1 spike.
+    * `BackupConfig.current` waits for the first deploy.
+
 #### Decided (Epic 1b: AWS account later)
 
 * The AWS account is created after the rest of the Epic 1b work is done. Every step that needs it is a placeholder, listed in the design under "Waiting for the AWS account". `docs/runbooks/account-setup.md` is marked as a placeholder.
