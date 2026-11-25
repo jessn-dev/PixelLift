@@ -1,9 +1,9 @@
 {
-  "diary_id": "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4B01",
+  "diary_id": "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A01",
   "events": [
-    {"created_at_utc":"2026-11-20T10:00:00.000Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4B01","payload":{"name":"Small program","version":1},"schema_version":1,"seq":1,"type":"ProgramVersionSaved","tz_offset_minutes":480},
-    {"created_at_utc":"2026-11-21T10:00:00.000Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4B02","schema_version":1,"seq":2,"stub":true,"type":"ProgramVersionSaved","tz_offset_minutes":480},
-    {"created_at_utc":"2026-11-22T10:00:00.000Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4B03","payload":{"exercise":"Squat","reps":5},"schema_version":1,"seq":3,"type":"SetLogged","tz_offset_minutes":480}
+    {"created_at_utc":"2026-11-10T10:00:00.000Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A01","payload":{"day_labels":["Day 1","Day 2","Day 3"],"parse_report_json":"{}","program_id":"0190A1B2-0000-7000-8000-000000000001","program_json":"{\"days\":[{\"label\":\"Day 1\",\"slots\":[{\"exercise\":\"Squat\",\"prescription\":\"3x5\"}]}],\"schema_version\":1,\"title\":\"Synthetic 3-Day\"}","source_file_name":"synthetic.xlsx","source_sha256":"0000000000000000000000000000000000000000000000000000000000000000","version_id":"0190A1B2-0000-7000-8000-000000000002","version_no":1},"schema_version":1,"seq":1,"type":"ProgramVersionSaved","tz_offset_minutes":480},
+    {"created_at_utc":"2026-11-11T10:00:00.001Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A02","schema_version":1,"seq":2,"stub":true,"type":"SessionStarted","tz_offset_minutes":480},
+    {"created_at_utc":"2026-11-12T10:00:00.002Z","id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A03","payload":{"day_index":0,"exercise_name":"Squat","performed":{"load":"100.5","reps":5,"status":"done","unit":"kg"},"round_index":0,"session_id":"0190A1B2-0000-7000-8000-0000000000AA","set_index":0,"set_kind":"prescribed","slot_ref":{"block":0,"day":0,"slot":0,"week_template":0},"version_id":"0190A1B2-0000-7000-8000-000000000002"},"schema_version":1,"seq":3,"type":"SetLogged","tz_offset_minutes":480}
   ],
   "format": "pixellift-backup",
   "format_version": 1
