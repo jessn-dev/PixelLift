@@ -72,6 +72,29 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Added (Epic 1b: Sign in with Apple triggers, backend only)
+
+* `backend/crates/auth-triggers`: one Lambda for the user pool's pre sign-up, define, create and verify auth challenge triggers.
+    * It verifies Apple identity tokens: RS256 against Apple's keys (fetched over HTTPS, cached an hour), `iss`, `aud` = bundle ID, expiry, and `nonce` = SHA-256 of the app's raw nonce.
+    * **Sign-up** (first time): username = Apple `sub`, token and nonce in `clientMetadata`. Any email must match the token's. Confirmed automatically, and the email is marked verified when Apple says so.
+    * **Sign-in**: one custom challenge, answered with a fresh Apple token for the same `sub`. At most 3 attempts, and password sign-in fails.
+    * 14 tests sign fake Apple tokens with a test-only key.
+* Terraform:
+    * Code stack: `auth_triggers.tf` (the Lambda, its role, log group, a permission for the family pool only, and alarm 7).
+    * Data stack: `auth_triggers_enabled` attaches the triggers, allows Apple-only self sign-up and adds `ALLOW_CUSTOM_AUTH`.
+    * Rollout order: data with the switch off (outputs only), then the code stack, then data with the switch on.
+* Being in `invited` still decides who can back up.
+* **Applied 2026-11-24.**
+    * Code stack: 6 added, 2 changed. The trigger Lambda is Active.
+    * Data stack: 2 changed. Triggers attached, Apple-only self sign-up on, `ALLOW_CUSTOM_AUTH` on the app client.
+    * Live check: a sign-up with no token was refused ("Sign up with Apple only"), and one with a fake token too ("Apple sign-in could not be verified"). The pool still has 0 users.
+
+#### Added (Epic 1b: Cognito pools applied)
+
+* Data stack applied: user pool `pixellift-family` (Lite tier, deletion protection on), app client `pixellift-ios`, group `invited`, identity pool `pixellift_family` (no guests, no classic flow, ambiguous = Deny), and roles `pixellift-invited` and `pixellift-no-access`.
+* Code stack applied: the invited role may call the backup URL (`InvokeFunctionUrl` + `InvokeFunction` via URL). Both Lambdas were redeployed with the `auth.rs` code. `identity_mode` stays `test`, so the Lambda still uses slice 0's rule until the app can sign in.
+* Checks: an unsigned call gets 403, and a signed head call gets 200. The backup Lambda has no reserved concurrency, and both stacks show no drift.
+
 #### Decided (Epic 1b: Sign in with Apple)
 
 * Native Face ID sheet in the beta and at release, not the hosted web sign-in.

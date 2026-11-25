@@ -1,0 +1,12 @@
+{
+ "keys": [
+  {
+   "kty": "RSA",
+   "alg": "RS256",
+   "use": "sig",
+   "kid": "apple-test-kid",
+   "n": "y6JkfWatiHYWCzlB1b5hSYLoWMKIkMJKHP5JZPVbViorDwK6G85-QKN19-kQQCHJXwVlSfefPo6AbsFY7ZP3HRKrWsZkK7pBNsj1qxS38u9h3dpEPTX4WkMTw0sMX43l9GRhNv2YooD88qPBjlUzQThGyJzOQT6f6GlSP84EPSESiqNy8L6u73Gi2Mh1c_227XTqfQUkKLnKRCYg6GmYI-Zf65Wr9kkwCrTPoPHlW62MceJ38sELmW_gNst-J4lQbQXTVzLaqvoq_3MvKH75V9gqLJ2Q_pKi_Oh-aUHY5CFiZBWlNFkDUlK32fBd4pvd-e_axBM2OaSp2V3ijNSjMQ",
+   "e": "AQAB"
+  }
+ ]
+}
