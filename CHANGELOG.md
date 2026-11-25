@@ -51,6 +51,10 @@ All notable changes to this project are recorded here, newest first.
     * Data stack: `auth_triggers_enabled` attaches the triggers, allows Apple-only self sign-up and adds `ALLOW_CUSTOM_AUTH`.
     * Rollout order: data with the switch off (outputs only), then the code stack, then data with the switch on.
 * Being in `invited` still decides who can back up.
+* **Applied 2026-11-24.**
+    * Code stack: 6 added, 2 changed. The trigger Lambda is Active.
+    * Data stack: 2 changed. Triggers attached, Apple-only self sign-up on, `ALLOW_CUSTOM_AUTH` on the app client.
+    * Live check: a sign-up with no token was refused ("Sign up with Apple only"), and one with a fake token too ("Apple sign-in could not be verified"). The pool still has 0 users.
 
 #### Added (Epic 1b: Cognito pools applied)
 
