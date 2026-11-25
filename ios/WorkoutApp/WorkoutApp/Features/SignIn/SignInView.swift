@@ -1,11 +1,16 @@
 import AuthenticationServices
+import CryptoKit
 import os
 import SwiftUI
 
 /// What the sign-in screen asks the app to do.
 enum SignInOutcome: Equatable {
     /// Apple returned a credential: hand it to the backup sign-in.
-    case apple(identityToken: Data, user: String)
+    /// `rawNonce` is the value whose SHA-256 went into the request; the
+    /// Cognito verify trigger checks the token's `nonce` against it.
+    /// `email` comes only on the first sign-up (Apple sends it once): the
+    /// real address or a Hide My Email relay.
+    case apple(identityToken: Data, user: String, email: String?, rawNonce: String)
     case continueOffline
 }
 
@@ -15,12 +20,14 @@ enum SignInOutcome: Equatable {
 /// shows during the beta only (`BetaFlags.showsContinueOffline`).
 ///
 /// Apple creates the account on first use, so both buttons run the same
-/// request; the variant only sets the words.
+/// request; the variant only sets the words. Sign-up asks for the Apple email
+/// (author's decision, 2026-11-24); sign-in is the native Face ID sheet.
 struct SignInView: View {
     @State var variant: SignInVariant
     var showsContinueOffline = BetaFlags.showsContinueOffline
     let onOutcome: (SignInOutcome) -> Void
     @State private var errorMessage: String?
+    @State private var rawNonce = ""
 
     var body: some View {
         ZStack {
@@ -48,7 +55,9 @@ struct SignInView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("signInTitle")
                     SignInWithAppleButton(variant == .welcomeBack ? .signIn : .signUp) { request in
-                        request.requestedScopes = [] // the backup needs no name or email
+                        request.requestedScopes = [.email]
+                        rawNonce = Self.makeNonce()
+                        request.nonce = Self.sha256(rawNonce)
                     } onCompletion: { result in
                         handle(result)
                     }
@@ -115,12 +124,25 @@ struct SignInView: View {
                 return
             }
             errorMessage = nil
-            onOutcome(.apple(identityToken: token, user: credential.user))
+            onOutcome(.apple(identityToken: token, user: credential.user, email: credential.email, rawNonce: rawNonce))
         case .failure(let error):
             if (error as? ASAuthorizationError)?.code == .canceled { return }
             errorMessage = "Sign in with Apple didn't finish. Please try again."
             Log.backup.error("apple sign-in failed: \((error as NSError).code)")
         }
+    }
+
+    /// 32 random bytes, base64url, for the Sign in with Apple nonce.
+    nonisolated static func makeNonce() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    nonisolated static func sha256(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Deep navy, lighter at the top, as in the mockup.

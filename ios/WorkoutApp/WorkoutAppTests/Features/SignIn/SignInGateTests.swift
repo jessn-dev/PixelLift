@@ -53,3 +53,14 @@ struct SignInGateTests {
         for ch in "PIXELLIFT" { #expect(PixelWordmark.glyphs[ch]?.count == 7, "glyph \(ch)") }
     }
 }
+
+struct SignInNonceTests {
+    @Test func noncesAreRandomAndHashedAsHex() {
+        let a = SignInView.makeNonce(), b = SignInView.makeNonce()
+        #expect(a != b)
+        #expect(a.count == 43, "32 bytes in base64url, no padding")
+        #expect(!a.contains("+") && !a.contains("/") && !a.contains("="))
+        // SHA-256("abc"), the FIPS 180-2 test vector.
+        #expect(SignInView.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+}
