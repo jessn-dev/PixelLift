@@ -11,6 +11,53 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-24 (TestFlight)
 
+#### Verified (M3 gate)
+
+* The last hand check passed: a full session logged on the iPhone in airplane mode. M3 is done.
+
+#### Added (Epic 1b slice 0, backend only; no app or protected code changed, so the M5 clock keeps running)
+
+* `backend/`: a separate Cargo workspace with its own `Cargo.lock` and `rust-toolchain.toml` (D14). The root `Cargo.lock` is unchanged.
+    * `crates/backup`: the backup Lambda. It serves `POST /v1/events`:
+        * Checks structure only: format `pixellift-backup` v1, 1-500 contiguous events, UUID event IDs stored in lower case, no repeated ID.
+        * Never rejects an unknown event type or a newer schema version.
+        * Keeps the payload as the exact bytes sent.
+        * Body limit 1 MB. Provisional payload cap 350 KB.
+        * Writes in `BatchWriteItem` batches of 25, retrying unprocessed items with backoff. Returns 503 when items are still unprocessed, so the client resends.
+        * Writes one JSON log line per call, with a hashed identity.
+        * Head, 409/412 and stubs wait for M6.2. Restore waits for M6.5.
+    * Slice 0 identity rule (temporary, until the M6.1 spike): with `ALLOW_IAM_CALLER=1`, the partition is `test#` plus a hash of the caller's IAM ARN. Only synthetic diaries go there.
+    * `crates/kill-switch`: sets the backup Lambda's reserved concurrency to 0 when invoked (D4, D16).
+    * 28 Rust tests pass. Clippy is clean.
+    * The arm64 cross-build with `cargo lambda` and zig works with `aws-lc-rs`, so that design risk is closed. Each zip is about 4.5 MB.
+* `backend/infra/data` (Terraform): the `pixellift-backup` table. Provisioned 10/10, no auto scaling, no index, no PITR, deletion protection and `prevent_destroy`.
+* `backend/infra/code` (Terraform):
+    * Both Lambdas: `provided.al2023`, arm64, 128 MB, 10 s, JSON logs with 7-day retention, least-privilege roles.
+    * The backup Lambda declares no `reserved_concurrent_executions` (D5).
+    * A Function URL with auth `AWS_IAM`.
+    * Alarms 1-6. Alarm 1 (5 min, 100 calls) invokes the kill switch directly, through a permission limited to that alarm.
+    * An optional SNS email.
+    * Both stacks pass `terraform validate`. Provider locks cover macOS arm64 and Linux. Nothing is applied yet.
+* `contracts/upload/`: synthetic golden fixtures (a valid upload, its expected DynamoDB items, and a seq gap) read by the Rust tests (D14).
+* `.github/workflows/backend.yml`: fmt, clippy, tests and Terraform validate on GitHub-hosted Linux. No AWS credentials, no deploy (D17).
+* `docs/runbooks/`: account setup, deploy, kill switch and re-enable, drill.
+* `backend/scripts/deploy-code.sh` builds, tests and applies the code stack. It warns if the kill switch has stopped the function. `backend/scripts/signed-call.sh` sends a SigV4-signed request with the SSO session.
+* Local tools installed: Terraform 1.17.2, AWS CLI 2.42.3, cargo-lambda 1.9.2.
+
+#### Changed
+
+* `.github/workflows/ci.yml`: `paths-ignore` for `backend/**` and `contracts/**`, so backend-only commits don't queue the self-hosted Mac jobs.
+* `scripts/checksum-inventory.sh`: also hashes the root `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml`. Writer files are now files that call `store.append(`, `store.restore(` or `store.rebuild(`.
+    * This adds `Features/Settings/SettingsView.swift` to the confirmed writer list.
+    * Compared with build 5, these are new lines, not changes to protected files.
+* `.gitignore`: Terraform state, plans, `.terraform/` and `terraform.tfvars`.
+* `docs/designs/epic1b_aws_backup.md`: finished slice 0 items ticked. The cross-build risk is marked as checked.
+
+#### Decided (Epic 1b stub cap)
+
+* The largest real `ProgramVersionSaved` payload is 14.1 KB: the author's 3-day program, rebuilt with the core's own import in a scratch crate outside the repo. The stub cap stays at 350 KB, about 25 times that. The measurement table is in the design under "Stub cap".
+* Capacity note for M6.2: a 14 KB event uses more than the table's 10 write units per second. It relies on burst capacity, and a first backup takes several minutes. This gets checked in the one-year upload test.
+
 #### Added (Adaptive Training docs; docs only, the M5 clock is not affected)
 
 * `docs/Adaptive Training/`: the Adaptive Training PRD (PDF), its decision tree, and mockups of the daily effort, expanded exercise, recommendation, performance history and spreadsheet overview screens. The files keep the earlier PixelGrind name.

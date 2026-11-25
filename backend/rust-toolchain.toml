@@ -1,0 +1,6 @@
+# The backend has its own toolchain file so the Lambda build never changes the
+# app's root toolchain (Epic 1b design, "Infrastructure as code").
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-unknown-linux-gnu"]

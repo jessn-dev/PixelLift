@@ -1,0 +1,60 @@
+# Deploy (by hand, from the laptop)
+
+Slice 0 deploys only from the laptop with local Terraform state (D13, D17). CI checks the code and never deploys.
+
+**Before the first deploy:** finish [account-setup.md](./account-setup.md), and check that Cost Explorer shows $0.00 for every service.
+
+## Sign in
+
+```sh
+export AWS_PROFILE=pixellift
+aws sso login
+```
+
+## Data stack (first time, and rarely after)
+
+The data stack holds the backup table. It has `prevent_destroy` and deletion protection.
+
+```sh
+cd backend/infra/data
+cp terraform.tfvars.example terraform.tfvars   # first time: set region
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+```
+
+## Code stack (every backend change)
+
+```sh
+cd backend/infra/code
+cp terraform.tfvars.example terraform.tfvars   # first time: set region, optional alarm_email
+terraform init                                 # first time
+cd ../..
+scripts/deploy-code.sh
+```
+
+`deploy-code.sh` runs the tests, builds both Lambdas for arm64, and runs `terraform apply`. Terraform shows the plan and waits for `yes`. Afterwards, the script warns if the kill switch has stopped the backup Lambda. A deploy never re-enables it (D5).
+
+If you set `alarm_email`, confirm the subscription from the email AWS sends.
+
+## Check it
+
+```sh
+scripts/signed-call.sh                # POST the synthetic diary; expect HTTP 200, "stored": 10
+scripts/signed-call.sh                # again: HTTP 200, still 10 items (idempotent)
+aws dynamodb scan --table-name pixellift-backup --select COUNT   # Count: 10 per caller
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$(terraform -chdir=infra/code output -raw backup_url)v1/events"
+                                      # unsigned: expect 403
+```
+
+Logs: `aws logs tail /aws/lambda/pixellift-backup --since 10m`. Each call writes one JSON line with `outcome`.
+
+## State files
+
+* `terraform.tfstate` in each stack folder is git-ignored. Keep it with the laptop's backups.
+* If the data stack's state is lost, run `terraform import aws_dynamodb_table.backup pixellift-backup`.
+* If the code stack's state is lost, import the resources or delete them by hand and apply again.
+
+## Guardrail changes
+
+Renaming the backup function or moving its resource address creates a new function with no throttle. After such a change, run [drill.md](./drill.md) again.

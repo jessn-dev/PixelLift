@@ -6,7 +6,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # Backend-only commits run backend.yml instead, so they don't queue the
+    # self-hosted Mac jobs (Epic 1b design, "Deploy and CI").
+    paths-ignore: ['backend/**', 'contracts/**']
   pull_request:
+    paths-ignore: ['backend/**', 'contracts/**']
   workflow_dispatch:
     inputs:
       ui_tests:

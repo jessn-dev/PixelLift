@@ -1,0 +1,19 @@
+[package]
+name = "backup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "backup"
+path = "src/main.rs"
+
+[dependencies]
+lambda_runtime.workspace = true
+aws_lambda_events.workspace = true
+aws-config.workspace = true
+aws-sdk-dynamodb.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

@@ -23,3 +23,12 @@ ios/WorkoutCoreBindings/Sources/WorkoutCore/WorkoutCore.swift
 # Original sample files. Copies used by tests live in fixtures/ (committed;
 # this repository must stay private).
 workout_samples/
+
+# Terraform (Epic 1b backend). State is local and holds account details: never
+# commit it. The provider lock files (.terraform.lock.hcl) are committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
+crash.log

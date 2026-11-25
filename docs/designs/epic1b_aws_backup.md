@@ -336,7 +336,7 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 *   The backend is a separate Cargo workspace. Adding its crates to the root workspace (Cargo.toml:3) would change the shared `Cargo.lock`, and that can move the `serde` versions `core` compiles against without changing any hashed file.
 *   `contracts/` fixtures are read by both the Swift tests and the Rust tests. They cover an event type the Lambda has never seen, upper- and lower-case IDs, a partial `BatchWriteItem` result and an oversized event.
 
-**Build risk.** Cross-compiling for arm64 Linux from the Mac with `cargo lambda` uses zig, which may fail on `aws-lc-rs` (verify). Fallbacks: build `rustls` with `ring`, or build inside a local container. Neither costs AWS money.
+**Build risk.** Cross-compiling for arm64 Linux from the Mac with `cargo lambda` uses zig, which may fail on `aws-lc-rs`. Fallbacks: build `rustls` with `ring`, or build inside a local container. Neither costs AWS money. *Checked 2026-11-24: `cargo lambda build --release --arm64` (cargo-lambda 1.9.2, zig 0.17.1) builds both functions with `aws-lc-rs`; each zip is about 4.5 MB.*
 
 ## Deploy and CI
 
@@ -360,13 +360,13 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 **Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
 
 *   [ ] Create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection.
-*   [ ] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy.
-*   [ ] Terraform definitions for both stacks, local state.
+*   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
+*   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
 *   [ ] DynamoDB table, provisioned, within Always Free.
 *   [ ] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip.
 *   [ ] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role.
 *   [ ] Optional SNS email.
-*   [ ] Runbooks: deploy, kill switch, drill, re-enable.
+*   [x] Runbooks: account setup, deploy, kill switch and re-enable, drill (`docs/runbooks/`, 2026-11-24).
 *   [ ] A signed test request from the laptop with a synthetic diary.
 *   [ ] Kill-switch tests:
     *   [ ] An idle period does not trigger the kill switch.
@@ -376,8 +376,19 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 Also during the gate, none of which touch protected code:
 
-*   [ ] Measure the largest real `ProgramVersionSaved` from a TestFlight export (kept out of git) and fix the stub cap.
-*   [ ] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(`.
+*   [x] Measure the largest real `ProgramVersionSaved` and fix the stub cap (2026-11-24, see "Stub cap" below).
+
+**Stub cap (measured 2026-11-24).** The payload was rebuilt from the source spreadsheets with the core's own `parse_spreadsheet` and `build_program`, in a scratch crate outside the repo, so protected code was not touched. This is the same payload the Review screen saves when no row is edited. Only the author's program parses with today's recognizer; the LiftVault files and the old `.ods` files report "unsupported layout".
+
+| Source | Payload | `program_json` | `parse_report_json` | Days |
+| :--- | ---: | ---: | ---: | ---: |
+| The author's 12-week program (`.xlsx`, full and trimmed) | 14.1 KB | 11.4 KB | 0.5 KB | 3 |
+| `broken_program.xlsx` (test fixture) | 7.1 KB | 4.1 KB | 1.8 KB | 2 |
+
+*   **Decided:** the cap stays at 350 KB (`MAX_PAYLOAD_BYTES`), about 25 times the largest real payload. A 7-day program with three times as many rows would still be about 100 KB.
+*   **Check later:** an edited program in a real TestFlight export can be somewhat larger. Re-measure if a future recognizer accepts much bigger files.
+*   **Capacity note for M6.2:** one write unit covers 1 KB, so a 14 KB event uses 14 of the table's 10 write units per second. This relies on DynamoDB burst capacity (up to 300 seconds of unused capacity). A first backup of about 5,000 small events needs about 5,000 write units, so it takes several minutes at 10 per second. Throttled batches come back as unprocessed items or a throughput error. The Lambda then returns 503 or 500, and the client's backoff resends. Check this in the M6.2 one-year upload test before raising capacity (still within the 25 free units).
+*   [x] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(` (2026-11-24).
 
 **After the M5 gate passes**
 
