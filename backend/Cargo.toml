@@ -3,7 +3,7 @@
 # (Epic 1b design D14).
 [workspace]
 resolver = "3"
-members = ["crates/backup", "crates/kill-switch"]
+members = ["crates/backup", "crates/kill-switch", "crates/auth-triggers"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,10 +16,11 @@ aws_lambda_events = { version = "1", default-features = false, features = ["lamb
 aws-config = { version = "1.13", features = ["behavior-version-latest"] }
 aws-sdk-dynamodb = "1.140"
 aws-sdk-lambda = "1.162"
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "time", "sync"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 sha2 = "0.11"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 
 [profile.release]

@@ -21,6 +21,18 @@ variable "kill_switch_zip" {
   default     = "../../target/lambda/kill-switch/bootstrap.zip"
 }
 
+variable "auth_triggers_zip" {
+  description = "The Sign in with Apple trigger Lambda zip, built the same way."
+  type        = string
+  default     = "../../target/lambda/auth-triggers/bootstrap.zip"
+}
+
+variable "apple_bundle_id" {
+  description = "The app's bundle ID: the audience of its Sign in with Apple tokens."
+  type        = string
+  default     = "io.github.jessn-dev.WorkoutApp"
+}
+
 variable "kill_switch_threshold" {
   description = "Backup Lambda invocations in 5 minutes that trip the kill switch (D16). The drill lowers it to 10 and puts it back."
   type        = number
