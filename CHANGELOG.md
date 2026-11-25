@@ -48,9 +48,70 @@ All notable changes to this project are recorded here, newest first.
 
 * `contracts/upload/*` now use the app's real payload shapes: `ProgramVersionSaved` with a `program_json` string, `SetLogged` with `performed`, `SetVoided` with `target_event_id`, and so on. The Swift restore dry-runs `DiaryEvent.decode` on every event, so made-up payloads would be refused. `contracts/generate.py` regenerates the files. The restore page is regenerated with `UPDATE_CONTRACTS=1 cargo test`.
 
-#### Decided (Epic 1b: AWS account later)
+#### Decided (Epic 1b: AWS account setup)
 
-* The AWS account is created after the rest of the Epic 1b work is done. Every step that needs it is a placeholder, listed in the design under "Waiting for the AWS account". `docs/runbooks/account-setup.md` is marked as a placeholder.
+* The AWS account was created on 2026-11-24, earlier than the "create it last" plan. It is in AWS's Projects console, which changed several plans. Recorded as a design amendment and in `docs/runbooks/account-setup.md`.
+    * The first project ("Happy Path", Free plan) denied Lambda and DynamoDB. The author upgraded to **pay-as-you-go** and made a new project, "PixelLift", account `730406059689`.
+    * Region **`us-east-2`**: AWS denies regional services outside the account's home region. `us-east-1` was the plan until that showed up.
+    * Sign-in is the AWS Builder ID as `AccountFullAccessRole`. The laptop uses `aws login` (short-lived credentials), not IAM Identity Center, which needs "advanced features". Those were not activated: they can't be reversed. No IAM users exist; a trial `pixellift-admin` user was deleted.
+    * Billing alerts and Cost Anomaly Detection are not available in this mode. The zero-spend budget `pixellift-zero-spend` and Cost Explorer are on.
+
+#### Fixed (Epic 1b kill switch)
+
+* `backend/infra/code/lambdas.tf`: the backup Lambda now has `lifecycle { ignore_changes = [reserved_concurrent_executions] }`. The first plan showed the AWS provider defaults the attribute to -1. Without this, the next apply after the kill switch set 0 would have re-enabled the function (D5). The design's "leaving it out is enough" is corrected.
+
+#### Added (Epic 1b first deploy)
+
+* Data stack applied in `us-east-2`: table `pixellift-backup` (provisioned 10/10, deletion protection on, PITR off).
+* Code stack applied: 16 resources (both Lambdas, the `AWS_IAM` Function URL, alarms 1-6, the kill-switch permission, roles, log groups). No SNS email.
+* Post-deploy checks passed:
+    * An unsigned call gets 403.
+    * The signed synthetic upload gets 200 (`high_water_seq` 10). The resend gets 412 with mark 10.
+    * The head and the restore page return all 10 events. The table holds 11 items (10 events and the head).
+    * Log lines are JSON with a hashed identity.
+    * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
+    * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
+
+#### Decided (Epic 1b: Sign in with Apple)
+
+* Native Face ID sheet in the beta and at release, not the hosted web sign-in.
+* Sign-up requests the Apple **email** scope (the real address or a Hide My Email relay). It is stored for contact only; the allowlist stays the `invited` group.
+* The Apple token reaches the user pool through Cognito custom-auth Lambda triggers that verify it against Apple's keys (issuer, bundle ID, expiry, nonce). To check first: the Lite tier allows these triggers, and they stay at $0.00.
+
+#### Added (Epic 1b: family identity, backend only)
+
+* `backend/crates/backup/src/auth.rs`: in production mode, each call must come from the `pixellift-invited` role **and** carry a user-pool ID token in `X-Pixellift-Id-Token`.
+    * The token is verified locally: RS256 against the pool's JWKS (baked in at deploy time), `iss`, `aud`, `token_use = id`, expiry with 60 s leeway.
+    * Partition key = the token's `sub`. Errors: 403 `not_invited`; 401 `id_token_missing`, `id_token_invalid`, `id_token_expired` or `id_token_unknown_key`.
+    * Slice 0's `test#` rule stays available as a mode.
+    * 10 new tests sign fake tokens with a test-only RSA key (`src/testdata/`). 54 unit tests pass.
+* `backend/infra/data/cognito.tf`: the family user pool and identity pool.
+    * User pool `pixellift-family`: Lite tier, deletion protection, `prevent_destroy`, no password sign-up.
+    * App client `pixellift-ios`: no secret, refresh-token flow, 60-minute ID token, 30-day refresh token.
+    * The `invited` group maps to role `pixellift-invited`. Identity pool: no guests, no classic flow, ambiguous = Deny, and a default role that allows nothing.
+    * Sign in with Apple is not configured yet.
+* `backend/infra/code`: `identity_mode` (`test` by default, or `cognito`). In `cognito` mode the Lambda gets the issuer, client ID, invited role name and the JWKS (fetched with the `http` provider). The invited role gets `InvokeFunctionUrl` + `InvokeFunction` (via URL) on the backup Lambda only.
+* Not applied yet: plans only.
+
+#### Decided (Epic 1b M6.1 identity spike, CLI version)
+
+* The spike ran from the laptop with a disposable stack (`backend/infra/spike`): a Lite-tier user pool, an identity pool, and an echo Lambda behind an `AWS_IAM` Function URL. No app change.
+* **Result: fail.** `requestContext.authorizer.iam.cognitoIdentity` is absent. Two different identities show the same `userId` (`…:CognitoIdentityCredentials`), so IAM alone can't tell family members apart.
+* **Decision:** package A. The partition key is the **user-pool `sub`**, taken from an ID token the app sends in `X-Pixellift-Id-Token`, which the Lambda verifies (JWKS, `iss`, `aud`, `token_use`, expiry). IAM still proves the caller is invited.
+* The allowlist works: a user outside `invited` is refused credentials (`AmbiguousRoleResolution = Deny`).
+* 403 checkpoint: the caller role needs `lambda:InvokeFunctionUrl` **and** `lambda:InvokeFunction` (with `lambda:InvokedViaFunctionUrl`).
+* The spike stack was destroyed afterwards. Left for after the M5 gate: Sign in with Apple from the app, and the refresh-token lifetime.
+
+#### Verified (Epic 1b kill-switch drill, 2026-11-24)
+
+* Every test in `docs/runbooks/drill.md` passed in `us-east-2`.
+    * A forced alarm stopped the Lambda in about 1 second. A real breach (13 calls against a threshold of 10) stopped it about 90 seconds later. Calls while stopped get HTTP 429.
+    * A deploy while stopped changed nothing (`ignore_changes` fix).
+    * After recovery, a second breach stopped the Lambda again, so the kill switch re-arms.
+    * The threshold is back to 100, and all alarms are `OK`.
+* Lesson recorded in the runbooks: after a real breach, alarm 1 takes about 14 minutes to return to `OK`, because CloudWatch keeps using the last datapoint. The re-arm test must wait for `OK`.
+* Still to check: Cost Explorer shows $0.00 for every service once its data arrives (up to 24 hours).
+
 * App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
 
 #### Added (Epic 1b: server half of M6.2 and M6.5, backend only; the M5 clock is not affected)

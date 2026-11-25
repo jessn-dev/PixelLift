@@ -35,7 +35,7 @@ Alarm `pixellift-backup-calls` watches the backup Lambda's `Invocations`, summed
      --query 'MetricAlarms[0].StateValue'
    ```
 
-   Removing the concurrency setting does not reset the alarm. The next metric evaluation does. Throttled calls do not count as `Invocations`, so the alarm usually returns to OK while the function is stopped.
+   Removing the concurrency setting does not reset the alarm. The metric evaluation does. Throttled calls do not count as `Invocations`, so the alarm returns to OK while the function is stopped, but **not at once**: CloudWatch keeps using the last real datapoint until it ages out of its look-back range. In the 2026-11-24 drill this took **about 14 minutes** after a real breach, and about 90 seconds after a forced `set-alarm-state`.
 
 6. **It is re-armed.** Alarm actions run on state changes. The next change into ALARM invokes the kill switch again.
 

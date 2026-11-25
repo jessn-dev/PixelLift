@@ -20,6 +20,12 @@
     12. **Cost target** (RFC:429, :501, :556). Every service shows exactly $0.00 in Cost Explorer with credits and refunds excluded, not "a $1 budget alarm" (D15).
     13. **Restore** (RFC:427, :541, Q5). Restore is in scope: in-app, paged through the Lambda, into an empty app only (D8, D20).
     14. **Staging** (RFC:501, :566-570). Backend-only slice 0 is built during the Epic 1 M5 gate (D17), deployed by hand from the laptop. The 1b TestFlight build gets its own 2-week gate from M7 (D18).
+*   **Amendment, 2026-11-24 (account setup):** the account was made in AWS's Projects console, which changes several assumptions. Details are in `docs/runbooks/account-setup.md`.
+    *   The project is an account (`730406059689`) in an AWS-managed organization. The author signs in with an AWS Builder ID as `AccountFullAccessRole`. There is no root user to manage, and IAM users can't get console passwords.
+    *   **Region `us-east-2`**, not a free choice: an AWS-managed policy denies regional services outside the account's home region.
+    *   The Free plan denied Lambda and DynamoDB outright, so the account is **pay-as-you-go** (the Paid plan, as the RFC intended). The $120 in credits don't count toward D15.
+    *   **IAM Identity Center is replaced by `aws login`**: short-lived credentials from the console sign-in, and still no long-lived keys. Billing alerts and Cost Anomaly Detection are not available in this mode. The zero-spend budget and Cost Explorer remain.
+    *   "Advanced features" are not activated: they can't be reversed, and Epic 1b doesn't need them.
 *   **Also supersedes in the Epic 1 design:** `Meta.lastUploadedSeq` through a SchemaV2 migration (Epic 1 design :1625). 1b makes no SwiftData schema change; the upload position lives in a backup-owned file and on the server (D9).
 
 --------------------------------------------------------------------------------
@@ -128,6 +134,34 @@ The design keeps two sign-in packages open:
 *   **Fail:** package A with the header fallback. Partition key = the user-pool `sub`.
 *   Also clear the 403 checkpoints: `lambda:InvokeFunctionUrl`, `lambda:InvokeFunction` with the `lambda:InvokedViaFunctionUrl` condition, and the identity pool's session policy (RFC:352).
 
+**Spike result, CLI version (2026-11-24): fail. The partition key is the user-pool `sub`.**
+
+The spike ran from the laptop, with no app change. A Lite-tier user pool and an identity pool (no guests, no classic flow) were set up, with role mapping by token and `AmbiguousRoleResolution = Deny`. Two test users (alice in `invited`, bob not) went through user-pool ID token, then `GetId`, then `GetCredentialsForIdentity`, then one SigV4 call to an echo Lambda behind an `AWS_IAM` Function URL. The stack (`backend/infra/spike`) was destroyed afterwards.
+
+| Check | Result |
+| :--- | :--- |
+| `requestContext.authorizer.iam.cognitoIdentity` | **Absent.** The context holds only `accountId`, `callerId`, `principalOrgId`, `userArn` and `userId`. |
+| Can the context tell two users apart? | **No.** For two different identity IDs, `userId` and `callerId` were the same: `AROA…:CognitoIdentityCredentials`. The ARN is `assumed-role/<invited role>/CognitoIdentityCredentials`. |
+| Allowlist (`invited` group, role mapping, Deny) | **Works.** bob (not invited) was refused credentials; alice got the invited role. |
+| 403 checkpoint | Confirmed: the caller's role needs **both** `lambda:InvokeFunctionUrl` (with `lambda:FunctionUrlAuthType = AWS_IAM`) **and** `lambda:InvokeFunction` (with `lambda:InvokedViaFunctionUrl = true`). With only the first: 403. |
+| Cost | Lite tier (10,000 MAU a month free), identity pool free. |
+
+**Decision (fail branch, as planned):**
+
+*   **Package A:** a Cognito user pool with Sign in with Apple, plus an identity pool for the IAM credentials that sign the call.
+*   **Partition key = the user-pool `sub`.** It comes from the user-pool **ID token** the app sends in a header (`X-Pixellift-Id-Token`) with every call. The Lambda verifies it: RS256 signature against the pool's JWKS (cached), `iss` = the pool's URL, `aud` = the app client id, `token_use = id`, and not expired. A missing or invalid token gets 401.
+*   Both checks apply to every call. IAM (SigV4 plus the invited role) proves the caller is on the family list. The ID token proves which family member it is.
+*   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then. *Built 2026-11-24:* `backend/crates/backup/src/auth.rs`, plus `backend/infra/data/cognito.tf` and the code stack's `identity_mode` switch (`test` until the app can sign in).
+*   Still after the M5 gate: Sign in with Apple through the user pool from the app on a simulator, and the refresh-token lifetime (open question 3).
+
+**Sign in with Apple (author's decision, 2026-11-24).**
+
+*   **Native sheet with Face ID**, in the beta and at release (`ASAuthorizationAppleIDProvider` through SwiftUI's `SignInWithAppleButton`). Not Cognito's hosted web sign-in.
+*   **Sign-up uses the Apple email.** The app requests the `email` scope, so Apple returns the user's address or a Hide My Email relay. The email is stored as a user-pool attribute for account contact only. The allowlist stays the `invited` group, never the email.
+*   **How the native token reaches the user pool:** Cognito custom authentication with Lambda triggers (Define, Create and Verify Auth Challenge). The app sends Apple's identity token as the challenge answer. The verify trigger checks it against Apple's JWKS: `iss = https://appleid.apple.com`, `aud` = the app's bundle ID, expiry, and the nonce the app set. The first sign-in creates the user (username = Apple's stable `sub`). The pool then issues ID and refresh tokens, and backup stays silent afterwards.
+*   To check before building: that the Lite tier allows custom-auth triggers, and that the trigger Lambdas stay within D15.
+*   The launch sign-in screen (author's mockup) appears at launch, with "Continue offline" during the beta. This changes the rule "no sign-in sheet the user did not ask for". Open question: App Store rule 5.1.1(v).
+
 Under every outcome:
 
 *   The partition key comes only from the authenticated caller. The request body carries no user ID the server trusts.
@@ -235,7 +269,7 @@ Everything lives in new folders, `Backup/` and `Features/Backup/`, outside prote
 **Kill switch** (D4, D5, D16)
 
 *   The backup Lambda has no reserved concurrency. New accounts often have a total quota of 10, and AWS then refuses any positive reservation. Reserving 0 still works.
-*   The infrastructure code never declares `reserved_concurrent_executions` on the backup Lambda. Leaving it out is enough. If it is ever declared, add `lifecycle { ignore_changes = [reserved_concurrent_executions] }`. A deploy while killed succeeds, the function stays stopped, and the deploy summary warns.
+*   The infrastructure code never declares `reserved_concurrent_executions` on the backup Lambda, and the function has `lifecycle { ignore_changes = [reserved_concurrent_executions] }`. *Corrected 2026-11-24 at the first plan:* leaving the attribute out is **not** enough. The AWS provider defaults it to -1 (unreserved), so without `ignore_changes` the next apply after a kill would re-enable the function. A deploy while killed succeeds, the function stays stopped, and the deploy summary warns.
 *   Hazard: renaming the function or changing its resource address creates a new function with no throttle. Treat either as a guardrail change and re-run the drill.
 *   **Alarm:** `Invocations` on the backup Lambda, sum over 5 minutes, at or above about 100. `treat_missing_data = "notBreaching"`, because the metric has no data while the app is idle.
 *   **Action:** the alarm invokes a separate kill-switch Lambda directly. No SNS in this path.
@@ -342,7 +376,7 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 **Deploy by hand from the laptop.**
 
-*   Credentials come from an IAM Identity Center user through `aws sso login`. No long-lived access keys. The root user has MFA and is not used day to day.
+*   Credentials come from `aws login` (the Builder ID console sign-in, short-lived; see the account-setup amendment). No long-lived access keys and no IAM users.
 *   No `terraform apply` from GitHub Actions. There is no OIDC role yet.
 *   **Signed test request:** `curl --aws-sigv4 "aws:amz:<region>:lambda"` with the session's credentials and `x-amz-security-token`, against a synthetic diary only.
 
@@ -359,19 +393,19 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 **Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
 
-*   [ ] ⏸ **Placeholder:** create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection. Deferred until the rest of the Epic 1b work is done (see "Waiting for the AWS account").
+*   [x] Create the AWS account (2026-11-24): pay-as-you-go, home region `us-east-2`, Builder ID with MFA, the zero-spend budget, Cost Explorer, and the laptop's `pixellift` profile through `aws login`. Identity Center, billing alerts and Cost Anomaly Detection are not available (amendment above).
 *   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
 *   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
-*   [ ] DynamoDB table, provisioned, within Always Free.
-*   [ ] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip.
-*   [ ] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role.
+*   [x] DynamoDB table, provisioned, within Always Free (2026-11-24, `us-east-2`).
+*   [x] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip (2026-11-24).
+*   [x] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role (2026-11-24).
 *   [ ] Optional SNS email.
 *   [x] Runbooks: account setup, deploy, kill switch and re-enable, drill (`docs/runbooks/`, 2026-11-24).
-*   [ ] A signed test request from the laptop with a synthetic diary.
-*   [ ] Kill-switch tests:
-    *   [ ] An idle period does not trigger the kill switch.
-    *   [ ] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.
-    *   [ ] `aws cloudwatch set-alarm-state --state-value ALARM` tests the alarm-to-kill-switch path without real traffic. It does not replace the two tests above.
+*   [x] A signed test request from the laptop with a synthetic diary (2026-11-24: 200, resend 412, head and restore OK).
+*   [x] Kill-switch tests (2026-11-24 drill, all passed; results in `docs/runbooks/drill.md`):
+    *   [x] An idle period does not trigger the kill switch.
+    *   [x] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.
+    *   [x] `aws cloudwatch set-alarm-state --state-value ALARM` tests the alarm-to-kill-switch path without real traffic.
 *   [ ] Every service still shows $0.00.
 
 Also during the gate, none of which touch protected code:
@@ -403,24 +437,24 @@ Also during the gate, none of which touch protected code:
 
 | Step | Needs | Ready in the repo |
 | :--- | :--- | :--- |
-| Account, root MFA, Identity Center, zero-spend budget, Cost Anomaly Detection | Account | `docs/runbooks/account-setup.md` |
+| Account, sign-in, zero-spend budget, Cost Explorer | Done 2026-11-24 | `docs/runbooks/account-setup.md` |
 | Region | Account | `region = "REPLACE-WITH-YOUR-REGION"` in both `terraform.tfvars.example` files |
 | Apply the data and code stacks | Account | `backend/infra/`, `backend/scripts/deploy-code.sh`, `docs/runbooks/deploy.md` |
 | Signed test request, head and restore calls | Account | `backend/scripts/signed-call.sh` |
 | Kill-switch tests (idle, alarm path, full cycle, deploy while killed) | Account | `docs/runbooks/drill.md` |
 | $0.00 check in Cost Explorer | Account | `docs/runbooks/account-setup.md` step 4 |
-| M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Account; after the M5 gate | Not started: it decides package A or B |
+| M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Done from the CLI 2026-11-24 | Fail branch: package A, partition key = user-pool `sub` (see "Spike result") |
 | M6.2 one-year signed upload and capacity check | Account | Server code and DynamoDB Local tests done |
 | M6.3 drill with command-line traffic | Account | `docs/runbooks/drill.md` |
 
 **After the M5 gate passes**
 
-1. **M6.1 Identity spike.** Cognito pools in the data stack, the spike, the 403 checkpoints. Freeze the partition-key rule and record it here.
+1. **M6.1 Identity spike.** *CLI part done 2026-11-24: partition key = user-pool `sub`, package A (see "Spike result").* Left: Sign in with Apple through the user pool from the app, and the Cognito pools in the data stack.
 2. **M6.2 Upload contract.** Head, conditional high-water mark, 409 and 412, stubs. Exit: a signed command-line upload of a synthetic one-year diary is idempotent, and no alarm fires at the production threshold.
 3. **M6.3 Drill with command-line traffic.** Lower the threshold to 10, confirm concurrency reaches 0 and calls get 429, confirm the email, re-enable, confirm the alarm re-arms, run a deploy and confirm it does not re-enable the function, put the threshold back.
 4. **M6.4 App upload.** `Backup/`, the sync reader, signer, state file, upload loop, status, diary guard, sign-in. Exit: backfill completes and the drill passes with the app.
 5. **M6.5 Restore.** Paged fetch, checks, dry-run decode, restore, DiaryCheck, state file. Exit: the "same history" check (G3) passes on a second device.
-6. **M7 TestFlight with backup.** The production drill and one calendar month meeting D15. A new 2-week real-use gate starts here (D18): sync and restore write the diary, so they get their own real-world check.
+6. **M7 TestFlight with backup.** First, review project spend limits as an extra hard cap (account-setup runbook). Then the production drill and one calendar month meeting D15. A new 2-week real-use gate starts here (D18): sync and restore write the diary, so they get their own real-world check.
 
 The exact file set for M6.4 and M6.5 is listed as one reviewed change before work starts. Known edits: the sync trigger in `WorkoutAppApp.swift`, a Settings entry in SettingsView.swift (a writer file), and any raw-bytes restore entry in `EventStore.swift`.
 
@@ -447,12 +481,13 @@ Rejected in the D4-D20 decisions:
 
 ## Open questions
 
-1. **Sign-in package A or B.** Decided by the spike (D1-D3).
+1. ~~**Sign-in package A or B.**~~ Decided 2026-11-24 by the spike: **A** (the fail branch).
 2. **Restoring an incomplete backup.** This design refuses a cloud restore when any stub exists. Should a partial restore ever be offered, and is it safe? A missing `ProgramVersionSaved` could break the rebuild of later events.
 3. **Refresh-token lifetime** if package A is chosen.
 4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
 5. **Rollback drill.** Keep the Lambda-alias drill from RFC:570, or redeploy the previous commit from the laptop.
 6. **Family testers.** The Epic 1 design mentions one external tester; the concept says an internal "Family" group. Inviting a person means keeping three lists in step: the TestFlight group, the allowlist and the alarm email list.
+7. **Public launch without "Continue offline".** App Store rule 5.1.1(v) forbids requiring an account for features that don't need one, and offline logging doesn't. Decide how offline use stays reachable before removing the button from the sign-in screen.
 
 ## References
 

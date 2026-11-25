@@ -8,7 +8,7 @@ Slice 0 deploys only from the laptop with local Terraform state (D13, D17). CI c
 
 ```sh
 export AWS_PROFILE=pixellift
-aws sso login
+aws login --profile pixellift   # only when the session has expired
 ```
 
 ## Data stack (first time, and rarely after)
