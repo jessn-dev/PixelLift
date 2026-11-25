@@ -54,9 +54,11 @@ resource "aws_iam_role_policy" "backup" {
 }
 
 # Guardrail rules (D4, D5):
-# * Never declare reserved_concurrent_executions here. The kill switch sets 0;
-#   leaving the attribute out means a deploy never re-enables a killed function.
-#   If it is ever declared, add lifecycle { ignore_changes = [reserved_concurrent_executions] }.
+# * Never declare reserved_concurrent_executions here, and keep the
+#   ignore_changes below. The AWS provider defaults the attribute to -1
+#   (unreserved) even when it is left out, so without ignore_changes the next
+#   apply after the kill switch set 0 would "fix the drift" and re-enable the
+#   function (found at the first plan, 2026-11-24).
 # * Renaming this function or moving this resource address creates a new
 #   function with no throttle. Treat either as a guardrail change and re-run
 #   the drill (docs/runbooks/drill.md).
@@ -88,6 +90,10 @@ resource "aws_lambda_function" "backup" {
   }
 
   depends_on = [aws_iam_role_policy.backup]
+
+  lifecycle {
+    ignore_changes = [reserved_concurrent_executions]
+  }
 }
 
 # AWS_IAM: unsigned or unauthorized calls are refused before the function runs
