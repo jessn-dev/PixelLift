@@ -368,12 +368,12 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 *   [x] Create the AWS account (2026-11-24): pay-as-you-go, home region `us-east-2`, Builder ID with MFA, the zero-spend budget, Cost Explorer, and the laptop's `pixellift` profile through `aws login`. Identity Center, billing alerts and Cost Anomaly Detection are not available (amendment above).
 *   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
 *   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
-*   [ ] DynamoDB table, provisioned, within Always Free.
-*   [ ] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip.
-*   [ ] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role.
+*   [x] DynamoDB table, provisioned, within Always Free (2026-11-24, `us-east-2`).
+*   [x] Rust backup Lambda behind an `AWS_IAM` Function URL, deployed from a local zip (2026-11-24).
+*   [x] Alarms 1-6, the kill-switch Lambda invoked directly by alarm 1, its scoped permission and role (2026-11-24; drill pending).
 *   [ ] Optional SNS email.
 *   [x] Runbooks: account setup, deploy, kill switch and re-enable, drill (`docs/runbooks/`, 2026-11-24).
-*   [ ] A signed test request from the laptop with a synthetic diary.
+*   [x] A signed test request from the laptop with a synthetic diary (2026-11-24: 200, resend 412, head and restore OK).
 *   [ ] Kill-switch tests:
     *   [ ] An idle period does not trigger the kill switch.
     *   [ ] Full cycle: ALARM, concurrency 0, recovery, OK, then a second breach invokes the kill switch again.

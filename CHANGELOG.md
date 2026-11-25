@@ -30,6 +30,14 @@ All notable changes to this project are recorded here, newest first.
 #### Added (Epic 1b first deploy)
 
 * Data stack applied in `us-east-2`: table `pixellift-backup` (provisioned 10/10, deletion protection on, PITR off).
+* Code stack applied: 16 resources (both Lambdas, the `AWS_IAM` Function URL, alarms 1-6, the kill-switch permission, roles, log groups). No SNS email.
+* Post-deploy checks passed:
+    * An unsigned call gets 403.
+    * The signed synthetic upload gets 200 (`high_water_seq` 10). The resend gets 412 with mark 10.
+    * The head and the restore page return all 10 events. The table holds 11 items (10 events and the head).
+    * Log lines are JSON with a hashed identity.
+    * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
+    * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
 * App-side work (M6.4, the app half of M6.5) still waits for the M5 gate. M6.4 edits `SettingsView.swift`, a writer file, which would restart the 2-week clock (D17, G8).
 
