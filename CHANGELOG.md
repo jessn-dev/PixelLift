@@ -29,6 +29,10 @@ All notable changes to this project are recorded here, newest first.
     * The Cognito credentials provider waits for the M6.1 spike.
     * `BackupConfig.current` waits for the first deploy.
 
+#### Changed (Epic 1b contracts)
+
+* `contracts/upload/*` now use the app's real payload shapes: `ProgramVersionSaved` with a `program_json` string, `SetLogged` with `performed`, `SetVoided` with `target_event_id`, and so on. The Swift restore dry-runs `DiaryEvent.decode` on every event, so made-up payloads would be refused. `contracts/generate.py` regenerates the files. The restore page is regenerated with `UPDATE_CONTRACTS=1 cargo test`.
+
 #### Decided (Epic 1b: AWS account later)
 
 * The AWS account is created after the rest of the Epic 1b work is done. Every step that needs it is a placeholder, listed in the design under "Waiting for the AWS account". `docs/runbooks/account-setup.md` is marked as a placeholder.
