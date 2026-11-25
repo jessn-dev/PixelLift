@@ -12,6 +12,9 @@ nonisolated enum Log {
     /// Ids, positions, counts and error codes only: never weights, reps or
     /// exercise names.
     static let session = Logger(subsystem: subsystem, category: "session")
+    /// Epic 1b backup: sync outcomes, marks, counts and error codes. Never
+    /// payloads, credentials or identities.
+    static let backup = Logger(subsystem: subsystem, category: "backup")
     /// Times a Log set tap until Last logged shows the new record.
     static let signposter = OSSignposter(subsystem: subsystem, category: "session")
 }

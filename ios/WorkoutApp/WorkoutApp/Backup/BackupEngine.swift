@@ -1,0 +1,197 @@
+import Foundation
+import os
+import SwiftData
+
+/// Read-only access to the diary for backup. Never writes.
+nonisolated protocol BackupDiaryReader: Sendable {
+    /// The id of the `seq` 1 event, or `nil` for an empty diary.
+    func diaryId() async throws -> UUID?
+    func lastSeq() async throws -> Int
+    /// Up to `limit` events with `seq` above `after`, in `seq` order.
+    func events(after seq: Int, limit: Int) async throws -> [BackupEvent]
+}
+
+/// Reads `EventRecord` rows through the store's context, as DiaryCheck does.
+/// Lives outside `Storage/` and only fetches, so it is not protected code.
+nonisolated struct StoreDiaryReader: BackupDiaryReader {
+    let store: EventStore
+
+    func diaryId() async throws -> UUID? {
+        try await MainActor.run {
+            var d = FetchDescriptor<EventRecord>(predicate: #Predicate { $0.seq == 1 })
+            d.fetchLimit = 1
+            return try store.context.fetch(d).first?.id
+        }
+    }
+
+    func lastSeq() async throws -> Int {
+        try await MainActor.run {
+            var d = FetchDescriptor<EventRecord>(sortBy: [SortDescriptor(\.seq, order: .reverse)])
+            d.fetchLimit = 1
+            return try store.context.fetch(d).first?.seq ?? 0
+        }
+    }
+
+    func events(after seq: Int, limit: Int) async throws -> [BackupEvent] {
+        try await MainActor.run {
+            var d = FetchDescriptor<EventRecord>(predicate: #Predicate { $0.seq > seq },
+                                                 sortBy: [SortDescriptor(\.seq)])
+            d.fetchLimit = limit
+            return try store.context.fetch(d).map {
+                BackupEvent(seq: $0.seq, id: $0.id, type: $0.type, schemaVersion: $0.schemaVersion,
+                            createdAtUtc: $0.createdAtUTC, tzOffsetMinutes: $0.tzOffsetMinutes, payload: $0.payload)
+            }
+        }
+    }
+}
+
+/// Retry delay after a failed sync: 30 s doubling to at most 1 hour.
+nonisolated enum BackupBackoff {
+    static func delay(afterFailures n: Int) -> TimeInterval {
+        guard n > 0 else { return 0 }
+        return min(30 * pow(2, Double(n - 1)), 3600)
+    }
+}
+
+/// One sync at a time: read new diary rows, upload them in batches, follow the
+/// server's high-water mark (Epic 1b design, "Upload loop" and "Diary guard").
+///
+/// Not wired to app launch or network changes yet: that edit
+/// (`WorkoutAppApp.swift`, the Settings row) waits for the M5 gate.
+actor BackupEngine {
+    /// Calls per device per day, restore included (D11).
+    static let dailyCeiling = 200
+    /// Diary rows read per round; each round becomes one or more batches.
+    static let readChunk = 2000
+
+    private let client: BackupClient
+    private let reader: any BackupDiaryReader
+    private let stateFile: BackupStateFile
+    private let now: @Sendable () -> Date
+    private let calendar: Calendar
+    private var running = false
+    private(set) var status: BackupStatus = .off
+
+    init(client: BackupClient, reader: any BackupDiaryReader, stateFile: BackupStateFile,
+         now: @escaping @Sendable () -> Date = { Date() }, calendar: Calendar = .current) {
+        self.client = client
+        self.reader = reader
+        self.stateFile = stateFile
+        self.now = now
+        self.calendar = calendar
+    }
+
+    /// Runs one sync and returns the new status. A call while a sync is
+    /// running returns the current status at once.
+    @discardableResult
+    func sync() async -> BackupStatus {
+        guard !running else { return status }
+        running = true
+        defer { running = false }
+
+        var state = stateFile.load()
+        let result = await run(&state)
+        let (next, newStatus) = BackupStatusReducer.reduce(state, result)
+        do { try stateFile.save(next) } catch {
+            Log.backup.error("state file save failed: \(error.localizedDescription, privacy: .public)")
+        }
+        status = newStatus
+        Log.backup.info("sync done: \(newStatus.title, privacy: .public) mark=\(next.highWaterSeq)")
+        return newStatus
+    }
+
+    private func dayKey(_ date: Date) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// Counts one call against the daily ceiling; `false` when it is reached.
+    private func takeCall(_ state: inout BackupState) -> Bool {
+        let today = dayKey(now())
+        if state.callDay != today {
+            state.callDay = today
+            state.callsToday = 0
+        }
+        guard state.callsToday < Self.dailyCeiling else { return false }
+        state.callsToday += 1
+        return true
+    }
+
+    private func waiting(_ state: BackupState) async -> Int {
+        max(0, ((try? await reader.lastSeq()) ?? 0) - state.highWaterSeq)
+    }
+
+    private func run(_ state: inout BackupState) async -> SyncResult {
+        do {
+            guard let localDiary = try await reader.diaryId() else { return .upToDate(at: now()) }
+
+            let identity: String
+            do { identity = try await client.credentials.identity() } catch { return .unauthorized }
+
+            // D7: the diary is bound to the first identity that backs it up,
+            // and this phone backs up one diary.
+            if let bound = state.boundIdentity, bound != identity { return .otherDiary }
+            if let known = state.diaryId, known != localDiary { return .otherDiary }
+
+            if state.boundIdentity == nil || state.diaryId == nil {
+                guard takeCall(&state) else { return .dailyLimit }
+                switch try await client.head() {
+                case .success(let head):
+                    if let cloud = head.diaryId, cloud != localDiary { return .otherDiary }
+                    state.boundIdentity = identity
+                    state.diaryId = localDiary
+                    state.highWaterSeq = head.highWaterSeq
+                case .failure(let e):
+                    return await result(for: e.reply, state: state)
+                }
+            }
+
+            var lastNotNext: Int?
+            while true {
+                let events = try await reader.events(after: state.highWaterSeq, limit: Self.readChunk)
+                if events.isEmpty { return .upToDate(at: now()) }
+                let batches = try BackupBatchBuilder.batches(diaryId: localDiary, events: events)
+                roundLoop: for batch in batches {
+                    guard takeCall(&state) else { return .dailyLimit }
+                    let reply = try await client.upload(batch)
+                    switch reply {
+                    case .stored(let mark):
+                        state.highWaterSeq = mark
+                        state.stubSeqs = Array(Set(state.stubSeqs).union(batch.stubSeqs)).sorted()
+                        try? stateFile.save(state)
+                    case .notNext(let mark):
+                        // The server knows better (D9). Move there and re-read.
+                        if lastNotNext == mark { return .failed(code: "not_next_loop") }
+                        lastNotNext = mark
+                        state.highWaterSeq = mark
+                        break roundLoop
+                    default:
+                        return await result(for: reply, state: state)
+                    }
+                }
+            }
+        } catch let e as URLError where Self.isOffline(e) {
+            return .offline(waiting: await waiting(state))
+        } catch {
+            Log.backup.error("sync failed: \(String(describing: type(of: error)), privacy: .public)")
+            return .failed(code: "client_error")
+        }
+    }
+
+    private func result(for reply: BackupReply, state: BackupState) async -> SyncResult {
+        switch reply {
+        case .stored, .notNext: return .upToDate(at: now())
+        case .otherDiary: return .otherDiary
+        case .throttled: return .throttled(at: now(), waiting: await waiting(state))
+        case .unauthorized: return .unauthorized
+        case .forbidden(let code): return .forbidden(code: code)
+        case .rejected(let status, let code): return .failed(code: code.isEmpty ? "http_\(status)" : code)
+        case .serverError(let status): return .failed(code: "http_\(status)")
+        }
+    }
+
+    private static func isOffline(_ e: URLError) -> Bool {
+        [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
+         .cannotConnectToHost, .dataNotAllowed, .internationalRoamingOff].contains(e.code)
+    }
+}
