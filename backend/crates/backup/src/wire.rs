@@ -1,14 +1,18 @@
-//! The upload wire format (Epic 1b design D6, "Wire format").
+//! The upload and restore wire format (Epic 1b design D6, "Wire format").
 //!
-//! A request is `{format, format_version, diary_id, events}`. Each event has the
-//! shape of the app's `DiaryFile.Event` as the export file writes it: snake_case
-//! keys, the payload embedded as a JSON value. The payload is kept as the exact
-//! bytes the client sent (`RawValue`), so a restore returns it byte for byte.
+//! A request or a restore page is `{format, format_version, diary_id, events}`.
+//! Each event has the shape of the app's `DiaryFile.Event` as the export file
+//! writes it: snake_case keys, the payload embedded as a JSON value. The payload
+//! is kept as the exact bytes the client sent (`RawValue`), so a restore returns
+//! it byte for byte.
 //!
 //! The Lambda checks structure only. It never rejects an unknown event type or a
 //! schema version newer than it knows.
+//!
+//! A stub (D10) stands in for an event too big to store: `stub: true` and no
+//! payload. The high-water mark may pass it.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 pub const FORMAT_NAME: &str = "pixellift-backup";
@@ -23,8 +27,8 @@ pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Largest payload stored as one item. It sits under DynamoDB's 400 KB item
 /// limit with room for the other attributes. Measured 2026-11-24: the largest
 /// real `ProgramVersionSaved` payload is 14.1 KB (the author's 3-day program),
-/// so the cap leaves about 25x headroom (design, "Data model"). Events over it
-/// become client-side stubs (D10) from M6.2.
+/// so the cap leaves about 25x headroom (design, "Stub cap"). The client sends
+/// any event over it as a stub (D10).
 pub const MAX_PAYLOAD_BYTES: usize = 350 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -35,7 +39,8 @@ pub struct UploadRequest {
     pub events: Vec<WireEvent>,
 }
 
-#[derive(Debug, Deserialize)]
+/// One event, as uploaded and as returned by restore.
+#[derive(Debug, Deserialize, Serialize)]
 pub struct WireEvent {
     pub seq: i64,
     pub id: String,
@@ -44,7 +49,11 @@ pub struct WireEvent {
     pub schema_version: i64,
     pub created_at_utc: String,
     pub tz_offset_minutes: i64,
-    pub payload: Box<RawValue>,
+    /// Absent only on a stub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stub: bool,
 }
 
 /// Why a request was refused. Each maps to one HTTP status and one stable code.
@@ -70,6 +79,12 @@ pub enum WireError {
         seq: i64,
         bytes: usize,
     },
+    /// A normal event without a payload, or a stub with one.
+    PayloadShape {
+        seq: i64,
+    },
+    /// A batch starting at `seq` 1 must name that event's id as the diary id.
+    DiaryIdMismatch,
 }
 
 impl WireError {
@@ -84,6 +99,8 @@ impl WireError {
             WireError::DuplicateId { .. } => "duplicate_id",
             WireError::SeqNotContiguous { .. } => "seq_not_contiguous",
             WireError::PayloadTooLarge { .. } => "payload_too_large",
+            WireError::PayloadShape { .. } => "payload_shape",
+            WireError::DiaryIdMismatch => "diary_id_mismatch",
         }
     }
 
@@ -104,8 +121,12 @@ impl WireError {
                 format!("seq must start at 1 or above and rise by 1; broke at {seq}")
             }
             WireError::PayloadTooLarge { seq, bytes } => format!(
-                "event at seq {seq} has a {bytes}-byte payload; the limit is {MAX_PAYLOAD_BYTES}"
+                "event at seq {seq} has a {bytes}-byte payload; the limit is {MAX_PAYLOAD_BYTES}; send it as a stub"
             ),
+            WireError::PayloadShape { seq } => {
+                format!("event at seq {seq}: a stub has no payload, every other event has one")
+            }
+            WireError::DiaryIdMismatch => "diary_id must be the id of the seq 1 event".into(),
         }
     }
 }
@@ -123,6 +144,9 @@ impl CheckedUpload {
     }
     pub fn last_seq(&self) -> i64 {
         self.events.last().map_or(0, |e| e.seq)
+    }
+    pub fn stubs(&self) -> usize {
+        self.events.iter().filter(|e| e.stub).count()
     }
 }
 
@@ -164,10 +188,19 @@ fn check(req: UploadRequest) -> Result<CheckedUpload, WireError> {
         if !seen.insert(e.id.clone()) {
             return Err(WireError::DuplicateId { seq: e.seq });
         }
-        let bytes = e.payload.get().len();
-        if bytes > MAX_PAYLOAD_BYTES {
-            return Err(WireError::PayloadTooLarge { seq: e.seq, bytes });
+        match (&e.payload, e.stub) {
+            (Some(p), false) if p.get().len() > MAX_PAYLOAD_BYTES => {
+                return Err(WireError::PayloadTooLarge {
+                    seq: e.seq,
+                    bytes: p.get().len(),
+                });
+            }
+            (Some(_), false) | (None, true) => {}
+            _ => return Err(WireError::PayloadShape { seq: e.seq }),
         }
+    }
+    if first == 1 && events[0].id != diary_id {
+        return Err(WireError::DiaryIdMismatch);
     }
     Ok(CheckedUpload { diary_id, events })
 }
@@ -205,7 +238,7 @@ mod tests {
     fn body(events: &[String]) -> String {
         format!(
             r#"{{"format":"pixellift-backup","format_version":1,
-                "diary_id":"0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B","events":[{}]}}"#,
+                "diary_id":"{ID1}","events":[{}]}}"#,
             events.join(",")
         )
     }
@@ -226,12 +259,12 @@ mod tests {
         let raw = r#"{"z":1,  "a":[1.50,"x"]}"#;
         let ev = event(1, ID1).replace(r#"{"reps":5}"#, raw);
         let up = parse_upload(&body(&[ev])).unwrap();
-        assert_eq!(up.events[0].payload.get(), raw);
+        assert_eq!(up.events[0].payload.as_ref().unwrap().get(), raw);
     }
 
     #[test]
     fn accepts_a_batch_that_does_not_start_at_one() {
-        let up = parse_upload(&body(&[event(41, ID1), event(42, ID2)])).unwrap();
+        let up = parse_upload(&body(&[event(41, ID2)])).unwrap();
         assert_eq!(up.first_seq(), 41);
     }
 
@@ -273,7 +306,7 @@ mod tests {
     #[test]
     fn refuses_empty_and_oversized_batches() {
         assert_eq!(parse_upload(&body(&[])).unwrap_err(), WireError::NoEvents);
-        let many: Vec<String> = (1..=501)
+        let many: Vec<String> = (2..=502)
             .map(|i| event(i, &format!("0190a1b2-c3d4-7e5f-8a9b-{i:012x}")))
             .collect();
         assert_eq!(
@@ -304,5 +337,44 @@ mod tests {
     fn refuses_a_missing_field() {
         let ev = event(1, ID1).replace(r#""tz_offset_minutes":480,"#, "");
         assert_eq!(parse_upload(&body(&[ev])).unwrap_err().code(), "malformed");
+    }
+
+    #[test]
+    fn accepts_a_stub_without_payload() {
+        let ev = event(2, ID2).replace(r#""payload":{"reps":5}"#, r#""stub":true"#);
+        let up = parse_upload(&body(&[event(1, ID1), ev])).unwrap();
+        assert!(up.events[1].stub);
+        assert!(up.events[1].payload.is_none());
+        assert_eq!(up.stubs(), 1);
+    }
+
+    #[test]
+    fn refuses_a_stub_with_payload_and_an_event_without_one() {
+        let stub_with = event(1, ID1).replace(r#""payload""#, r#""stub":true,"payload""#);
+        assert_eq!(
+            parse_upload(&body(&[stub_with])).unwrap_err(),
+            WireError::PayloadShape { seq: 1 }
+        );
+        let bare = event(1, ID1).replace(r#""payload":{"reps":5}"#, r#""note":null"#);
+        assert_eq!(
+            parse_upload(&body(&[bare])).unwrap_err(),
+            WireError::PayloadShape { seq: 1 }
+        );
+    }
+
+    #[test]
+    fn a_batch_from_seq_1_must_name_its_first_event_as_the_diary() {
+        let err = parse_upload(&body(&[event(1, ID2)])).unwrap_err();
+        assert_eq!(err, WireError::DiaryIdMismatch);
+    }
+
+    #[test]
+    fn serializes_back_with_the_same_payload_bytes_and_no_stub_flag() {
+        let raw = r#"{"a":1.50}"#;
+        let ev = event(1, ID1).replace(r#"{"reps":5}"#, raw);
+        let up = parse_upload(&body(&[ev])).unwrap();
+        let out = serde_json::to_string(&up.events[0]).unwrap();
+        assert!(out.contains(r#""payload":{"a":1.50}"#), "{out}");
+        assert!(!out.contains("stub"), "{out}");
     }
 }

@@ -1,6 +1,10 @@
-//! Backup Lambda (Epic 1b). Slice 0 serves `POST /v1/events` only; the head,
-//! the conditional high-water mark, 409/412 and stubs arrive in M6.2, restore
-//! (`GET /v1/events`) in M6.5.
+//! Backup Lambda (Epic 1b design, "Backend API").
+//!
+//! * `POST /v1/events`: upload a batch (M6.2 contract: head, 409, 412, stubs).
+//! * `GET /v1/head`: the partition's diary id and high-water mark.
+//! * `GET /v1/events?after=<token>`: one restore page (D20).
+//!
+//! Every route takes the partition key from the authenticated caller only.
 
 pub mod caller;
 pub mod store;
@@ -11,18 +15,24 @@ use aws_lambda_events::lambda_function_urls::{
     LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
 };
 use lambda_runtime::tracing;
+use serde::Serialize;
 use serde_json::json;
 
-use store::{BatchWriter, Retry, StoreError};
-use wire::{MAX_BODY_BYTES, WireError};
+use store::{HEAD_SK, Head, Retry, Store, StoreError};
+use wire::{FORMAT_NAME, FORMAT_VERSION, MAX_BODY_BYTES, WireError, WireEvent};
 
 /// Header the client may send so one upload can be traced across retries.
 pub const BATCH_ID_HEADER: &str = "x-pixellift-batch-id";
 
-pub struct App<W> {
-    pub writer: W,
+/// Items per restore page. DynamoDB also stops a page at 1 MB, which keeps a
+/// response far under the 6 MB Function URL limit.
+pub const PAGE_LIMIT: i32 = 100;
+
+pub struct App<S> {
+    pub store: S,
     pub allow_iam_caller: bool,
     pub retry: Retry,
+    pub page_limit: i32,
 }
 
 /// What happened to one call, for the single INFO log line.
@@ -31,11 +41,15 @@ struct CallLog {
     identity_hash: Option<String>,
     items: usize,
     unprocessed: usize,
+    stubs: usize,
     first_seq: i64,
     last_seq: i64,
 }
 
-impl<W: BatchWriter> App<W> {
+/// Status, a stable outcome code for the log, and the JSON body.
+type Reply = (i64, &'static str, String);
+
+impl<S: Store> App<S> {
     pub async fn handle(&self, req: LambdaFunctionUrlRequest) -> LambdaFunctionUrlResponse {
         let ctx = &req.request_context;
         let method = ctx.http.method.as_deref().unwrap_or("");
@@ -49,8 +63,20 @@ impl<W: BatchWriter> App<W> {
 
         let mut log = CallLog::default();
         let (status, outcome, body) = match (method, path) {
-            ("POST", "/v1/events") => self.upload(&req, &mut log).await,
-            _ => (404, "not_found", error_body("not_found", "no such route")),
+            ("POST", "/v1/events") | ("GET", "/v1/events") | ("GET", "/v1/head") => {
+                match caller::partition_key(ctx, self.allow_iam_caller) {
+                    None => error(403, "forbidden", "caller has no backup identity"),
+                    Some(pk) => {
+                        log.identity_hash = Some(caller::identity_hash(&pk));
+                        match method {
+                            "POST" => self.upload(&pk, &req, &mut log).await,
+                            _ if path == "/v1/head" => self.head(&pk).await,
+                            _ => self.restore_page(&pk, &req, &mut log).await,
+                        }
+                    }
+                }
+            }
+            _ => error(404, "not_found", "no such route"),
         };
 
         tracing::info!(
@@ -60,6 +86,7 @@ impl<W: BatchWriter> App<W> {
             route = format!("{method} {path}"),
             items = log.items,
             unprocessed = log.unprocessed,
+            stubs = log.stubs,
             first_seq = log.first_seq,
             last_seq = log.last_seq,
             status,
@@ -69,39 +96,20 @@ impl<W: BatchWriter> App<W> {
         response(status, body)
     }
 
-    async fn upload(
-        &self,
-        req: &LambdaFunctionUrlRequest,
-        log: &mut CallLog,
-    ) -> (i64, &'static str, serde_json::Value) {
-        let Some(pk) = caller::partition_key(&req.request_context, self.allow_iam_caller) else {
-            return (
-                403,
-                "forbidden",
-                error_body("forbidden", "caller has no backup identity"),
-            );
-        };
-        log.identity_hash = Some(caller::identity_hash(&pk));
-
+    async fn upload(&self, pk: &str, req: &LambdaFunctionUrlRequest, log: &mut CallLog) -> Reply {
         if req.is_base64_encoded {
-            return (
+            return error(
                 415,
                 "unsupported_media_type",
-                error_body(
-                    "unsupported_media_type",
-                    "send the body as application/json",
-                ),
+                "send the body as application/json",
             );
         }
         let body = req.body.as_deref().unwrap_or("");
         if body.len() > MAX_BODY_BYTES {
-            return (
+            return error(
                 413,
                 "body_too_large",
-                error_body(
-                    "body_too_large",
-                    &format!("body is over {MAX_BODY_BYTES} bytes"),
-                ),
+                &format!("body is over {MAX_BODY_BYTES} bytes"),
             );
         }
         let upload = match wire::parse_upload(body) {
@@ -112,229 +120,207 @@ impl<W: BatchWriter> App<W> {
                 } else {
                     400
                 };
-                return (status, e.code(), error_body(e.code(), &e.message()));
+                return error(status, e.code(), &e.message());
             }
         };
+        let (first, last) = (upload.first_seq(), upload.last_seq());
         log.items = upload.events.len();
-        log.first_seq = upload.first_seq();
-        log.last_seq = upload.last_seq();
+        log.stubs = upload.stubs();
+        log.first_seq = first;
+        log.last_seq = last;
+
+        // The diary guard (D7) and the "next batch" rule (412).
+        let head = match self.store.get_head(pk).await {
+            Ok(h) => h,
+            Err(e) => return store_failure(e),
+        };
+        if let Some(r) = check_head(head.as_ref(), &upload.diary_id, first) {
+            return r;
+        }
 
         let items = upload
             .events
             .iter()
-            .map(|e| store::event_item(&pk, e))
+            .map(|e| store::event_item(pk, e))
             .collect();
-        match store::write_all(&self.writer, items, self.retry).await {
-            Ok(stored) => (
-                200,
-                "stored",
-                json!({
-                    "stored": stored,
-                    "first_seq": upload.first_seq(),
-                    "last_seq": upload.last_seq(),
-                }),
-            ),
+        match store::write_all(&self.store, items, self.retry).await {
+            Ok(_) => {}
             Err(StoreError::Incomplete { unprocessed }) => {
                 log.unprocessed = unprocessed;
-                (
+                return error(
                     503,
                     "incomplete",
-                    error_body(
-                        "incomplete",
-                        "not every event was stored; resend the request",
-                    ),
-                )
+                    "not every event was stored; resend the request",
+                );
             }
-            Err(StoreError::Sdk(e)) => {
-                tracing::error!(error = e, "dynamodb write failed");
-                (
-                    500,
-                    "store_error",
-                    error_body("store_error", "storage failed; resend later"),
-                )
+            Err(e) => return store_failure(e),
+        }
+
+        // Move the mark only after every item is stored.
+        match self
+            .store
+            .advance_head(pk, &upload.diary_id, first, last)
+            .await
+        {
+            Ok(true) => stored(log.items, last, log.stubs),
+            Ok(false) => {
+                // Another call moved the head between our read and update.
+                // Re-read and answer from what the server holds now.
+                match self.store.get_head(pk).await {
+                    Ok(Some(h)) if h.diary_id == upload.diary_id && h.high_water_seq >= last => {
+                        stored(log.items, h.high_water_seq, log.stubs)
+                    }
+                    Ok(h) => check_head(h.as_ref(), &upload.diary_id, first)
+                        .unwrap_or_else(|| not_next(h.map_or(0, |h| h.high_water_seq))),
+                    Err(e) => store_failure(e),
+                }
+            }
+            Err(e) => store_failure(e),
+        }
+    }
+
+    async fn head(&self, pk: &str) -> Reply {
+        match self.store.get_head(pk).await {
+            Ok(h) => (
+                200,
+                "head",
+                json!({
+                    "format": FORMAT_NAME,
+                    "format_version": FORMAT_VERSION,
+                    "diary_id": h.as_ref().map(|h| h.diary_id.clone()),
+                    "high_water_seq": h.map_or(0, |h| h.high_water_seq),
+                })
+                .to_string(),
+            ),
+            Err(e) => store_failure(e),
+        }
+    }
+
+    /// One page of events in sort-key order. Only events up to the head's
+    /// high-water mark are returned: anything above it was stored by a batch
+    /// whose head update never happened, and its client will resend it.
+    async fn restore_page(
+        &self,
+        pk: &str,
+        req: &LambdaFunctionUrlRequest,
+        log: &mut CallLog,
+    ) -> Reply {
+        let after = match req.query_string_parameters.get("after") {
+            None => HEAD_SK.to_string(),
+            Some(t) => match wire::normalize_uuid(t) {
+                Some(sk) => sk,
+                None => return error(400, "bad_token", "after is not a page token"),
+            },
+        };
+        let head = match self.store.get_head(pk).await {
+            Ok(h) => h,
+            Err(e) => return store_failure(e),
+        };
+        let Some(head) = head else {
+            return page_reply(None, vec![], None);
+        };
+        let page = match self.store.query_events(pk, &after, self.page_limit).await {
+            Ok(p) => p,
+            Err(e) => return store_failure(e),
+        };
+        let mut events = Vec::with_capacity(page.items.len());
+        for item in &page.items {
+            match store::item_event(item) {
+                Ok(e) if e.seq <= head.high_water_seq => events.push(e),
+                Ok(_) => {}
+                Err(e) => return store_failure(e),
             }
         }
+        log.items = events.len();
+        log.stubs = events.iter().filter(|e| e.stub).count();
+        page_reply(Some(&head), events, page.last_sk)
     }
 }
 
-fn error_body(code: &str, message: &str) -> serde_json::Value {
-    json!({ "error": code, "message": message })
+/// `None` when the batch may be stored; otherwise the 409 or 412 reply.
+fn check_head(head: Option<&Head>, diary_id: &str, first: i64) -> Option<Reply> {
+    match head {
+        Some(h) if h.diary_id != diary_id => Some(error(
+            409,
+            "other_diary",
+            "this backup holds a different diary; nothing was stored",
+        )),
+        Some(h) if first != h.high_water_seq + 1 => Some(not_next(h.high_water_seq)),
+        None if first != 1 => Some(not_next(0)),
+        _ => None,
+    }
 }
 
-fn response(status: i64, body: serde_json::Value) -> LambdaFunctionUrlResponse {
+fn not_next(high_water_seq: i64) -> Reply {
+    (
+        412,
+        "not_next",
+        json!({
+            "error": "not_next",
+            "message": "the batch must start at high_water_seq + 1",
+            "high_water_seq": high_water_seq,
+        })
+        .to_string(),
+    )
+}
+
+fn stored(count: usize, high_water_seq: i64, stubs: usize) -> Reply {
+    (
+        200,
+        "stored",
+        json!({ "stored": count, "high_water_seq": high_water_seq, "stubs": stubs }).to_string(),
+    )
+}
+
+#[derive(Serialize)]
+struct PageBody<'a> {
+    format: &'a str,
+    format_version: i64,
+    diary_id: Option<&'a str>,
+    high_water_seq: i64,
+    events: Vec<WireEvent>,
+    /// Opaque token for the next page; `null` on the last page.
+    next: Option<String>,
+}
+
+fn page_reply(head: Option<&Head>, events: Vec<WireEvent>, next: Option<String>) -> Reply {
+    let body = PageBody {
+        format: FORMAT_NAME,
+        format_version: FORMAT_VERSION,
+        diary_id: head.map(|h| h.diary_id.as_str()),
+        high_water_seq: head.map_or(0, |h| h.high_water_seq),
+        events,
+        next,
+    };
+    // Serialized directly so each payload keeps its exact bytes.
+    match serde_json::to_string(&body) {
+        Ok(s) => (200, "page", s),
+        Err(e) => store_failure(StoreError::Corrupt(e.to_string())),
+    }
+}
+
+fn store_failure(e: StoreError) -> Reply {
+    tracing::error!(error = ?e, "store call failed");
+    error(500, "store_error", "storage failed; try again later")
+}
+
+fn error(status: i64, code: &'static str, message: &str) -> Reply {
+    (
+        status,
+        code,
+        json!({ "error": code, "message": message }).to_string(),
+    )
+}
+
+fn response(status: i64, body: String) -> LambdaFunctionUrlResponse {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     let mut r = LambdaFunctionUrlResponse::default();
     r.status_code = status;
     r.headers = headers;
-    r.body = Some(body.to_string());
+    r.body = Some(body);
     r
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::RefCell;
-    use std::time::Duration;
-    use store::Item;
-
-    #[derive(Default)]
-    struct Recorder {
-        written: RefCell<Vec<Item>>,
-        fail: bool,
-    }
-
-    impl BatchWriter for Recorder {
-        async fn write_batch(&self, items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
-            if self.fail {
-                return Ok(items);
-            }
-            self.written.borrow_mut().extend(items);
-            Ok(vec![])
-        }
-    }
-
-    fn app(writer: Recorder) -> App<Recorder> {
-        App {
-            writer,
-            allow_iam_caller: true,
-            retry: Retry {
-                attempts: 2,
-                base_delay: Duration::ZERO,
-            },
-        }
-    }
-
-    fn request(method: &str, path: &str, body: &str) -> LambdaFunctionUrlRequest {
-        let event = json!({
-            "rawPath": path,
-            "headers": { "x-pixellift-batch-id": "b-1" },
-            "requestContext": {
-                "requestId": "r-1",
-                "timeEpoch": 0,
-                "http": { "method": method, "path": path },
-                "authorizer": { "iam": { "userArn": "arn:aws:sts::123456789012:assumed-role/x/dev" } }
-            },
-            "body": body,
-            "isBase64Encoded": false
-        });
-        serde_json::from_value(event).unwrap()
-    }
-
-    fn contract(name: &str) -> String {
-        let path = format!(
-            "{}/../../../contracts/upload/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-    }
-
-    fn body_json(r: &LambdaFunctionUrlResponse) -> serde_json::Value {
-        serde_json::from_str(r.body.as_deref().unwrap()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn stores_the_synthetic_contract_diary() {
-        let a = app(Recorder::default());
-        let r = a
-            .handle(request(
-                "POST",
-                "/v1/events",
-                &contract("valid_upload.json"),
-            ))
-            .await;
-        assert_eq!(r.status_code, 200, "{:?}", r.body);
-        let written = a.writer.written.borrow();
-        let expected: serde_json::Value =
-            serde_json::from_str(&contract("valid_upload.expected_items.json")).unwrap();
-        let expected = expected.as_array().unwrap();
-        assert_eq!(written.len(), expected.len());
-        assert_eq!(body_json(&r)["stored"], expected.len());
-        for (item, want) in written.iter().zip(expected) {
-            let s = |k: &str| match &item[k] {
-                aws_sdk_dynamodb::types::AttributeValue::S(v) => v.clone(),
-                aws_sdk_dynamodb::types::AttributeValue::N(v) => v.clone(),
-                other => panic!("{k}: {other:?}"),
-            };
-            assert!(s("pk").starts_with("test#"));
-            for k in [
-                "sk",
-                "seq",
-                "type",
-                "schema_version",
-                "created_at_utc",
-                "tz_offset_minutes",
-                "payload",
-            ] {
-                assert_eq!(s(k), want[k].as_str().unwrap(), "{k} at sk {}", s("sk"));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn the_gap_contract_is_refused_and_nothing_is_written() {
-        let a = app(Recorder::default());
-        let r = a
-            .handle(request("POST", "/v1/events", &contract("gap_in_seq.json")))
-            .await;
-        assert_eq!(r.status_code, 400);
-        assert_eq!(body_json(&r)["error"], "seq_not_contiguous");
-        assert!(a.writer.written.borrow().is_empty());
-    }
-
-    #[tokio::test]
-    async fn unknown_routes_are_404() {
-        let r = app(Recorder::default())
-            .handle(request("GET", "/v1/head", ""))
-            .await;
-        assert_eq!(r.status_code, 404);
-    }
-
-    #[tokio::test]
-    async fn without_an_identity_the_call_is_403() {
-        let mut a = app(Recorder::default());
-        a.allow_iam_caller = false;
-        let r = a
-            .handle(request(
-                "POST",
-                "/v1/events",
-                &contract("valid_upload.json"),
-            ))
-            .await;
-        assert_eq!(r.status_code, 403);
-    }
-
-    #[tokio::test]
-    async fn stuck_writes_are_503_so_the_client_resends() {
-        let a = app(Recorder {
-            fail: true,
-            ..Default::default()
-        });
-        let r = a
-            .handle(request(
-                "POST",
-                "/v1/events",
-                &contract("valid_upload.json"),
-            ))
-            .await;
-        assert_eq!(r.status_code, 503);
-        assert_eq!(body_json(&r)["error"], "incomplete");
-    }
-
-    #[tokio::test]
-    async fn a_base64_body_is_refused() {
-        let mut req = request("POST", "/v1/events", "e30=");
-        req.is_base64_encoded = true;
-        let r = app(Recorder::default()).handle(req).await;
-        assert_eq!(r.status_code, 415);
-    }
-
-    #[tokio::test]
-    async fn an_oversized_body_is_413() {
-        let big = " ".repeat(MAX_BODY_BYTES + 1);
-        let r = app(Recorder::default())
-            .handle(request("POST", "/v1/events", &big))
-            .await;
-        assert_eq!(r.status_code, 413);
-    }
-}
+mod tests;

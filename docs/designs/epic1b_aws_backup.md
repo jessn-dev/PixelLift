@@ -359,7 +359,7 @@ docs/runbooks/           deploy, kill switch, drill, re-enable
 
 **Now, during the M5 gate: slice 0** (D17). Backend only. No iOS or protected app code changes, so the 2-week clock keeps running. No real diary data and no production backup uploads until D1-D3 is resolved. AWS provisioning must meet D15.
 
-*   [ ] Create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection.
+*   [ ] ⏸ **Placeholder:** create the AWS account on the Paid plan (the Free plan closes after 6 months, RFC:464): root MFA, an Identity Center admin, the zero-spend budget, Cost Anomaly Detection. Deferred until the rest of the Epic 1b work is done (see "Waiting for the AWS account").
 *   [x] `backend/` workspace, `contracts/` fixtures, `backend.yml` CI with no deploy (2026-11-24).
 *   [x] Terraform definitions for both stacks, local state (2026-11-24; validated, not applied).
 *   [ ] DynamoDB table, provisioned, within Always Free.
@@ -389,6 +389,29 @@ Also during the gate, none of which touch protected code:
 *   **Check later:** an edited program in a real TestFlight export can be somewhat larger. Re-measure if a future recognizer accepts much bigger files.
 *   **Capacity note for M6.2:** one write unit covers 1 KB, so a 14 KB event uses 14 of the table's 10 write units per second. This relies on DynamoDB burst capacity (up to 300 seconds of unused capacity). A first backup of about 5,000 small events needs about 5,000 write units, so it takes several minutes at 10 per second. Throttled batches come back as unprocessed items or a throughput error. The Lambda then returns 503 or 500, and the client's backoff resends. Check this in the M6.2 one-year upload test before raising capacity (still within the 25 free units).
 *   [x] Extend `scripts/checksum-inventory.sh` to cover `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml`, `store.restore(` and `store.rebuild(` (2026-11-24).
+
+**Done early, backend only (2026-11-24).** The server half of M6.2 and M6.5 needs no AWS account and no app change, so it is built and tested against DynamoDB Local (Docker; CI uses a service container):
+
+*   `POST /v1/events`: head read, diary guard (409 `other_diary`), "next batch" rule (412 `not_next` with `high_water_seq`), stubs, and the conditional head update. When the condition fails, the Lambda re-reads the head: a batch already covered by the mark answers 200, anything else 409 or 412.
+*   `GET /v1/head`: `diary_id` and `high_water_seq`. An empty partition answers 200 with `diary_id: null` and `high_water_seq: 0`, so the client needs no 404 case.
+*   `GET /v1/events?after=<token>`: pages of up to 100 items (DynamoDB also stops a page at 1 MB). The token is the last sort key; clients treat it as opaque. Events above the high-water mark are left out: they belong to a batch whose head update never happened, and that client resends it. So a restore sees exactly `seq` 1 to `high_water_seq`.
+*   A resend of a batch that was already stored answers 412 with the new mark, not 200. The client moves its cursor to the mark, as for any 412.
+*   The Lambda role gains `GetItem`, `UpdateItem` and `Query` on the table. Still no `Scan` or `DeleteItem`.
+*   Still to do for M6.2 and M6.5 after the AWS account exists: the signed one-year upload test, the capacity check (see "Stub cap"), and everything on the app side.
+
+**Waiting for the AWS account** (placeholder; the author creates the account after the rest of the Epic 1b work):
+
+| Step | Needs | Ready in the repo |
+| :--- | :--- | :--- |
+| Account, root MFA, Identity Center, zero-spend budget, Cost Anomaly Detection | Account | `docs/runbooks/account-setup.md` |
+| Region | Account | `region = "REPLACE-WITH-YOUR-REGION"` in both `terraform.tfvars.example` files |
+| Apply the data and code stacks | Account | `backend/infra/`, `backend/scripts/deploy-code.sh`, `docs/runbooks/deploy.md` |
+| Signed test request, head and restore calls | Account | `backend/scripts/signed-call.sh` |
+| Kill-switch tests (idle, alarm path, full cycle, deploy while killed) | Account | `docs/runbooks/drill.md` |
+| $0.00 check in Cost Explorer | Account | `docs/runbooks/account-setup.md` step 4 |
+| M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Account; after the M5 gate | Not started: it decides package A or B |
+| M6.2 one-year signed upload and capacity check | Account | Server code and DynamoDB Local tests done |
+| M6.3 drill with command-line traffic | Account | `docs/runbooks/drill.md` |
 
 **After the M5 gate passes**
 

@@ -1,0 +1,248 @@
+//! The upload and restore flows against DynamoDB Local, so the real condition
+//! and key expressions are exercised without an AWS account.
+//!
+//! Skipped unless `DYNAMODB_LOCAL_ENDPOINT` is set:
+//!
+//! ```sh
+//! docker run --rm -d -p 8000:8000 --name ddb amazon/dynamodb-local
+//! DYNAMODB_LOCAL_ENDPOINT=http://localhost:8000 cargo test --test dynamodb_local
+//! ```
+//!
+//! CI runs it with a DynamoDB Local service container (backend.yml).
+
+use aws_lambda_events::lambda_function_urls::{
+    LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
+};
+use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_dynamodb::types::{
+    AttributeDefinition, KeySchemaElement, KeyType, ProvisionedThroughput, ScalarAttributeType,
+};
+use backup::App;
+use backup::store::{DynamoStore, Retry};
+use serde_json::{Value, json};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const ARN: &str = "arn:aws:sts::123456789012:assumed-role/x/dev";
+const DIARY: &str = "0190a1b2-c3d4-7e5f-8a9b-000000000001";
+const OTHER: &str = "0190ffff-c3d4-7e5f-8a9b-000000000001";
+
+/// A fresh table on DynamoDB Local, or `None` when the endpoint is not set.
+async fn app(test: &str) -> Option<App<DynamoStore>> {
+    let Ok(endpoint) = std::env::var("DYNAMODB_LOCAL_ENDPOINT") else {
+        eprintln!("DYNAMODB_LOCAL_ENDPOINT not set; skipping");
+        return None;
+    };
+    let config = aws_sdk_dynamodb::Config::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(Region::new("us-east-1"))
+        .endpoint_url(endpoint)
+        .credentials_provider(Credentials::new("local", "local", None, None, "test"))
+        .build();
+    let client = aws_sdk_dynamodb::Client::from_conf(config);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let table = format!("pixellift-backup-{test}-{nanos}");
+    let key = |name: &str, kind: KeyType| {
+        KeySchemaElement::builder()
+            .attribute_name(name)
+            .key_type(kind)
+            .build()
+            .unwrap()
+    };
+    let attr = |name: &str| {
+        AttributeDefinition::builder()
+            .attribute_name(name)
+            .attribute_type(ScalarAttributeType::S)
+            .build()
+            .unwrap()
+    };
+    // Same key schema and capacity mode as backend/infra/data/main.tf.
+    client
+        .create_table()
+        .table_name(&table)
+        .key_schema(key("pk", KeyType::Hash))
+        .key_schema(key("sk", KeyType::Range))
+        .attribute_definitions(attr("pk"))
+        .attribute_definitions(attr("sk"))
+        .provisioned_throughput(
+            ProvisionedThroughput::builder()
+                .read_capacity_units(10)
+                .write_capacity_units(10)
+                .build()
+                .unwrap(),
+        )
+        .send()
+        .await
+        .expect("create table on DynamoDB Local");
+    Some(App {
+        store: DynamoStore { client, table },
+        allow_iam_caller: true,
+        retry: Retry {
+            attempts: 5,
+            base_delay: Duration::from_millis(20),
+        },
+        page_limit: 4,
+    })
+}
+
+fn request(method: &str, path: &str, after: Option<&str>, body: &str) -> LambdaFunctionUrlRequest {
+    let qs = after.map_or(json!({}), |a| json!({ "after": a }));
+    serde_json::from_value(json!({
+        "rawPath": path,
+        "queryStringParameters": qs,
+        "requestContext": {
+            "requestId": "r-1",
+            "timeEpoch": 0,
+            "http": { "method": method, "path": path },
+            "authorizer": { "iam": { "userArn": ARN } }
+        },
+        "body": body,
+        "isBase64Encoded": false
+    }))
+    .unwrap()
+}
+
+fn contract(name: &str) -> String {
+    let path = format!("{}/../../../contracts/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn body(r: &LambdaFunctionUrlResponse) -> Value {
+    serde_json::from_str(r.body.as_deref().unwrap()).unwrap()
+}
+
+fn batch(diary: &str, from: i64, to: i64) -> String {
+    let prefix = &diary[..24];
+    let events: Vec<String> = (from..=to)
+        .map(|s| {
+            let id = if s == 1 { diary.to_string() } else { format!("{prefix}{s:012x}") };
+            format!(
+                r#"{{"seq":{s},"id":"{id}","type":"SetLogged","schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z","tz_offset_minutes":0,"payload":{{"n":{s}}}}}"#
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"format":"pixellift-backup","format_version":1,"diary_id":"{diary}","events":[{}]}}"#,
+        events.join(",")
+    )
+}
+
+async fn post(a: &App<DynamoStore>, b: &str) -> LambdaFunctionUrlResponse {
+    a.handle(request("POST", "/v1/events", None, b)).await
+}
+
+#[tokio::test]
+async fn upload_contract_on_dynamodb_local() {
+    let Some(a) = app("contract").await else {
+        return;
+    };
+
+    // No head: must start at 1.
+    let r = post(&a, &batch(DIARY, 2, 3)).await;
+    assert_eq!(
+        (r.status_code, body(&r)["high_water_seq"].clone()),
+        (412, json!(0))
+    );
+
+    let r = post(&a, &contract("upload/valid_upload.json")).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["high_water_seq"], 10);
+
+    // Lost response, same batch again: 412 with the mark, nothing duplicated.
+    let r = post(&a, &contract("upload/valid_upload.json")).await;
+    assert_eq!(
+        (r.status_code, body(&r)["high_water_seq"].clone()),
+        (412, json!(10))
+    );
+
+    let r = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&r)["diary_id"], "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01");
+    assert_eq!(body(&r)["high_water_seq"], 10);
+}
+
+#[tokio::test]
+async fn a_second_diary_is_refused_on_dynamodb_local() {
+    let Some(a) = app("diary").await else { return };
+    assert_eq!(post(&a, &batch(DIARY, 1, 3)).await.status_code, 200);
+    let r = post(&a, &batch(OTHER, 1, 3)).await;
+    assert_eq!(r.status_code, 409);
+    let r = post(&a, &batch(DIARY, 5, 6)).await;
+    assert_eq!(
+        (r.status_code, body(&r)["high_water_seq"].clone()),
+        (412, json!(3))
+    );
+    assert_eq!(post(&a, &batch(DIARY, 4, 6)).await.status_code, 200);
+}
+
+#[tokio::test]
+async fn a_full_batch_of_500_is_stored_on_dynamodb_local() {
+    let Some(a) = app("full").await else { return };
+    let r = post(&a, &batch(DIARY, 1, 500)).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["stored"], 500);
+    assert_eq!(body(&r)["high_water_seq"], 500);
+}
+
+#[tokio::test]
+async fn restore_matches_the_golden_page_on_dynamodb_local() {
+    let Some(mut a) = app("golden").await else {
+        return;
+    };
+    assert_eq!(
+        post(&a, &contract("upload/valid_upload.json"))
+            .await
+            .status_code,
+        200
+    );
+    a.page_limit = 100;
+    let r = a.handle(request("GET", "/v1/events", None, "")).await;
+    assert_eq!(
+        r.body.unwrap(),
+        contract("restore/valid_upload.page.json").trim_end()
+    );
+}
+
+#[tokio::test]
+async fn restore_pages_through_every_event_on_dynamodb_local() {
+    let Some(a) = app("pages").await else { return };
+    post(&a, &batch(DIARY, 1, 10)).await;
+    let mut after: Option<String> = None;
+    let mut seqs = vec![];
+    let mut pages = 0;
+    loop {
+        let r = a
+            .handle(request("GET", "/v1/events", after.as_deref(), ""))
+            .await;
+        assert_eq!(r.status_code, 200);
+        pages += 1;
+        let b = body(&r);
+        seqs.extend(
+            b["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["seq"].as_i64().unwrap()),
+        );
+        match b["next"].as_str() {
+            Some(n) => after = Some(n.to_string()),
+            None => break,
+        }
+    }
+    seqs.sort();
+    assert_eq!(seqs, (1..=10).collect::<Vec<_>>());
+    assert!(pages >= 3, "4 per page");
+}
+
+#[tokio::test]
+async fn stubs_round_trip_on_dynamodb_local() {
+    let Some(a) = app("stubs").await else { return };
+    let r = post(&a, &contract("upload/with_stub.json")).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    let r = a.handle(request("GET", "/v1/events", None, "")).await;
+    let events = body(&r)["events"].as_array().unwrap().clone();
+    let stub = events.iter().find(|e| e["seq"] == 2).unwrap();
+    assert_eq!(stub["stub"], true);
+    assert!(stub.get("payload").is_none());
+}
