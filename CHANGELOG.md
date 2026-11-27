@@ -9,6 +9,13 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-26
+
+#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+
+* `DiaryCheckUITests.testLaunchCheckShowsMatchInSettings` scrolls Settings until `diaryCheckStatus` appears. The new Account section had pushed the diary check below the fold, and the list does not build rows that are off screen. The full UI suite (11 tests) passes on the CI simulator, iPhone 18 Pro Max with iOS 27.2.
+* In the first full run, `testCorrectFinishedSetSurvivesRelaunch` (the keyboard did not appear) and `testUndoRestoresSetAndKeepsOtherDraft` (killed) failed. Both passed unchanged in two later runs, so they are recorded as flaky, not as fixed.
+
 ### 2026-11-24 (TestFlight)
 
 #### Added (Epic 1b app sign-in through Cognito, on the unmerged branch `feat/epic1b-app-backup`)

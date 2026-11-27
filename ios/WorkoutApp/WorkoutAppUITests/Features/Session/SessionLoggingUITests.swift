@@ -264,6 +264,11 @@ final class DiaryCheckUITests: XCTestCase {
         app.launch()
         app.buttons["Settings"].tap()
         let status = app.staticTexts["diaryCheckStatus"]
+        // The Account section pushes the diary check below the fold, and the
+        // list only builds rows on screen: scroll until it appears.
+        for _ in 0..<6 where !status.waitForExistence(timeout: 2) {
+            app.swipeUp()
+        }
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertTrue(status.waitForLabel(containing: "Match"), status.label)
     }
