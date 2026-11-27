@@ -2,6 +2,9 @@
 //!
 //! Configuration: `APPLE_AUDIENCE`, the app's bundle ID.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
 use auth_triggers::apple::AppleKeys;
 use auth_triggers::{Config, handle};
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
@@ -12,7 +15,7 @@ async fn main() -> Result<(), Error> {
     tracing::init_default_subscriber();
     let audience = std::env::var("APPLE_AUDIENCE").map_err(|_| "APPLE_AUDIENCE is not set")?;
     let cfg = Config { audience };
-    let keys = AppleKeys::default();
+    let keys = AppleKeys::new().map_err(|e| format!("HTTP client: {e}"))?;
     let (cfg, keys) = (&cfg, &keys);
 
     lambda_runtime::run(service_fn(move |event: LambdaEvent<Value>| async move {

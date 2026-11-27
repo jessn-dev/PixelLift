@@ -1,11 +1,23 @@
-//! Verifying a Sign in with Apple identity token (Epic 1b design, "Sign in
-//! with Apple").
+//! Verifying a Sign in with Apple identity token.
 //!
-//! The app gets the token from the native Face ID sheet and sends it to
+//! The app gets the token from the native Face ID sheet
+//! ([`ASAuthorizationAppleIDCredential.identityToken`]) and sends it to
 //! Cognito: with `SignUp` the first time, as the custom-auth answer after
-//! that. Checks: RS256 signature against Apple's published keys, `iss` =
-//! Apple, `aud` = the app's bundle ID, not expired, and `nonce` = SHA-256 of
-//! the raw nonce the app kept (so a token can't be replayed from elsewhere).
+//! that (see the [crate docs](crate)). [`verify`] checks, as Apple documents in
+//! [Verifying a user]:
+//!
+//! * the RS256 signature against Apple's published keys ([`APPLE_KEYS_URL`]),
+//! * `iss` = [`APPLE_ISSUER`], `aud` = the app's bundle ID, not expired,
+//! * `nonce` = [`sha256_hex`] of the raw nonce the app kept, so a token
+//!   captured elsewhere can't be replayed.
+//!
+//! The app side that sets the nonce is `SignInView` in
+//! [`ios/…/Features/SignIn/SignInView.swift`]. Design: ["Sign in with Apple"].
+//!
+//! [`ASAuthorizationAppleIDCredential.identityToken`]: https://developer.apple.com/documentation/authenticationservices/asauthorizationappleidcredential/identitytoken
+//! [Verifying a user]: https://developer.apple.com/documentation/sign_in_with_apple/sign_in_with_apple_rest_api/verifying_a_user
+//! [`ios/…/Features/SignIn/SignInView.swift`]: https://github.com/jessn-dev/PixelLift/blob/main/ios/WorkoutApp/WorkoutApp/Features/SignIn/SignInView.swift
+//! ["Sign in with Apple"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#identity-and-sign-in-d1-d3
 
 use std::time::{Duration, Instant};
 
@@ -15,7 +27,11 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+/// The `iss` of every Apple identity token.
 pub const APPLE_ISSUER: &str = "https://appleid.apple.com";
+
+/// Apple's public signing keys, as a [JWK set](https://datatracker.ietf.org/doc/html/rfc7517).
+/// Fetched by [`AppleKeys`].
 pub const APPLE_KEYS_URL: &str = "https://appleid.apple.com/auth/keys";
 
 /// What a verified token says.
@@ -25,16 +41,24 @@ pub struct AppleIdentity {
     pub sub: String,
     /// The real address or a Hide My Email relay; may be absent after sign-up.
     pub email: Option<String>,
+    /// Whether Apple says the email is verified (a relay address always is).
     pub email_verified: bool,
 }
 
+/// Why [`verify`] refused a token.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AppleError {
+    /// Not a JWT, not RS256, or no `kid` in the header.
     Malformed,
+    /// No Apple key with the header's `kid`, even after a refresh.
     UnknownKey,
+    /// Bad signature, wrong `iss` or `aud`, or an empty `sub`.
     BadSignatureOrClaims,
+    /// Past `exp` (more than 60 s, the allowed clock skew).
     Expired,
+    /// The `nonce` claim is missing or is not the hash of the raw nonce.
     NonceMismatch,
+    /// Apple's keys could not be fetched (network or HTTP error).
     KeysUnavailable,
 }
 
@@ -58,7 +82,14 @@ pub trait KeySource {
     ) -> impl std::future::Future<Output = Result<JwkSet, AppleError>> + Send;
 }
 
-/// Lowercase hex SHA-256, the form the app puts in `request.nonce`.
+/// Lowercase hex SHA-256, the form the app puts in `request.nonce` (Apple then
+/// copies it into the token's `nonce` claim).
+///
+/// ```
+/// use auth_triggers::apple::sha256_hex;
+/// // FIPS 180-2 test vector; the Swift app's test uses the same one.
+/// assert_eq!(sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+/// ```
 pub fn sha256_hex(s: &str) -> String {
     Sha256::digest(s.as_bytes())
         .iter()
@@ -66,6 +97,34 @@ pub fn sha256_hex(s: &str) -> String {
         .collect()
 }
 
+/// Verifies an Apple identity token for `audience` (the bundle ID) and the
+/// app's `raw_nonce`, and returns who it is.
+///
+/// Looks the header's `kid` up in `keys`; if it is missing, asks once for a
+/// refreshed set (Apple may have rotated keys).
+///
+/// # Errors
+///
+/// An [`AppleError`] for the first failed check.
+///
+/// # Examples
+///
+/// ```
+/// use auth_triggers::apple::{verify, AppleError, KeySource};
+/// use jsonwebtoken::jwk::JwkSet;
+///
+/// struct NoKeys;
+/// impl KeySource for NoKeys {
+///     async fn keys(&self, _refresh: bool) -> Result<JwkSet, AppleError> {
+///         Ok(serde_json::from_str(r#"{"keys": []}"#).unwrap())
+///     }
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+/// let r = verify(&NoKeys, "not-a-jwt", "io.github.jessn-dev.WorkoutApp", "raw-nonce").await;
+/// assert_eq!(r, Err(AppleError::Malformed));
+/// # });
+/// ```
 pub async fn verify<K: KeySource>(
     keys: &K,
     token: &str,
@@ -111,21 +170,40 @@ pub async fn verify<K: KeySource>(
     })
 }
 
-/// Apple's keys over HTTPS, cached for an hour; refreshed at most once a minute.
+/// Apple's keys over HTTPS ([`APPLE_KEYS_URL`]), cached for an hour; refreshed
+/// at most once a minute. One per Lambda instance, built at cold start.
 pub struct AppleKeys {
     client: reqwest::Client,
     cache: Mutex<Option<(JwkSet, Instant)>>,
 }
 
-impl Default for AppleKeys {
-    fn default() -> Self {
-        AppleKeys {
+impl AppleKeys {
+    /// A key source with a 3-second HTTP timeout (Cognito waits at most 5
+    /// seconds for a trigger).
+    ///
+    /// # Errors
+    ///
+    /// The `reqwest` error if the HTTP client can't be built, which happens
+    /// only when the TLS backend fails to initialize.
+    pub fn new() -> Result<Self, reqwest::Error> {
+        Ok(AppleKeys {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(3))
-                .build()
-                .expect("HTTP client"),
+                .build()?,
             cache: Mutex::new(None),
-        }
+        })
+    }
+}
+
+impl Default for AppleKeys {
+    /// Same as [`AppleKeys::new`].
+    ///
+    /// # Panics
+    ///
+    /// If the HTTP client can't be built (the TLS backend failed to
+    /// initialize). Use [`AppleKeys::new`] to handle that instead.
+    fn default() -> Self {
+        AppleKeys::new().expect("HTTP client (TLS backend) failed to initialize")
     }
 }
 

@@ -1,86 +1,161 @@
-//! The upload and restore wire format (Epic 1b design D6, "Wire format").
+//! The upload and restore wire format, `pixellift-backup` v1.
 //!
-//! A request or a restore page is `{format, format_version, diary_id, events}`.
-//! Each event has the shape of the app's `DiaryFile.Event` as the export file
-//! writes it: snake_case keys, the payload embedded as a JSON value. The payload
-//! is kept as the exact bytes the client sent (`RawValue`), so a restore returns
-//! it byte for byte.
+//! A [`POST /v1/events`] body or a [`GET /v1/events`] page is a JSON object:
 //!
-//! The Lambda checks structure only. It never rejects an unknown event type or a
-//! schema version newer than it knows.
+//! ```json
+//! {
+//!   "format": "pixellift-backup",
+//!   "format_version": 1,
+//!   "diary_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01",
+//!   "events": [
+//!     { "seq": 1, "id": "0190a1b2-…", "type": "ProgramVersionSaved",
+//!       "schema_version": 1, "created_at_utc": "2026-11-10T10:00:00.000Z",
+//!       "tz_offset_minutes": 480, "payload": { "…": "…" } }
+//!   ]
+//! }
+//! ```
 //!
-//! A stub (D10) stands in for an event too big to store: `stub: true` and no
-//! payload. The high-water mark may pass it.
+//! Each event has the shape of the app's [`DiaryFile.Event`] as the export file
+//! writes it: `snake_case` keys, the payload embedded as a JSON value. The
+//! payload is kept as the exact bytes the client sent ([`RawValue`]), so a
+//! restore returns it byte for byte (design decision [D6]).
+//!
+//! The Lambda checks **structure only** ([`parse_upload`]). It never rejects an
+//! unknown event type or a `schema_version` newer than it knows, because a newer
+//! app may write events this server has never seen.
+//!
+//! A **stub** ([D10]) stands in for an event too big to store: `"stub": true` and
+//! no `payload`. The high-water mark may pass it (see [`crate::store::Store::advance_head`]).
+//!
+//! The golden files in [`contracts/`] pin this format on both sides: the Rust
+//! tests here and the app's Swift tests read the same files.
+//!
+//! [`POST /v1/events`]: crate::App
+//! [`GET /v1/events`]: crate::App
+//! [`DiaryFile.Event`]: https://github.com/jessn-dev/PixelLift/blob/main/ios/WorkoutApp/WorkoutApp/Domain/DiaryFile.swift
+//! [D6]: https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d6--upload-format
+//! [D10]: https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d10--an-event-the-server-can-never-store
+//! [`contracts/`]: https://github.com/jessn-dev/PixelLift/blob/main/contracts/README.md
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+/// The `format` value every request and page carries: `"pixellift-backup"`.
 pub const FORMAT_NAME: &str = "pixellift-backup";
+
+/// The only `format_version` this server reads. A newer one is refused with
+/// [`WireError::UnsupportedVersion`], so an old server never half-reads a new format.
 pub const FORMAT_VERSION: i64 = 1;
 
-/// Most events one call may carry (D11).
+/// Most events one upload may carry ([D11]). [`crate::store::write_all`] splits
+/// them into `BatchWriteItem` calls of [`crate::store::BATCH_SIZE`].
+///
+/// [D11]: https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d11--batch-size-and-the-daily-limit
 pub const MAX_EVENTS_PER_REQUEST: usize = 500;
 
-/// Largest request body the Lambda accepts (D11: about 1 MB per call).
+/// Largest request body the Lambda accepts, in bytes: 1 MiB ([D11]). Bigger
+/// bodies get HTTP 413 before they are parsed.
+///
+/// [D11]: https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d11--batch-size-and-the-daily-limit
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
-/// Largest payload stored as one item. It sits under DynamoDB's 400 KB item
-/// limit with room for the other attributes. Measured 2026-11-24: the largest
-/// real `ProgramVersionSaved` payload is 14.1 KB (the author's 3-day program),
-/// so the cap leaves about 25x headroom (design, "Stub cap"). The client sends
-/// any event over it as a stub (D10).
+/// Largest payload stored as one item, in bytes (350 KiB).
+///
+/// It sits under DynamoDB's [400 KB item limit] with room for the other
+/// attributes. Measured 2026-11-24: the largest real `ProgramVersionSaved`
+/// payload is 14.1 KB, so the cap leaves about 25 times headroom (design,
+/// ["Stub cap"]). The app sends any event over it as a stub; the server
+/// refuses a full payload over it with [`WireError::PayloadTooLarge`].
+///
+/// [400 KB item limit]: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html#limits-items
+/// ["Stub cap"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#staging
 pub const MAX_PAYLOAD_BYTES: usize = 350 * 1024;
 
+/// An upload body as sent, before [`parse_upload`] checks it.
 #[derive(Debug, Deserialize)]
 pub struct UploadRequest {
+    /// Must be [`FORMAT_NAME`].
     pub format: String,
+    /// Must be [`FORMAT_VERSION`].
     pub format_version: i64,
+    /// The id of the diary's `seq` 1 event, in any case. See the diary guard
+    /// ([D7](https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d7--stopping-two-diaries-from-mixing-in-one-backup)).
     pub diary_id: String,
+    /// The batch, contiguous in `seq`.
     pub events: Vec<WireEvent>,
 }
 
-/// One event, as uploaded and as returned by restore.
+/// One diary event, as uploaded and as returned by restore.
+///
+/// Field names match the export file's `snake_case` keys. Only `id` is
+/// rewritten by the server (to lower case, by [`parse_upload`]); everything
+/// else is stored and returned as sent.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct WireEvent {
+    /// The event's position in the diary, from 1. Used for ordering only,
+    /// never as a key.
     pub seq: i64,
+    /// The event id (a UUIDv7 made on the phone). Lower case once checked; it
+    /// is the DynamoDB sort key (see [`crate::store::event_item`]).
     pub id: String,
+    /// The event type, e.g. `"SetLogged"`. Unknown types are kept.
     #[serde(rename = "type")]
     pub event_type: String,
+    /// The payload's schema version. Newer than this server knows is fine.
     pub schema_version: i64,
+    /// UTC time with milliseconds, as the export file writes it.
     pub created_at_utc: String,
+    /// The phone's offset from UTC when the event was logged.
     pub tz_offset_minutes: i64,
-    /// Absent only on a stub.
+    /// The payload's exact JSON bytes. Absent only on a stub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<Box<RawValue>>,
+    /// `true` on a stub ([D10](https://github.com/jessn-dev/PixelLift/blob/main/epic1b_decisions.md#d10--an-event-the-server-can-never-store)).
+    /// Omitted from JSON when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stub: bool,
 }
 
-/// Why a request was refused. Each maps to one HTTP status and one stable code.
+/// Why an upload was refused. Each maps to one HTTP status (413 for
+/// [`PayloadTooLarge`](WireError::PayloadTooLarge), otherwise 400) and one stable
+/// [`code`](WireError::code) the app can switch on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum WireError {
-    /// The body is not JSON of the expected shape.
+    /// The body is not JSON of the [`UploadRequest`] shape. Holds the parser's message.
     Malformed(String),
+    /// `format` is not [`FORMAT_NAME`]. Holds what was sent.
     WrongFormat(String),
+    /// `format_version` is not [`FORMAT_VERSION`]. Holds what was sent.
     UnsupportedVersion(i64),
+    /// `events` is empty.
     NoEvents,
+    /// More than [`MAX_EVENTS_PER_REQUEST`] events. Holds the count.
     TooManyEvents(usize),
+    /// An event id (or the `diary_id`, reported at `seq` 1) is not a UUID.
     BadId {
+        /// The offending event's `seq`.
         seq: i64,
     },
+    /// An event id repeats an earlier one in the batch (compared in lower case).
     DuplicateId {
+        /// The repeat's `seq`.
         seq: i64,
     },
     /// `seq` values must start at 1 or above and rise by exactly 1.
     SeqNotContiguous {
+        /// The first `seq` that broke the run.
         seq: i64,
     },
+    /// A full payload is over [`MAX_PAYLOAD_BYTES`]; the app should send a stub.
     PayloadTooLarge {
+        /// The event's `seq`.
         seq: i64,
+        /// The payload's size in bytes.
         bytes: usize,
     },
     /// A normal event without a payload, or a stub with one.
     PayloadShape {
+        /// The event's `seq`.
         seq: i64,
     },
     /// A batch starting at `seq` 1 must name that event's id as the diary id.
@@ -88,6 +163,13 @@ pub enum WireError {
 }
 
 impl WireError {
+    /// The stable error code sent as `"error"` in the JSON reply, e.g.
+    /// `"seq_not_contiguous"`.
+    ///
+    /// ```
+    /// use backup::wire::WireError;
+    /// assert_eq!(WireError::SeqNotContiguous { seq: 7 }.code(), "seq_not_contiguous");
+    /// ```
     pub fn code(&self) -> &'static str {
         match self {
             WireError::Malformed(_) => "malformed",
@@ -104,6 +186,7 @@ impl WireError {
         }
     }
 
+    /// A human-readable explanation, sent as `"message"` in the JSON reply.
     pub fn message(&self) -> String {
         match self {
             WireError::Malformed(e) => format!("request body is not a valid upload: {e}"),
@@ -131,26 +214,66 @@ impl WireError {
     }
 }
 
-/// A checked request: ids are lower case, `seq` is contiguous.
+/// An upload that passed [`parse_upload`]: ids are lower case, `seq` is
+/// contiguous, payloads are within [`MAX_PAYLOAD_BYTES`].
 #[derive(Debug)]
 pub struct CheckedUpload {
+    /// The diary id, lower case.
     pub diary_id: String,
+    /// The events, in `seq` order.
     pub events: Vec<WireEvent>,
 }
 
 impl CheckedUpload {
+    /// The first event's `seq` (0 for an empty batch, which [`parse_upload`]
+    /// never returns).
     pub fn first_seq(&self) -> i64 {
         self.events.first().map_or(0, |e| e.seq)
     }
+    /// The last event's `seq`: the high-water mark once the batch is stored.
     pub fn last_seq(&self) -> i64 {
         self.events.last().map_or(0, |e| e.seq)
     }
+    /// How many events are stubs.
     pub fn stubs(&self) -> usize {
         self.events.iter().filter(|e| e.stub).count()
     }
 }
 
 /// Parses and checks an upload body.
+///
+/// Checks, in order: the [`UploadRequest`] shape, [`FORMAT_NAME`] and
+/// [`FORMAT_VERSION`], a UUID `diary_id`, 1 to [`MAX_EVENTS_PER_REQUEST`]
+/// events, `seq` starting at 1 or above and rising by 1, UUID ids (stored in
+/// lower case) with no repeats, a payload on every event except stubs, payloads
+/// within [`MAX_PAYLOAD_BYTES`], and, for a batch from `seq` 1, `diary_id` equal
+/// to that event's id. It does **not** check event types or payload contents.
+///
+/// # Errors
+///
+/// The first failed check, as a [`WireError`].
+///
+/// # Examples
+///
+/// ```
+/// use backup::wire::{parse_upload, WireError};
+///
+/// let body = r#"{
+///   "format": "pixellift-backup", "format_version": 1,
+///   "diary_id": "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A01",
+///   "events": [{
+///     "seq": 1, "id": "0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A01", "type": "SetLogged",
+///     "schema_version": 1, "created_at_utc": "2026-11-24T10:00:00.000Z",
+///     "tz_offset_minutes": 480, "payload": {"reps": 5, "load": "100.5"}
+///   }]
+/// }"#;
+/// let upload = parse_upload(body).unwrap();
+/// assert_eq!(upload.events[0].id, "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01"); // lower case
+/// assert_eq!(upload.events[0].payload.as_ref().unwrap().get(), r#"{"reps": 5, "load": "100.5"}"#);
+///
+/// let gap = body.replace(r#""seq": 1"#, r#""seq": 0"#);
+/// assert_eq!(parse_upload(&gap).unwrap_err(), WireError::SeqNotContiguous { seq: 0 });
+/// ```
 pub fn parse_upload(body: &str) -> Result<CheckedUpload, WireError> {
     let req: UploadRequest =
         serde_json::from_str(body).map_err(|e| WireError::Malformed(e.to_string()))?;
@@ -206,6 +329,23 @@ fn check(req: UploadRequest) -> Result<CheckedUpload, WireError> {
 }
 
 /// Returns the UUID in lower-case hyphenated form, or `None` if it is not one.
+///
+/// Accepts only the 36-character hyphenated form (`8-4-4-4-12` hex digits), in
+/// any case. Swift's `UUID.uuidString` writes upper case and Rust's `uuid`
+/// crate lower case; storing one form keeps a retry from creating a second
+/// item for the same event.
+///
+/// # Examples
+///
+/// ```
+/// use backup::wire::normalize_uuid;
+/// assert_eq!(
+///     normalize_uuid("0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A01").as_deref(),
+///     Some("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01"),
+/// );
+/// assert_eq!(normalize_uuid("not-a-uuid"), None);
+/// assert_eq!(normalize_uuid("0190a1b20c1d2e3f4a01c3d47e5f8a9b"), None); // no hyphens
+/// ```
 pub fn normalize_uuid(s: &str) -> Option<String> {
     let b = s.as_bytes();
     if b.len() != 36 {
