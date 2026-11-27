@@ -1,4 +1,7 @@
-//! Who is calling (Epic 1b design, "Spike result": package A).
+//! Who is calling, and which partition they may read and write.
+//!
+//! Design: ["Spike result"] (package A). Called once per request by
+//! [`crate::App::handle`] before any table access.
 //!
 //! The M6.1 spike showed that IAM alone can't tell family members apart: every
 //! Cognito identity reaches the Lambda as the same `…:CognitoIdentityCredentials`
@@ -11,9 +14,19 @@
 //! * **The user-pool ID token** in `X-Pixellift-Id-Token`: which member it is.
 //!   The partition key is the token's `sub`.
 //!
-//! The token is verified locally: RS256 against the pool's JWKS (passed in at
-//! deploy time; Cognito pool keys don't rotate on their own), `iss` = the pool,
-//! `aud` = the app client, `token_use = id`, and not expired.
+//! The token is verified locally by [`verify_id_token`]: RS256 against the
+//! pool's [JWKS] (passed in at deploy time; Cognito pool keys don't rotate on
+//! their own), `iss` = the pool, `aud` = the app client, `token_use = id`, and
+//! not expired. See AWS: [Verifying a JSON Web Token].
+//!
+//! The app side is `CognitoSession` in
+//! [`ios/…/Backup/Auth/CognitoSession.swift`], which refreshes the token and
+//! sends it with every call.
+//!
+//! ["Spike result"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#identity-and-sign-in-d1-d3
+//! [JWKS]: https://datatracker.ietf.org/doc/html/rfc7517
+//! [Verifying a JSON Web Token]: https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-tokens-verifying-a-jwt.html
+//! [`ios/…/Backup/Auth/CognitoSession.swift`]: https://github.com/jessn-dev/PixelLift/blob/main/ios/WorkoutApp/WorkoutApp/Backup/Auth/CognitoSession.swift
 
 use aws_lambda_events::http::HeaderMap;
 use aws_lambda_events::lambda_function_urls::LambdaFunctionUrlRequestContext;
@@ -23,9 +36,13 @@ use serde::Deserialize;
 
 use crate::caller;
 
+/// The request header that carries the user-pool ID token (lower case, as the
+/// Function URL event delivers header names). The SigV4 signature covers it.
 pub const ID_TOKEN_HEADER: &str = "x-pixellift-id-token";
 
-/// How the Lambda identifies callers. Chosen from the environment in `main.rs`.
+/// How the Lambda identifies callers. Chosen from the environment at startup
+/// (see the binary's `identity_from_env`); Terraform sets it through the code
+/// stack's `identity_mode` variable.
 pub enum IdentityMode {
     /// Production: the invited role plus a verified user-pool ID token.
     Cognito(CognitoConfig),
@@ -36,15 +53,21 @@ pub enum IdentityMode {
     Off,
 }
 
+/// The family user pool, as [`IdentityMode::Cognito`] needs it. Terraform fills
+/// it from the data stack's outputs (`COGNITO_*` and `INVITED_ROLE_NAME`).
 pub struct CognitoConfig {
-    /// `https://cognito-idp.<region>.amazonaws.com/<pool id>`
+    /// `https://cognito-idp.<region>.amazonaws.com/<pool id>`: the tokens' `iss`.
     pub issuer: String,
+    /// The app client id: the tokens' `aud`.
     pub client_id: String,
+    /// The pool's signing keys, from `<issuer>/.well-known/jwks.json`.
     pub jwks: JwkSet,
     /// The identity pool's role for invited members, e.g. `pixellift-invited`.
     pub invited_role: String,
 }
 
+/// Why a call was refused before reaching the table. Each variant carries a
+/// stable error code for the JSON reply.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthError {
     /// 403: not the invited role, or no identity configured.
@@ -55,12 +78,14 @@ pub enum AuthError {
 }
 
 impl AuthError {
+    /// The HTTP status: 403 or 401.
     pub fn status(&self) -> i64 {
         match self {
             AuthError::Forbidden(_) => 403,
             AuthError::Unauthorized(_) => 401,
         }
     }
+    /// The stable code sent as `"error"`, e.g. `"id_token_expired"`.
     pub fn code(&self) -> &'static str {
         match self {
             AuthError::Forbidden(c) | AuthError::Unauthorized(c) => c,
@@ -75,6 +100,18 @@ struct IdClaims {
 }
 
 /// The partition key for this call, or why it is refused.
+///
+/// * [`IdentityMode::Cognito`]: the caller must be the invited role, and the
+///   [`ID_TOKEN_HEADER`] must hold a valid ID token; the key is its `sub`.
+/// * [`IdentityMode::IamCallerTest`]: slice 0's rule, [`caller::partition_key`].
+/// * [`IdentityMode::Off`]: always refused.
+///
+/// # Errors
+///
+/// * [`AuthError::Forbidden`] `"not_invited"` for another role, or
+///   `"forbidden"` when no identity is configured.
+/// * [`AuthError::Unauthorized`] `"id_token_missing"`, or any error from
+///   [`verify_id_token`].
 pub fn partition_key(
     mode: &IdentityMode,
     ctx: &LambdaFunctionUrlRequestContext,
@@ -117,6 +154,15 @@ fn is_invited_role(ctx: &LambdaFunctionUrlRequestContext, invited_role: &str) ->
 }
 
 /// Verifies a user-pool ID token and returns its `sub`.
+///
+/// Checks: header `alg` is RS256 and its `kid` is in [`CognitoConfig::jwks`];
+/// the signature; `iss` and `aud`; expiry, with 60 s leeway for clock skew;
+/// `token_use = "id"`; a non-empty `sub`.
+///
+/// # Errors
+///
+/// [`AuthError::Unauthorized`] with `"id_token_unknown_key"` (no matching
+/// key), `"id_token_expired"`, or `"id_token_invalid"` (anything else).
 pub fn verify_id_token(cfg: &CognitoConfig, token: &str) -> Result<String, AuthError> {
     let invalid = AuthError::Unauthorized("id_token_invalid");
     let header = decode_header(token).map_err(|_| AuthError::Unauthorized("id_token_invalid"))?;

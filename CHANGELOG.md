@@ -97,6 +97,22 @@ All notable changes to this project are recorded here, newest first.
     * The backup Lambda has no reserved concurrency, and a fresh `terraform plan` shows no changes.
     * Alarms start in `INSUFFICIENT_DATA`, as expected right after creation.
 
+#### Changed (backend documentation)
+
+* Every public item in `backup` and `auth-triggers` now has a doc comment.
+    * Code font for identifiers, and intra-doc links between items.
+    * Links to the design, the decisions, AWS and Apple documentation, the Terraform files and the Swift counterparts.
+    * `# Errors` and `# Panics` sections.
+    * 10 runnable examples (doctests), including the backup handler end to end and a refused Apple sign-up.
+* `#![forbid(unsafe_code)]` and `#![warn(missing_docs)]` in every crate. There was no `unsafe` code.
+* Panics removed or documented.
+    * `write_all`'s backoff now saturates instead of overflowing (an overflow could panic with a large retry count).
+    * `AppleKeys::new()` returns the HTTP client error, and the Lambda uses it. `Default` documents its panic.
+    * The SHA-256 slices in `caller.rs` are documented as unable to panic.
+* `backend.yml` fails on missing docs or broken links (`cargo doc` with `RUSTDOCFLAGS=-D warnings`).
+* `backend/README.md`: layout, commands and the documentation conventions.
+* `core/` and `ffi/` are not documented yet: they are protected for the M5 gate, and even comment edits would restart the 2-week clock.
+
 #### Added (Epic 1b: Sign in with Apple triggers, backend only)
 
 * `backend/crates/auth-triggers`: one Lambda for the user pool's pre sign-up, define, create and verify auth challenge triggers.

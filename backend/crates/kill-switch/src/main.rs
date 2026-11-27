@@ -11,6 +11,9 @@
 //!
 //! Configuration: `BACKUP_FUNCTION_NAME`.
 
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
 use lambda_runtime::{Error, LambdaEvent, service_fn, tracing};
 use serde_json::{Value, json};
 

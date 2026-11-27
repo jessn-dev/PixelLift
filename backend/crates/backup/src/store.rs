@@ -1,14 +1,26 @@
-//! DynamoDB items, the head item and batched writes (Epic 1b design, "Data
-//! model", "Backend API" and D11).
+//! DynamoDB items, the head item and batched writes.
 //!
-//! Event item: `pk` (identity), `sk` (event id, lower case), `seq`, `type`,
-//! `schema_version`, `created_at_utc`, `tz_offset_minutes`, then either
-//! `payload` (exact string, never a map) or `stub = true`. Writes are plain
-//! overwrites, so retries are safe.
+//! One table (`pixellift-backup`, Terraform: [`backend/infra/data/main.tf`]),
+//! partition key `pk`, sort key `sk`, both strings. See the design's
+//! ["Data model"] and ["Backend API"] sections.
 //!
-//! Head item (`sk = #head`): `diary_id`, `high_water_seq`, `format`,
-//! `format_version`. `#` sorts before every hex digit, so the head is never
-//! inside a restore page that starts after it.
+//! | Item | `pk` | `sk` | Other attributes |
+//! | :--- | :--- | :--- | :--- |
+//! | Event ([`event_item`]) | the caller's partition ([`crate::auth::partition_key`]) | event id, lower case | `seq` (N), `type`, `schema_version` (N), `created_at_utc`, `tz_offset_minutes` (N), then `payload` (exact string, never a map) **or** `stub = true` |
+//! | Head ([`Head`]) | same | [`HEAD_SK`] (`#head`) | `diary_id`, `high_water_seq` (N), `format`, `format_version` (N) |
+//!
+//! Event writes are plain overwrites keyed by event id, so a retried batch
+//! stores nothing twice. `#` sorts before every hex digit, so the head is
+//! never inside a restore page that starts after it.
+//!
+//! [`Store`] is the seam: [`DynamoStore`] talks to DynamoDB, the unit tests
+//! use an in-memory store with the same conditions, and
+//! `tests/dynamodb_local.rs` runs the real expressions against
+//! [DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html).
+//!
+//! [`backend/infra/data/main.tf`]: https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/data/main.tf
+//! ["Data model"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#data-model
+//! ["Backend API"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#backend-api
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -19,25 +31,38 @@ use serde_json::value::RawValue;
 
 use crate::wire::{FORMAT_NAME, FORMAT_VERSION, WireEvent};
 
+/// One DynamoDB item: attribute name to [`AttributeValue`].
 pub type Item = HashMap<String, AttributeValue>;
 
-/// DynamoDB's `BatchWriteItem` limit.
+/// Items per [`BatchWriteItem`] call: DynamoDB's limit.
+///
+/// [`BatchWriteItem`]: https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html
 pub const BATCH_SIZE: usize = 25;
 
-/// Sort key of the head item.
+/// Sort key of the head item (see [`Head`]).
 pub const HEAD_SK: &str = "#head";
 
+/// A partition's head item: which diary it holds and how far it is complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Head {
+    /// The diary this partition holds (the id of its `seq` 1 event, lower
+    /// case). Set by the first upload; a different one gets HTTP 409.
     pub diary_id: String,
+    /// The highest `seq` up to which every event is stored with no gap. Moved
+    /// only by [`Store::advance_head`].
     pub high_water_seq: i64,
 }
 
+/// Why a table call failed. The handler answers 503 for
+/// [`Incomplete`](StoreError::Incomplete) and 500 for the rest.
 #[derive(Debug, PartialEq, Eq)]
 pub enum StoreError {
     /// Items still unprocessed after every retry. The client resends the whole
     /// request later (5xx), which is safe because writes are idempotent.
-    Incomplete { unprocessed: usize },
+    Incomplete {
+        /// Items not stored: the stuck batch plus every batch not yet sent.
+        unprocessed: usize,
+    },
     /// The SDK call itself failed.
     Sdk(String),
     /// A stored item does not have the expected shape.
@@ -46,6 +71,7 @@ pub enum StoreError {
 
 /// One page of a partition's events in sort-key order.
 pub struct Page {
+    /// Event items, in sort-key (event id) order, not `seq` order.
     pub items: Vec<Item>,
     /// Sort key of the last item, when DynamoDB says there may be more.
     pub last_sk: Option<String>,
@@ -53,12 +79,16 @@ pub struct Page {
 
 /// Everything the Lambda needs from the table. The DynamoDB implementation is
 /// [`DynamoStore`]; tests use an in-memory one.
+///
+/// Methods return `impl Future` (Rust 2024 async-in-trait), so the trait is
+/// used through generics ([`crate::App<S>`]), not `dyn Store`.
 pub trait Store {
     /// The partition's head, read with strong consistency.
     fn get_head(&self, pk: &str) -> impl Future<Output = Result<Option<Head>, StoreError>>;
 
     /// One `BatchWriteItem` call of at most [`BATCH_SIZE`] items. Returns the
-    /// items DynamoDB did not process.
+    /// items DynamoDB did not process (`UnprocessedItems`, e.g. when
+    /// throttled); [`write_all`] retries those.
     fn write_batch(&self, items: Vec<Item>) -> impl Future<Output = Result<Vec<Item>, StoreError>>;
 
     /// Moves the high-water mark to `last` in one conditional update. It
@@ -66,6 +96,9 @@ pub trait Store {
     /// `first - 1` and `last - 1`, or, when `first` is 1, if there is no head
     /// yet (then it creates one). So the mark never passes a gap and never moves
     /// back. Returns `false` when the condition fails.
+    ///
+    /// Call it only after every item of the batch is stored: the mark promises
+    /// that everything up to it is there.
     fn advance_head(
         &self,
         pk: &str,
@@ -74,7 +107,9 @@ pub trait Store {
         last: i64,
     ) -> impl Future<Output = Result<bool, StoreError>>;
 
-    /// Up to `limit` event items with a sort key after `after`.
+    /// Up to `limit` event items with a sort key after `after` (pass
+    /// [`HEAD_SK`] to start from the beginning). DynamoDB also stops a page at
+    /// 1 MB; [`Page::last_sk`] says where to continue.
     fn query_events(
         &self,
         pk: &str,
@@ -83,6 +118,25 @@ pub trait Store {
     ) -> impl Future<Output = Result<Page, StoreError>>;
 }
 
+/// The DynamoDB item for one event in partition `pk` (layout in the
+/// [module docs](self)). A stub gets `stub = true` and no `payload`.
+///
+/// # Examples
+///
+/// ```
+/// use aws_sdk_dynamodb::types::AttributeValue;
+/// use backup::store::event_item;
+/// use backup::wire::WireEvent;
+///
+/// let e: WireEvent = serde_json::from_str(r#"{"seq": 3, "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+///   "type": "SetVoided", "schema_version": 1, "created_at_utc": "2026-11-24T10:00:00.000Z",
+///   "tz_offset_minutes": -300, "payload": {"b":1, "a":2.50}}"#).unwrap();
+/// let item = event_item("partition-1", &e);
+/// assert_eq!(item["sk"], AttributeValue::S("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into()));
+/// assert_eq!(item["seq"], AttributeValue::N("3".into()));
+/// // The payload's bytes are kept exactly, spacing and number format included.
+/// assert_eq!(item["payload"], AttributeValue::S(r#"{"b":1, "a":2.50}"#.into()));
+/// ```
 pub fn event_item(pk: &str, e: &WireEvent) -> Item {
     let mut item = HashMap::from([
         ("pk".into(), AttributeValue::S(pk.into())),
@@ -113,7 +167,13 @@ pub fn event_item(pk: &str, e: &WireEvent) -> Item {
     item
 }
 
-/// Turns a stored event item back into the wire event restore returns.
+/// Turns a stored event item back into the [`WireEvent`] restore returns; the
+/// inverse of [`event_item`].
+///
+/// # Errors
+///
+/// [`StoreError::Corrupt`] if an attribute is missing or has the wrong type,
+/// or the stored payload is not valid JSON.
 pub fn item_event(item: &Item) -> Result<WireEvent, StoreError> {
     let s = |k: &str| match item.get(k) {
         Some(AttributeValue::S(v)) => Ok(v.clone()),
@@ -169,10 +229,12 @@ fn head_from_item(item: &Item) -> Result<Head, StoreError> {
 }
 
 /// Retry policy for `UnprocessedItems`: `attempts` calls per batch in total,
-/// with the delay doubling from `base_delay`.
+/// with the delay doubling from `base_delay` (100 ms, 200 ms, 400 ms, …).
 #[derive(Clone, Copy, Debug)]
 pub struct Retry {
+    /// Calls per batch, the first included. 1 means no retry.
     pub attempts: u32,
+    /// The wait before the first retry.
     pub base_delay: Duration,
 }
 
@@ -184,8 +246,17 @@ impl Retry {
     };
 }
 
-/// Writes every item in batches of 25, retrying unprocessed items with backoff.
-/// Returns the number of items stored.
+/// Writes every item in batches of [`BATCH_SIZE`], retrying unprocessed items
+/// with backoff ([`Retry`]). Returns the number of items stored.
+///
+/// It never panics: the backoff multiplication saturates, so any `attempts`
+/// value is safe.
+///
+/// # Errors
+///
+/// * [`StoreError::Incomplete`] when a batch still has unprocessed items after
+///   `retry.attempts` calls. Later batches are not sent.
+/// * Any error from [`Store::write_batch`], as returned.
 pub async fn write_all<S: Store>(
     store: &S,
     items: Vec<Item>,
@@ -208,14 +279,29 @@ pub async fn write_all<S: Store>(
                     unprocessed: pending.len() + left,
                 });
             }
-            tokio::time::sleep(retry.base_delay * 2u32.pow(attempt - 1)).await;
+            // Saturating, so a large `attempts` can't overflow and panic.
+            tokio::time::sleep(
+                retry
+                    .base_delay
+                    .saturating_mul(2u32.saturating_pow(attempt - 1)),
+            )
+            .await;
         }
     }
     Ok(total)
 }
 
+/// [`Store`] on a real DynamoDB table.
+///
+/// Uses `GetItem` (strongly consistent) for the head, `BatchWriteItem` for
+/// events, a conditional `UpdateItem` for the high-water mark, and `Query`
+/// (eventually consistent, half the read units) for restore pages. The
+/// Lambda role allows exactly these four actions on the table (Terraform:
+/// [`backend/infra/code/lambdas.tf`](https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/code/lambdas.tf)).
 pub struct DynamoStore {
+    /// The SDK client (from `aws_config::load_from_env` in the Lambda).
     pub client: aws_sdk_dynamodb::Client,
+    /// The table name, from `TABLE_NAME`.
     pub table: String,
 }
 
@@ -342,13 +428,17 @@ pub mod memory {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
+    /// A [`Store`] in memory with the same conditions as [`DynamoStore`]
+    /// (including [`Store::advance_head`]'s), plus knobs to simulate throttling.
     #[derive(Default)]
     pub struct MemoryStore {
         /// (pk, sk) to item; BTreeMap keeps sort-key order like DynamoDB.
         pub items: RefCell<BTreeMap<(String, String), Item>>,
+        /// Partition key to head.
         pub heads: RefCell<HashMap<String, Head>>,
         /// For call `n` of `write_batch`, leave the first `drop[n]` items unprocessed.
         pub drop: Vec<usize>,
+        /// The batch size of every `write_batch` call, in order.
         pub batch_calls: RefCell<Vec<usize>>,
     }
 

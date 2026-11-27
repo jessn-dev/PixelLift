@@ -1,5 +1,8 @@
-//! Cognito user-pool triggers for native Sign in with Apple (Epic 1b design,
-//! "Sign in with Apple"). One Lambda handles four trigger events:
+//! Cognito user-pool triggers for native Sign in with Apple.
+//!
+//! One Lambda (`pixellift-auth-triggers`, Terraform:
+//! [`backend/infra/code/auth_triggers.tf`]) handles four [Cognito trigger]
+//! events through [`handle`]:
 //!
 //! * **Pre sign-up** (`PreSignUp_SignUp`): the first time. The app calls
 //!   `SignUp` with username = Apple's `sub`, a random password it throws away,
@@ -8,22 +11,72 @@
 //!   username, and any email given must match the token's. Then the user is
 //!   confirmed (and the email marked verified when Apple says so). Without a
 //!   valid token, sign-up is refused, so self sign-up only works through Apple.
-//! * **Define / Create / Verify auth challenge**: every sign-in (custom auth).
-//!   One challenge; the answer is a fresh Apple token whose `sub` equals the
-//!   username, with the raw nonce in `clientMetadata.apple_nonce`.
+//! * **Define / Create / Verify auth challenge**: every sign-in ([custom
+//!   authentication]). One challenge, at most [`MAX_ATTEMPTS`] answers; the
+//!   answer is a fresh Apple token whose `sub` equals the username, with the
+//!   raw nonce in `clientMetadata.apple_nonce`. Password sign-in fails.
 //!
-//! Being in `invited` (not this Lambda) decides who can back up.
+//! Token checks are in [`apple`]. Being in the `invited` group (not this
+//! Lambda) decides who can back up. The app side is `CognitoAuthClient` in
+//! [`ios/…/Backup/Auth/CognitoAuthClient.swift`]. Design: ["Sign in with Apple"].
+//!
+//! # Examples
+//!
+//! A sign-up without an Apple token is refused, so Cognito creates no user:
+//!
+//! ```
+//! use auth_triggers::{handle, Config, apple::{AppleError, KeySource}};
+//! use jsonwebtoken::jwk::JwkSet;
+//!
+//! struct NoKeys;
+//! impl KeySource for NoKeys {
+//!     async fn keys(&self, _: bool) -> Result<JwkSet, AppleError> {
+//!         Ok(serde_json::from_str(r#"{"keys": []}"#).unwrap())
+//!     }
+//! }
+//!
+//! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+//! let cfg = Config { audience: "io.github.jessn-dev.WorkoutApp".into() };
+//! let event = serde_json::json!({
+//!     "triggerSource": "PreSignUp_SignUp", "userName": "001234.abc.5678",
+//!     "request": { "userAttributes": {}, "clientMetadata": {} },
+//!     "response": { "autoConfirmUser": false }
+//! });
+//! let refused = handle(&cfg, &NoKeys, event).await.unwrap_err();
+//! assert_eq!(refused.to_string(), "Sign up with Apple only");
+//!
+//! // The first sign-in step asks for the Apple token challenge.
+//! let define = serde_json::json!({
+//!     "triggerSource": "DefineAuthChallenge_Authentication", "userName": "001234.abc.5678",
+//!     "request": { "session": [] }, "response": {}
+//! });
+//! let out = handle(&cfg, &NoKeys, define).await.unwrap();
+//! assert_eq!(out["response"]["challengeName"], "CUSTOM_CHALLENGE");
+//! # });
+//! ```
+//!
+//! [`backend/infra/code/auth_triggers.tf`]: https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/code/auth_triggers.tf
+//! [Cognito trigger]: https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html
+//! [custom authentication]: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-challenge.html
+//! [`ios/…/Backup/Auth/CognitoAuthClient.swift`]: https://github.com/jessn-dev/PixelLift/blob/main/ios/WorkoutApp/WorkoutApp/Backup/Auth/CognitoAuthClient.swift
+//! ["Sign in with Apple"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#identity-and-sign-in-d1-d3
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 pub mod apple;
 
 use apple::{KeySource, verify};
 use serde_json::{Value, json};
 
+/// `clientMetadata` key for the Apple identity token at sign-up.
 pub const TOKEN_KEY: &str = "apple_identity_token";
+/// `clientMetadata` key for the raw nonce, at sign-up and sign-in.
 pub const NONCE_KEY: &str = "apple_nonce";
 /// Wrong answers allowed in one sign-in before Cognito fails it.
 pub const MAX_ATTEMPTS: usize = 3;
 
+/// Trigger settings, from the environment (`APPLE_AUDIENCE`).
 pub struct Config {
     /// The app's bundle ID: the `aud` of its Apple tokens.
     pub audience: String,
@@ -45,7 +98,18 @@ fn str_at<'a>(event: &'a Value, pointer: &str) -> &'a str {
     event.pointer(pointer).and_then(Value::as_str).unwrap_or("")
 }
 
-/// Handles one trigger event and returns it with `response` filled in.
+/// Handles one trigger event and returns it with `response` filled in, as
+/// Cognito expects.
+///
+/// `PreSignUp_AdminCreateUser` (an admin creating a test user) passes through
+/// without auto-confirm. Verify never fails the call: a bad answer sets
+/// `answerCorrect = false`.
+///
+/// # Errors
+///
+/// [`Refused`] for an invalid sign-up (Cognito then rejects it with
+/// `UserLambdaValidationException` and creates no user), or for a trigger
+/// source this Lambda doesn't handle.
 pub async fn handle<K: KeySource>(
     cfg: &Config,
     keys: &K,
