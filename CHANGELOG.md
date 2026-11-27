@@ -9,6 +9,13 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-27
+
+#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+
+* The launch sign-in screen didn't show in Xcode runs after UI tests had run on the same simulator. `-reset-store` saved `signIn.continuedOffline = true` so that test relaunches would open on Home, and that flag stayed for later normal launches. Now nothing is saved: UI tests pass `-skip-sign-in` on every launch, `SignInGate.isEnabled` honors it, and a unit test checks that skipping saves nothing. 111 unit tests pass. The UI suite wasn't re-run, because the author was testing on the simulator.
+* The author's Xcode run had also installed a stale build without the sign-in code. A fresh build showed "Log your first set".
+
 ### 2026-11-26
 
 #### Fixed (on the unmerged branch `feat/epic1b-app-backup`)

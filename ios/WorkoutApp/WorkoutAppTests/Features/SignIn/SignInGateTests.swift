@@ -40,7 +40,15 @@ struct SignInGateTests {
         let xctest = ["XCTestConfigurationFilePath": "/x"]
         #expect(!SignInGate(defaults: defaults(), arguments: [], environment: xctest).showsAtLaunch)
         #expect(!SignInGate(defaults: defaults(), arguments: ["-reset-store"], environment: app).showsAtLaunch)
+        #expect(!SignInGate(defaults: defaults(), arguments: ["-skip-sign-in"], environment: app).showsAtLaunch)
         #expect(SignInGate(defaults: defaults(), arguments: ["-show-sign-in"], environment: xctest).showsAtLaunch)
+    }
+
+    @Test func skippingForTestsSavesNothing() {
+        let d = defaults()
+        _ = SignInGate(defaults: d, arguments: ["-skip-sign-in"], environment: app).showsAtLaunch
+        #expect(SignInGate(defaults: d, arguments: [], environment: app).showsAtLaunch,
+                "a later normal launch still shows the screen")
     }
 
     @Test func theLinkSwitchesVariants() {

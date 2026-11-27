@@ -10,7 +10,7 @@ final class ImportReviewUITests: XCTestCase {
 
     private func launch(importing name: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-reset-store", "-debug-import", name]
+        app.launchArguments = ["-skip-sign-in", "-reset-store", "-debug-import", name]
         app.launch()
         return app
     }
@@ -75,7 +75,7 @@ final class ImportReviewUITests: XCTestCase {
         app.terminate()
 
         app = XCUIApplication()
-        app.launchArguments = ["-debug-import", "personal_program"]
+        app.launchArguments = ["-skip-sign-in", "-debug-import", "personal_program"]
         app.launch()
         let save = app.buttons["saveProgramButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 15))

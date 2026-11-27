@@ -23,9 +23,9 @@ struct WorkoutAppApp: App {
             // Also clear unfinished imports, so tests start clean.
             try? FileManager.default.removeItem(at: ImportDraftStore.standard.directory)
             try? FileManager.default.removeItem(at: ImportInbox.standard.directory)
-            // Tests relaunch without -reset-store (force-quit checks); they
-            // must still open on Home, not the sign-in screen.
-            UserDefaults.standard.set(true, forKey: SignInGate.continuedOfflineKey)
+            // UI tests skip the sign-in screen with `-skip-sign-in` on every
+            // launch. Nothing is saved here: a saved "continued offline" flag
+            // would hide the screen from later Xcode runs on this simulator.
         }
         do {
             container = try StoreFactory.makeContainer(inMemory: args.contains("-in-memory-store"))

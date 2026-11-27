@@ -43,11 +43,16 @@ nonisolated struct SignInGate {
         self.environment = environment
     }
 
-    /// Off in XCTest runs, so existing tests still open on Home; a test of the
-    /// screen itself passes `-show-sign-in`.
+    /// Off in unit-test runs, with `-reset-store`, and with `-skip-sign-in`
+    /// (which UI tests pass on every launch, relaunches included), so existing
+    /// tests still open on Home. A test of the screen itself passes
+    /// `-show-sign-in`. Nothing here is saved, so test runs never hide the
+    /// screen from a later Xcode run on the same simulator.
     var isEnabled: Bool {
         if arguments.contains("-show-sign-in") { return true }
-        return environment["XCTestConfigurationFilePath"] == nil && !arguments.contains("-reset-store")
+        return environment["XCTestConfigurationFilePath"] == nil
+            && !arguments.contains("-reset-store")
+            && !arguments.contains("-skip-sign-in")
     }
 
     /// This phone has had an account before: signed out since, or the session
