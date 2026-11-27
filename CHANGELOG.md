@@ -11,6 +11,18 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-27
 
+#### Changed (Epic 1b live: backup accepts only invited family members)
+
+* **First real Sign in with Apple** on the simulator (author, 14:27 CST): the user was created in `pixellift-family`, `CONFIRMED` and enabled, with a Hide My Email address. The Profile tab appeared. The author is in the `invited` group (role `pixellift-invited`).
+* **The backup Lambda switched to `identity_mode = "cognito"`**, kept in the git-ignored `backend/infra/code/terraform.tfvars` so a later deploy can't fall back to `test`. The apply changed 3 Lambdas, with no adds or destroys:
+    * `ALLOW_IAM_CALLER` removed; `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `COGNITO_JWKS` and `INVITED_ROLE_NAME` added.
+    * The code merged from PR #11 deployed to all three Lambdas.
+    * Both IAM policies compared equal before and after. A follow-up plan shows no changes, and the backup Lambda has no reserved concurrency.
+* **Checked:** `scripts/signed-call.sh GET /v1/head` now gets `HTTP 403` `{"error":"not_invited",...}`.
+* **The 11 synthetic `test#` items are deleted** (one partition: 10 events and the head). The table is empty.
+* **Backup from the app stays off:** `BackupConfig.current` stays `nil` on the app branch, so the simulator's test diary is never uploaded (author's instruction).
+* Docs: `docs/runbooks/deploy.md` gains an "Identity mode" section, and its smoke test is marked as `test`-mode only. `docs/runbooks/drill.md` notes that 403s still count toward the alarm. The design's account-steps table marks the switch done and M6.1 complete.
+
 #### Decided
 
 * **`core/` and `ffi/` get rustdoc after the M5 gate passes** (about 2026-12-08), not now. Both crates are in the checksum inventory, so even a comment-only edit would restart the 2-week gate. Planned as one docs-only pull request, the first `core/`/`ffi/` change after the gate:

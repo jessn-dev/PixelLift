@@ -37,7 +37,18 @@ scripts/deploy-code.sh
 
 If you set `alarm_email`, confirm the subscription from the email AWS sends.
 
+## Identity mode
+
+`identity_mode` in `infra/code/terraform.tfvars` decides who may call the backup Lambda. Keep it in that file, not only on the command line: a later plain `scripts/deploy-code.sh` would otherwise fall back to the default `test`.
+
+| Mode | Callers | State |
+| :--- | :--- | :--- |
+| `test` | Any IAM caller, partitioned as `test#` plus a hash of its ARN (`ALLOW_IAM_CALLER=1`). Synthetic data only. | Slice 0, until 2026-11-27 |
+| `cognito` | Only the `pixellift-invited` role, with a valid user-pool ID token in `X-Pixellift-Id-Token`. The partition key is the token's `sub`. | **Live since 2026-11-27** |
+
 ## Check it
+
+In `cognito` mode, `scripts/signed-call.sh` has no ID token, so every call gets `HTTP 403` `{"error":"not_invited",...}`. That 403 is the check for this mode. The commands below are the smoke test for `test` mode.
 
 ```sh
 scripts/signed-call.sh                # POST the synthetic diary; expect HTTP 200, "high_water_seq": 10
