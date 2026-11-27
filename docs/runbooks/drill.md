@@ -38,7 +38,7 @@ This test does not replace test 3.
    scripts/deploy-code.sh -var kill_switch_threshold=10
    ```
 
-2. **Breach it.** Send 12 calls:
+2. **Breach it.** Send 12 calls. In `cognito` mode each call gets `HTTP 403` from the Lambda, which still counts as an invocation, so the alarm sees them:
 
    ```sh
    for i in $(seq 12); do scripts/signed-call.sh GET /v1/drill; done

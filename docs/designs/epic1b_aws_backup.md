@@ -1,7 +1,7 @@
 # Epic 1b: AWS Backup and Restore
 
 *   **Author:** Jesse Ngolab
-*   **Status:** In progress (2026-11-27). Slice 0 is deployed in `us-east-2`; the kill-switch drill and the M6.1 CLI spike are done; the Cognito pools and Apple sign-in triggers are live. The app side (sign-in, `Backup/`) waits on the unmerged branch `feat/epic1b-app-backup` until the M5 gate passes (about 2026-12-08). Current state: "Staging", the table under "Account steps".
+*   **Status:** In progress (2026-11-27). The backend is deployed in `us-east-2`; the kill-switch drill and M6.1 are done; the Cognito pools and Apple sign-in triggers are live, and the backup Lambda accepts only invited family members (`identity_mode = "cognito"`). The app side (sign-in, `Backup/`) waits on the unmerged branch `feat/epic1b-app-backup` until the M5 gate passes (about 2026-12-08). Current state: "Staging", the table under "Account steps".
 *   **Date:** 2026-11-24
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
 *   **Related designs:** [epic1_import_and_offline_logging.md](./epic1_import_and_offline_logging.md) (Epic 1, which this builds on). Reviewer findings: `concepts_brief.md`. Decision record: `epic1b_decisions.md` (D4-D20, answered 2026-11-24).
@@ -448,11 +448,12 @@ Also during the gate, none of which touch protected code:
 | Apple sign-in triggers (pre sign-up, custom auth) | Done 2026-11-24; the pool has no users yet | `backend/crates/auth-triggers`, `backend/infra/code/auth_triggers.tf` |
 | M6.2 one-year signed upload and capacity check | **Open** | Server code and DynamoDB Local tests done |
 | M6.3 drill with command-line traffic | Done 2026-11-24 (the kill-switch tests above) | `docs/runbooks/drill.md` |
-| Backup Lambda switched to `identity_mode = "cognito"` | **Open**: after the author's first real sign-in and joining the `invited` group | `backend/infra/code/variables.tf` |
+| Backup Lambda switched to `identity_mode = "cognito"` | Done 2026-11-27, after the author's first Sign in with Apple and joining `invited`. A CLI call now gets 403 `not_invited`; the 11 synthetic `test#` items are deleted | `backend/infra/code/terraform.tfvars`, `docs/runbooks/deploy.md` "Identity mode" |
+| App backup turned on (`BackupConfig.current`) | **Open**: stays `nil`, so the simulator's test diary is never uploaded (author, 2026-11-27) | `ios/WorkoutApp/WorkoutApp/Backup/BackupClient.swift` on the app branch |
 
 **After the M5 gate passes**
 
-1. **M6.1 Identity spike.** *CLI part done 2026-11-24: partition key = user-pool `sub`, package A (see "Spike result").* The Cognito pools and the Apple triggers are live (2026-11-24). The app's sign-in screen and Cognito client are built on `feat/epic1b-app-backup`. Left: the author's first real Sign in with Apple, then the `invited` group and `identity_mode = "cognito"`.
+1. **M6.1 Identity spike.** *CLI part done 2026-11-24: partition key = user-pool `sub`, package A (see "Spike result").* The Cognito pools and the Apple triggers are live (2026-11-24). The app's sign-in screen and Cognito client are built on `feat/epic1b-app-backup`. The author signed in with Apple on 2026-11-27, joined `invited`, and the backup Lambda switched to `identity_mode = "cognito"` the same day. M6.1 is done.
 2. **M6.2 Upload contract.** Head, conditional high-water mark, 409 and 412, stubs. Exit: a signed command-line upload of a synthetic one-year diary is idempotent, and no alarm fires at the production threshold.
 3. **M6.3 Drill with command-line traffic.** Lower the threshold to 10, confirm concurrency reaches 0 and calls get 429, confirm the email, re-enable, confirm the alarm re-arms, run a deploy and confirm it does not re-enable the function, put the threshold back.
 4. **M6.4 App upload.** `Backup/`, the sync reader, signer, state file, upload loop, status, diary guard, sign-in. Exit: backfill completes and the drill passes with the app.
