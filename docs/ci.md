@@ -1,10 +1,11 @@
 # CI and release pipelines
 
-Two GitHub Actions workflows live in `.github/workflows/`.
+Three GitHub Actions workflows live in `.github/workflows/`.
 
 | Workflow | When it runs | Where | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | every push to `main`, every pull request, by hand | Rust job on GitHub's Linux runners; iOS jobs on the self-hosted Mac | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; builds the Rust xcframework; iOS unit tests; checks the Release build has no `.xlsx` fixtures; UI tests on `main` |
+| `ci.yml` | every push to `main`, every pull request, by hand; skipped when a change touches only `backend/` or `contracts/` | Rust job on GitHub's Linux runners; iOS jobs on the self-hosted Mac | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; builds the Rust xcframework; iOS unit tests; checks the Release build has no `.xlsx` fixtures; UI tests on pushes to `main` and on manual runs of `main` |
+| `backend.yml` | pushes to `main` and pull requests that touch `backend/`, `contracts/` or the workflow itself; by hand | GitHub's Linux runners only | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (with a DynamoDB Local service container), `cargo doc` with `RUSTDOCFLAGS=-D warnings` (missing docs and broken links fail), `terraform fmt -check` and `terraform validate` for both stacks. It holds no AWS credentials and never deploys: deploys are manual ([runbooks/deploy.md](runbooks/deploy.md)) |
 | `release.yml` | by hand only (Actions › Release to TestFlight › Run workflow) | self-hosted Mac | unit-test gate, Release archive (build number = run number), export and upload to TestFlight, the E6 checksum inventory as an artifact |
 
 The first TestFlight upload starts the M5 2-week clock (glance pass D1). After each upload, paste the `inventory.md` artifact into that build's CHANGELOG entry (E6).
