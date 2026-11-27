@@ -39,3 +39,5 @@ CI fails on missing docs and broken links (`RUSTDOCFLAGS=-D warnings`), and ever
 * **`# Errors`:** what each error variant means and when it happens.
 * **`# Panics`:** for any function that can panic, the exact condition, and the non-panicking alternative if there is one (e.g. `AppleKeys::new` vs `Default`). Where an index or slice can't fail, a comment says why.
 * **`# Safety`:** not used: `unsafe` code is forbidden. If that ever changes, every `unsafe fn` documents its caller's obligations under `# Safety`, and every `unsafe` block has a `// SAFETY:` comment.
+
+The root crates `core/` and `ffi/` adopt these conventions after the M5 gate passes (about 2026-12-08). Until then a comment edit there would change the checksum inventory and restart the gate. The plan, including how `ffi` handles UniFFI's generated `extern "C"` code, is in [`CHANGELOG.md`](../CHANGELOG.md) under 2026-11-27.
