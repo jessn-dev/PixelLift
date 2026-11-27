@@ -4,12 +4,29 @@ All notable changes to this project are recorded here, newest first.
 
 * The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries are grouped by date while Epic 1 is in progress.
 * Version numbers start when the first TestFlight build ships.
-* The private GitHub repository will be created after Epic 1 is finished. Until then, this file is the project history: nothing is committed to git yet.
+* The code lives in the private GitHub repository `jessn-dev/PixelLift` (first commit 2026-11-23). Git keeps the line-by-line history; this file stays the readable one.
 * How to add an entry: put it under **Unreleased**, in the section for today's date, under one of **Added**, **Changed**, **Removed**, **Fixed** or **Decided**. **Decided** records design decisions that change no file.
 
 ## Unreleased (Epic 1 in progress)
 
 ### 2026-11-27
+
+#### Decided
+
+* **`core/` and `ffi/` get rustdoc after the M5 gate passes** (about 2026-12-08), not now. Both crates are in the checksum inventory, so even a comment-only edit would restart the 2-week gate. Planned as one docs-only pull request, the first `core/`/`ffi/` change after the gate:
+    * Every public item in `workout-core` and `workout-ffi` is documented to the conventions in [`backend/README.md`](backend/README.md#documentation-conventions): code font, cross-references (the Epic 1 design entries, the RFC, the Swift callers in `ios/WorkoutApp/`), `# Errors` for every `CoreResult` function, and `# Examples` as doctests built from small in-memory grids rather than fixture files.
+    * A `# Panics` audit, mainly of indexing in `grid.rs` and `reader/`. Each possible panic is documented or removed, as was done for the backend in PR #11.
+    * **Unsafe:** `core` gets `#![forbid(unsafe_code)]`. `ffi` uses `uniffi::setup_scaffolding!` and `#[uniffi::export]`, which generate `extern "C"` code. If `forbid` rejects that generated code, `ffi` uses `#![deny(unsafe_code)]` with an allow scoped to the scaffolding, and its crate docs state the FFI contract the Swift side relies on.
+    * `#![warn(missing_docs)]` in both crates, and a `cargo doc` step with `RUSTDOCFLAGS=-D warnings` in the Rust job of `ci.yml`.
+    * **Check that behavior is unchanged:** `cargo test --workspace` and `scripts/build-xcframework.sh` pass. UniFFI copies doc comments into the generated Swift file, so that file changes. Nothing else in the build output should.
+
+#### Changed (documentation brought up to date)
+
+* `README.md`: a status section (the M5 gate and the frozen paths; Epic 1b deployed, app side on its branch), `backend/`, `contracts/`, the workflows and scripts in the layout table, the backend prerequisites, the simulator to build on, and a documentation section. Replaced the stale "M1 contains only `core_version()`" and "the app shows the core version".
+* `docs/ci.md`: describes three workflows, adding `backend.yml` (fmt, clippy, tests with DynamoDB Local, rustdoc with warnings as errors, Terraform validate; never deploys). `ci.yml` is skipped for backend-only changes. UI tests run on pushes to `main` and on manual runs of `main`.
+* `docs/designs/epic1b_aws_backup.md`: status "Proposed" became "In progress". The "Waiting for the AWS account" table became "Account steps" with the state on 2026-11-27. Done: the region, both stacks, the smoke test, the drill (M6.3), the spike, the Cognito pools and the Apple triggers. Open: the $0.00 Cost Explorer check, the M6.2 one-year upload, and switching to `identity_mode = "cognito"`.
+* `backend/README.md`: notes that `core/` and `ffi/` adopt its documentation conventions after the gate, pointing to the plan above.
+* `backend/infra/{data,code}/terraform.tfvars.example`: `region = "us-east-2"` instead of a placeholder. The account's home region is the only one allowed.
 
 #### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
 

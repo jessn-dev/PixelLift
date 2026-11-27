@@ -1,2 +1,2 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-region = "REPLACE-WITH-YOUR-REGION"
+region = "us-east-2"
