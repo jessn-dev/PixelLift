@@ -13,6 +13,12 @@ All notable changes to this project are recorded here, newest first.
 
 #### Added (designs and reviews; documentation only, no code)
 
+* **`docs/designs/per_set_weight_unit.md`** (accepted, author decisions 1A, 2A, 3A): a `kg | lb` switch on the set card's weight field, so a set can be typed in the other unit without changing the app setting.
+    * The set is saved as typed, with its unit, using the existing `Performed.unit`: no schema change. Switching never changes an existing saved weight or historical record.
+    * Other screens show the app's unit with the original in brackets, for example "132.5 lb (60 kg)", keeping today's nearest-0.5 rounding.
+    * The switch holds for that exercise for the rest of the session. The pre-fill uses last time's unit.
+    * Comparisons such as records use exact kg.
+    * Ships after the M5 gate, because `GuidedSetView.swift` and `HistoryView.swift` are writer files.
 * **Adaptive Training PRD review.** The PDF was converted to `docs/Adaptive Training/adaptive_training_prd.md` and reviewed with EGM, stages 5-8 (Stage 9 was skipped: there's no implementation plan).
     * The reports are in `docs/reviews/adaptive_training/`. Verdict: not ready; re-scope and split. The engine had no starting load, and the PRD duplicated the diary and reversed three glance-pass non-goals.
     * The author's answers are in `review_answers.md`: needs B, C and D, not A, and the scope is phased.
