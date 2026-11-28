@@ -24,6 +24,14 @@ struct CoreBridgeTests {
         }
     }
 
+    @Test func unsupportedLayoutExplainsTheSupportedTable() {
+        let e = UserFacingError(FfiError.UnsupportedLayout(detected: "xlsx"))
+        #expect(e.message == UserFacingError.unsupportedLayoutMessage)
+        #expect(e.message.contains("(Day, Exercise, Sets, Reps)"))
+        #expect(e.message.contains("one exercise per row"))
+        #expect(!e.offerDiagnostics)
+    }
+
     @MainActor @Test func setSequenceForMonday() async throws {
         let draft = try await CoreBridge.parse(try fixtureBytes(), fileName: "p.xlsx")
         let built = try await CoreBridge.build(draftJson: draft.draftJson, rows: CoreBridge.rowTexts(draft))
