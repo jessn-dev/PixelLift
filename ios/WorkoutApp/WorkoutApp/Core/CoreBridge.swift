@@ -8,6 +8,14 @@ nonisolated struct UserFacingError: Error, LocalizedError, Equatable {
     var offerDiagnostics: Bool = false
     var errorDescription: String? { message }
 
+    /// Shown when the file is a readable spreadsheet in a layout the importer
+    /// doesn't recognize, so the lifter knows how to reshape it.
+    static let unsupportedLayoutMessage = """
+        This file's layout isn't supported yet. PixelLift reads a table with a header row \
+        (Day, Exercise, Sets, Reps) and one exercise per row, for example: \
+        Day 1 | Squats | 3 | 12. Other layouts are planned.
+        """
+
     init(message: String, offerDiagnostics: Bool = false) {
         self.message = message
         self.offerDiagnostics = offerDiagnostics
@@ -22,7 +30,9 @@ nonisolated struct UserFacingError: Error, LocalizedError, Equatable {
         case .UnsupportedFileType:
             self.init(message: "PDF files aren't supported yet. Support is planned.")
         case .UnsupportedLayout:
-            self.init(message: "This file's layout isn't supported yet. Support is planned.")
+            // The only recognizer (core/src/recognize/header_table.rs) needs a header row
+            // in the first 10 rows with Day, Exercise, Sets and Reps columns.
+            self.init(message: Self.unsupportedLayoutMessage)
         case .TooLarge:
             self.init(message: "This file is too large (limit 25 MB).")
         case .NotASpreadsheet:

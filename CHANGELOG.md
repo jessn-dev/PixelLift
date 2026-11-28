@@ -11,6 +11,13 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-28
 
+#### Fixed (TestFlight feedback)
+
+* **Import of an unsupported layout now says which layout works.** An external tester's `12_day_workout_program.xlsx` (one row per day, with all of a day's exercises in one cell) was refused with "This file's layout isn't supported yet. Support is planned." The new message: "...PixelLift reads a table with a header row (Day, Exercise, Sets, Reps) and one exercise per row, for example: Day 1 | Squats | 3 | 12. Other layouts are planned."
+    * The parser still refuses that layout (`UnsupportedLayout`, `core/src/lib.rs:63`). Support for other layouts is planned for a later epic.
+    * Changed: `Core/CoreBridge.swift` only, with a new `CoreBridgeTests` case. It's not a protected path or a writer file, so the M5 clock keeps running.
+    * The tester sees the new text after the next TestFlight upload.
+
 #### Added (designs and reviews; documentation only, no code)
 
 * **Personal records v0.2, amended with the author's answers to the two remaining notes:**
