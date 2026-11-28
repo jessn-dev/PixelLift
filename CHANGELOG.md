@@ -9,7 +9,42 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-28
+
+#### Added (designs and reviews; documentation only, no code)
+
+* **Adaptive Training PRD review.** The PDF was converted to `docs/Adaptive Training/adaptive_training_prd.md` and reviewed with EGM, stages 5-8 (Stage 9 was skipped: there's no implementation plan).
+    * The reports are in `docs/reviews/adaptive_training/`. Verdict: not ready; re-scope and split. The engine had no starting load, and the PRD duplicated the diary and reversed three glance-pass non-goals.
+    * The author's answers are in `review_answers.md`: needs B, C and D, not A, and the scope is phased.
+* **`docs/designs/effort_aware_set_suggestions.md`**, written from those answers.
+    * **v0:** optional RPE choices 6-10 on the NOW card, writing the existing `Performed.rpe`, with no schema change. It also fixes History corrections, which currently write `rpe: nil`.
+    * **v1:** gated on at least 3 weeks and at least 50 working sets with RPE. A skippable readiness check, a one-step "heavier" pre-fill (top of the rep range on every set at RPE 8 or below; Log counts as acceptance), and a required pain flag that holds for that session and the next one with the exercise.
+    * The "go lighter" rule was dropped. Spreadsheet mode was split out. It supersedes `glance_log_put_down.md:88` for v1 only. Everything ships after the M5 gate.
+* **PR & Performance Progression PRD review.** The PDF was converted to `docs/PR Progression/pr_progression_prd.md` and reviewed with stages 5-8, with the effort-aware design and the Adaptive review as background.
+    * The reports are in `docs/reviews/pr_progression/`. Verdict: not ready; re-scope. It duplicated the decided PixelLift "beat" rule, stored PR events beside the diary (contradicting itself on immutability), and re-specified the suggestions the effort-aware design owns.
+* **`docs/designs/personal_records_v0.md`**, the author's short design, converted from `PixelLift_Personal_Records_v0_Design.pdf`.
+    * Weight and rep records only (Q1: A and B), computed from the diary with no stored PR events, shown after Finish and in a record list per exercise. No in-workout pop-up, dashboard or recommendations. Ships after the M5 gate.
+    * Six open points from checking it against the accepted answers are in `docs/reviews/pr_progression/review_answers.md`:
+        * comparability by exercise name
+        * per exercise vs. per set position
+        * a 0.5 kg same-load tolerance
+        * first-session handling
+        * eligibility wording
+        * ship right after M5 vs. with the game skin
+
 ### 2026-11-27
+
+#### Changed (Epic 1b live: backup accepts only invited family members)
+
+* **First real Sign in with Apple** on the simulator (author, 14:27 CST): the user was created in `pixellift-family`, `CONFIRMED` and enabled, with a Hide My Email address. The Profile tab appeared. The author is in the `invited` group (role `pixellift-invited`).
+* **The backup Lambda switched to `identity_mode = "cognito"`**, kept in the git-ignored `backend/infra/code/terraform.tfvars` so a later deploy can't fall back to `test`. The apply changed 3 Lambdas, with no adds or destroys:
+    * `ALLOW_IAM_CALLER` removed; `COGNITO_ISSUER`, `COGNITO_CLIENT_ID`, `COGNITO_JWKS` and `INVITED_ROLE_NAME` added.
+    * The code merged from PR #11 deployed to all three Lambdas.
+    * Both IAM policies compared equal before and after. A follow-up plan shows no changes, and the backup Lambda has no reserved concurrency.
+* **Checked:** `scripts/signed-call.sh GET /v1/head` now gets `HTTP 403` `{"error":"not_invited",...}`.
+* **The 11 synthetic `test#` items are deleted** (one partition: 10 events and the head). The table is empty.
+* **Backup from the app stays off:** `BackupConfig.current` stays `nil` on the app branch, so the simulator's test diary is never uploaded (author's instruction).
+* Docs: `docs/runbooks/deploy.md` gains an "Identity mode" section, and its smoke test is marked as `test`-mode only. `docs/runbooks/drill.md` notes that 403s still count toward the alarm. The design's account-steps table marks the switch done and M6.1 complete.
 
 #### Decided
 
