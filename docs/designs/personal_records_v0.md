@@ -3,9 +3,11 @@
 <!-- Converted from docs/PR Progression/PixelLift_Personal_Records_v0_2_Revised.pdf (3 pages, the author's revised
      design, version 0.2, 2026-11-28). Text unchanged; tables rebuilt from extracted text. Version 0.1
      (PixelLift_Personal_Records_v0_Design.pdf) is superseded; its text is in git history. Review notes are tracked in
-     docs/reviews/pr_progression/review_answers.md, not edited in here. -->
+     docs/reviews/pr_progression/review_answers.md, not edited in here.
+     Amended 2026-11-28 by the author's answers to the two remaining review notes: the eligibility rule and the
+     weight-record tolerance (§4, §10, §11 and the final rule). -->
 
-*   **Revised decision document** · Version 0.2 · 28 November 2026
+*   **Revised decision document** · Version 0.2 · 28 November 2026 · amended the same day (eligibility, weight-record tolerance)
 *   **Source:** [PixelLift_Personal_Records_v0_2_Revised.pdf](../PR%20Progression/PixelLift_Personal_Records_v0_2_Revised.pdf). Supersedes [v0.1](../PR%20Progression/PixelLift_Personal_Records_v0_Design.pdf).
 *   **Review:** [consolidated report](../reviews/pr_progression/consolidated_review_report.md) and [answers](../reviews/pr_progression/review_answers.md)
 
@@ -45,7 +47,7 @@ These can differ: the best exercise load may come from set 1, while a beat for s
 
 | Record | Rule |
 | :--- | :--- |
-| Weight record | Highest valid completed load for the exact same exercise name. Repetitions need not match. |
+| Weight record | Highest valid completed load for the exact same exercise name. Repetitions need not match. A new weight record needs a load **more than 0.5 kg** above the previous best, after normalizing both to kg. |
 | Rep record | Highest valid completed reps at a load within 0.5 kg of the comparison load, after unit normalization. |
 
 **Comparability:** the app currently knows exercise names, not variation/equipment metadata. v0 therefore treats an exact same exercise name as comparable; different names are not compared. This is an explicit limitation.
@@ -54,7 +56,23 @@ These can differ: the best exercise load may come from set 1, while a beat for s
 
 **First session:** the first completed session for an exercise establishes the reference values. It does not itself count as a PR or trigger record recognition. Later sessions may exceed that reference.
 
-**Eligibility:** the app's set statuses are done and skipped. Only done sets with a nonblank weight are eligible. Skipped sets and done sets with blank weight are excluded. Do not introduce a failed status; none exists in the app.
+**Weight-record tolerance:** a new weight record is recognized only when the new weight is more than the previous best plus 0.5 kg, with both values normalized to kg first. Exactly 0.5 kg more does not qualify.
+
+| Previous best | New weight | Result |
+| :--- | :--- | :--- |
+| 100 kg | 100.02 kg | No record |
+| 100 kg | 100.3 kg | No record |
+| 100 kg | 100.5 kg | No record |
+| 100 kg | 100.6 kg | New record |
+
+**Eligibility:** the app's set statuses are done and skipped. A set is eligible only when all of these hold:
+
+*   It is marked Done. Skipped sets are excluded.
+*   Its weight is nonblank.
+*   It is not a warm-up set.
+*   It is not voided.
+
+This matches the existing "From last time" behavior, which already skips warm-up and voided sets. Do not introduce a failed status; none exists in the app.
 
 ## 5. Data and lifecycle
 
@@ -96,7 +114,7 @@ Best reps (within 0.5 kg)
 | Risk | Mitigation |
 | :--- | :--- |
 | Same-name exercises may differ in variation/equipment. | Use exact same-name matching as accepted for v0; document limitation; do not infer unavailable metadata. |
-| Unit rounding creates false rep records. | Normalize to kg and apply inclusive 0.5 kg tolerance. |
+| Unit rounding creates false records. | Normalize to kg. Rep records use an inclusive 0.5 kg same-load tolerance; weight records need more than 0.5 kg above the previous best. |
 | Corrections leave stale records. | Derive from diary on view open/refresh; no authoritative PR events. |
 | Beats summary is not built. | Ship standalone exercise record view after M5; beats integration follows later. |
 | First session is mislabelled as a PR. | Treat first completed session as reference only. |
@@ -113,11 +131,12 @@ Best reps (within 0.5 kg)
 
 1.  Records are calculated per exact exercise name; different names are not compared.
 2.  Existing beats remain per set position with last-time / 6-week-best / best-ever semantics.
-3.  A later done set with a higher valid load may establish a weight record, regardless of reps.
+3.  A later eligible set establishes a weight record only when its load is more than 0.5 kg above the previous best after unit normalization, regardless of reps.
 4.  A later done set with more reps at a load within 0.5 kg may establish a rep record.
 5.  kg/lb values are normalized before applying the 0.5 kg tolerance.
 6.  First completed session establishes a reference and is not a record.
-7.  Only done sets with nonblank weight qualify; skipped and blank-weight sets do not.
+7.  Only completed (Done), non-warm-up, non-voided sets with a nonblank weight qualify. Skipped sets never qualify.
+12. Both thresholds (the more-than-0.5 kg weight increase and the within-0.5 kg rep load) are applied the same way whether the user logs in pounds or kilograms.
 8.  Corrections/voids change derived records on the next calculation.
 9.  No separate PR-event store or authoritative PR cache is introduced.
 10. Standalone exercise record view ships after M5 and does not depend on Finish/Beats summary.
@@ -129,7 +148,8 @@ Best reps (within 0.5 kg)
 *   Comparability: exact same exercise name.
 *   Rep load tolerance: within 0.5 kg after unit normalization.
 *   First session: reference only, not a record.
-*   Eligibility: done + nonblank weight only; skipped excluded.
+*   Eligibility: Done, nonblank weight, not a warm-up, not voided; skipped excluded.
+*   Weight-record tolerance: more than 0.5 kg above the previous best, after normalizing to kg; exactly 0.5 kg does not qualify.
 *   Storage: diary-derived; no permanent PR events.
 *   UX: small exercise record view; no pop-up/dashboard.
 *   Timing: ship immediately after M5; future beats integration follows when available.
@@ -137,6 +157,6 @@ Best reps (within 0.5 kg)
 
 ## Final product rule
 
-> After M5, ship a small exercise-level record view for best-ever weight and rep performance, derived from done diary sets with nonblank weights. Match by exact exercise name; compare rep loads within 0.5 kg after unit normalization; treat the first completed session as reference only. Keep existing beats per set position and integrate with the future Finish summary when it exists.
+> After M5, ship a small exercise-level record view for best-ever weight and rep performance, derived from done, non-warm-up, non-voided diary sets with nonblank weights. Match by exact exercise name; require more than 0.5 kg for a new weight record and compare rep loads within 0.5 kg, both after unit normalization; treat the first completed session as reference only. Keep existing beats per set position and integrate with the future Finish summary when it exists.
 
 *Basis: the supplied PRD and the six accepted-answer clarifications in the review feedback. The decisions above define the revised v0 scope.*

@@ -13,6 +13,10 @@ All notable changes to this project are recorded here, newest first.
 
 #### Added (designs and reviews; documentation only, no code)
 
+* **Personal records v0.2, amended with the author's answers to the two remaining notes:**
+    * Eligibility now also excludes warm-up and voided sets, as "From last time" does.
+    * A new weight record needs more than 0.5 kg over the previous best after normalizing to kg (exactly 0.5 kg doesn't qualify), so a 220.5 lb set no longer beats 100 kg.
+    * No open review points remain.
 * **`docs/designs/per_set_weight_unit.md`** (accepted, author decisions 1A, 2A, 3A): a `kg | lb` switch on the set card's weight field, so a set can be typed in the other unit without changing the app setting.
     * The set is saved as typed, with its unit, using the existing `Performed.unit`: no schema change. Switching never changes an existing saved weight or historical record.
     * Other screens show the app's unit with the original in brackets, for example "132.5 lb (60 kg)", keeping today's nearest-0.5 rounding.
