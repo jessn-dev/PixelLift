@@ -31,6 +31,15 @@ All notable changes to this project are recorded here, newest first.
         * first-session handling
         * eligibility wording
         * ship right after M5 vs. with the game skin
+* **Personal records v0.2** (the author's revision, `PixelLift_Personal_Records_v0_2_Revised.pdf`) replaces v0.1 in `docs/designs/personal_records_v0.md`. It resolves all six gaps:
+    * comparability by exact exercise name
+    * records per exercise, with beats staying per set position
+    * a 0.5 kg tolerance (inclusive) for rep records
+    * the first session counts as a reference only
+    * eligibility is done sets with a weight
+    * a standalone record view ships right after M5, with no dependency on the unbuilt after-Finish summary
+
+    Two notes remain in `review_answers.md`: exclude warm-up and voided sets in the eligibility wording, and add a tolerance to weight records (220.5 lb converts to 100.02 kg, a phantom record over 100 kg).
 
 ### 2026-11-27
 

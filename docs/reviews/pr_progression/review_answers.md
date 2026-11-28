@@ -189,3 +189,21 @@ The PixelLift beat scorer is planned in the Rust core, later.
 | 4 | **First performance.** Not stated whether a first session sets records. | §4 | Q7 A: the first session sets the reference | "The first comparable session sets the reference and is not a record." |
 | 5 | **Eligibility wording.** "Failed sets" don't exist in the diary (statuses are done and skipped); blank-weight and bodyweight sets aren't mentioned. | §4 rules, §8 risk 5 | Q7 note: same filter as `lastTime` | "Eligible = done, not voided, not a warm-up, with a weight and reps." |
 | 6 | **When it ships.** §9 and the decision log say "ship after M5, with the later PixelLift game-skin work"; §6 and AC 4 rely on "the existing beats area", which isn't built yet (Finish returns to Home today). | §6, §9, AC 4, decision log | Q9 A: a small Swift function after the gate | Pick one: ship right after M5 with a minimal after-Finish summary (Q9 A), or ship with the game skin (Q9 B). |
+
+## Version 0.2 (2026-11-28): the six gaps resolved
+
+The author's revision, [`PixelLift_Personal_Records_v0_2_Revised.pdf`](../../PR%20Progression/PixelLift_Personal_Records_v0_2_Revised.pdf), is now the text of [`docs/designs/personal_records_v0.md`](../../designs/personal_records_v0.md).
+
+| Gap | v0.2 decision |
+| :--- | :--- |
+| 1. Comparability | Exact same exercise name; a stated limitation |
+| 2. Per exercise vs. per set position | Records are per exercise; beats stay per set position (§3) |
+| 3. Same-load tolerance | Within 0.5 kg, inclusive, after normalizing to kg (rep records) |
+| 4. First session | Reference only, not a record |
+| 5. Eligibility | Done sets with a nonblank weight; skipped and blank-weight sets excluded; no "failed" status |
+| 6. When it ships | A standalone record view right after M5; integration with the beats summary follows later |
+
+### Remaining notes on v0.2 (for the next revision or for implementation)
+
+1.  **Warm-ups and voided sets aren't excluded by the eligibility wording.** §4 and AC 7 say "only done sets with nonblank weight". Version 0.1 excluded warm-ups, and the existing `lastTime` filter excludes warm-ups and voided sets. Proposed: "Only done, non-voided, non-warm-up sets with a nonblank weight and reps are eligible."
+2.  **The weight record has no unit tolerance.** The 0.5 kg tolerance applies only to rep records. A set logged as 220.5 lb converts to 100.02 kg, which "beats" a 100 kg best by 0.02 kg: a phantom weight record from rounding alone. Proposed: "A weight record must exceed the prior best by more than 0.5 kg after normalization", which matches the beat rule's tolerance.
