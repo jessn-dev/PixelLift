@@ -11,9 +11,10 @@ nonisolated struct UserFacingError: Error, LocalizedError, Equatable {
     /// Shown when the file is a readable spreadsheet in a layout the importer
     /// doesn't recognize, so the lifter knows how to reshape it.
     static let unsupportedLayoutMessage = """
-        This file's layout isn't supported yet. PixelLift reads a table with a header row \
-        (Day, Exercise, Sets, Reps) and one exercise per row, for example: \
-        Day 1 | Squats | 3 | 12. Other layouts are planned.
+        This file's layout isn't supported yet. PixelLift reads two layouts: a table with a \
+        header row (Day, Exercise, Sets, Reps) and one exercise per row, for example \
+        Day 1 | Squats | 3 | 12; or one row per day, with the day's exercises in one cell, \
+        one per line, for example Day 1 | Squats – 3 × 12. Other layouts are planned.
         """
 
     init(message: String, offerDiagnostics: Bool = false) {

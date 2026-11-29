@@ -6,8 +6,8 @@
 #   ASC_ISSUER_ID   the issuer ID shown on the API keys page
 #   ASC_KEY_P8      the full contents of AuthKey_<id>.p8
 #
-# The first upload starts the M5 2-week clock (glance pass D1). Each run also
-# writes the E6 checksum inventory to paste into that build's CHANGELOG entry.
+# The M5 gate was dropped on 2026-11-29. Each run still writes the E6 checksum
+# inventory, as a record to paste into that build's CHANGELOG entry.
 #
 # Signing: the archive is built unsigned, so the runner never needs the local
 # keychain (a background runner service cannot use it: errSecInternalComponent).
