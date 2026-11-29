@@ -43,7 +43,9 @@ final class SessionLoggingUITests: XCTestCase {
             field.doubleTap() // selects the number, so typing replaces it
         }
         field.typeText(text)
-        app.buttons["keyboardDoneButton"].tap()
+        // Close the number pad by tapping outside the fields (no Done bar).
+        app.staticTexts["nowExercise"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, text)
     }
 

@@ -9,6 +9,12 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-29
+
+#### Changed
+
+* **Session screen:** the keyboard's Done bar is removed (author's decision). With a hardware keyboard it floated over Finish session. The number pad now closes on scroll, on a tap outside a field, or when a set is saved. The UI test helper closes it with a tap outside the fields. The UI suite passes 11 of 11.
+
 ### 2026-11-28
 
 #### Added (Universal Import: review, direction and phase 1 design; documentation only)
