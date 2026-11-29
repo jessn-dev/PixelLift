@@ -12,7 +12,7 @@ pub struct HeaderTableRecognizer;
 /// How many non-empty rows from the top are searched for the header.
 const HEADER_SEARCH_ROWS: usize = 10;
 
-fn header_key(text: &str) -> String {
+pub(crate) fn header_key(text: &str) -> String {
     text.trim()
         .trim_end_matches(':')
         .trim()

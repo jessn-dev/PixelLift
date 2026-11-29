@@ -68,6 +68,10 @@ pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
             "these set groups have no single-cell canonical form",
         ));
     }
+    // `3sets 10 reps per side` (import phase 1).
+    if !main.is_empty() && main.iter().all(|g| g.per_side) {
+        out.push_str(" per side");
+    }
 
     for d in drops {
         let n = match d.count {
@@ -119,5 +123,15 @@ mod tests {
         assert_eq!(round_trip("4sets"), "4sets");
         assert_eq!(round_trip("10-12reps"), "10-12 reps");
         assert_eq!(round_trip("2sets 12"), "2sets 12 reps");
+        // Import phase 1: `N × M` and per-side phrases.
+        assert_eq!(round_trip("3 \u{00D7} 12"), "3sets 12 reps");
+        assert_eq!(round_trip("3x12"), "3sets 12 reps");
+        assert_eq!(round_trip("3 \u{00D7} 30 sec"), "3sets 30sec");
+        assert_eq!(
+            round_trip("3 \u{00D7} 10 each leg"),
+            "3sets 10 reps per side"
+        );
+        assert_eq!(round_trip("3 x 8 per side"), "3sets 8 reps per side");
+        assert_eq!(round_trip("15\u{2013}20 min"), "900-1200sec");
     }
 }

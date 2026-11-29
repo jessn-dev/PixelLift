@@ -109,6 +109,21 @@ A new file, `core/src/recognize/packed_day_rows.rs`, registered in `registry()` 
 
 Unchanged: PR #18's message still describes the header table. Once phase 1 ships, it can also mention "or one row per day with exercises listed in a cell". That's a one-line follow-up in `Core/CoreBridge.swift`.
 
+## Implementation notes (2026-11-28, branch `feat/import-phase1-packed-day-rows`)
+
+Built and tested. It differs from the plan above in three places:
+
+1.  **Day text becomes program notes, prefixed with the day.** Assembly has no day-level notes: note rows become program notes (`core/src/assemble.rs`, `build_from_rows`). So the extra columns and the no-digit lines are kept as program notes such as "Day 1 · Full Body Strength · Estimated Duration: 30-45 min". The day prefix also stops a note that starts with "Rest" from being read as a rest-between-sets rule (`note_kind_for`).
+2.  **A rest day becomes one note, not a day.** The Swift rotation doesn't read `Day.rest_day`, so an empty day would be offered as a workout with no sets. A day with no exercise lines is kept as one note instead: "Day 7 · Rest Day: Rest; Optional gentle walk; …".
+3.  **Timed lines with no set count are marked unsure.** "Brisk walking – 20 min" parses as an open count of 1,200 seconds. The importer's existing rule marks any prescription without a set count as unsure ("sets missing"), so the review screen asks, and nothing is guessed. Treating "20 min" as one set would be a separate decision (Open Question 2).
+
+**Results:**
+*   **The tester's real file:** 11 workout days and 49 exercises, with every line accounted for (49 exercises, plus 3 rest-day lines in a note). 9 timed lines are unsure.
+*   **The synthetic fixture:** `core/tests/packed_day_rows.rs`, 5 tests, uses explicit expected values (the repo has no `insta`).
+*   **Existing tests:** all pass unchanged, including the 11 personal `.xlsx` tests.
+*   **The recognizer-overlap test** covers all 6 fixtures.
+*   **Checks:** clippy is clean, the XCFramework builds, and the iOS unit tests pass (68 of 68).
+
 ## Alternatives Considered
 
 | Alternative | Decision |
@@ -132,6 +147,7 @@ Unchanged: PR #18's message still describes the header table. Once phase 1 ships
 
 ## Open Questions
 
+2.  **Timed lines without a set count.** Should a line like "Brisk walking – 20 min" import as 1 set of 20 minutes, instead of being marked unsure for review? Today's rule (unsure) asks every time. One set would be a reasonable default for a single continuous bout, but it's an interpretation. The author decides.
 1.  **The "Guidelines" sheet.** Its seven lines (warm-up, rest between sets, stop if you feel pain) are useful advice. Phase 1 leaves unselected sheets out, as today. Should a later phase import a text-only sheet as program notes? The author decides when phase 3 is designed.
 
 ## Detailed Implementation Plan
