@@ -17,8 +17,9 @@ struct ExerciseRecordsView: View {
                 if let best = summary.bestWeight {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(line(best)).font(.headline).accessibilityIdentifier("bestWeight")
+                        // Author's wording (2026-11-29): factual, not a record.
                         Text(summary.bestWeightIsReference
-                             ? "Starting point · your first session sets the reference"
+                             ? "First recorded session · \(best.date.formatted(date: .abbreviated, time: .omitted))"
                              : best.date.formatted(date: .abbreviated, time: .omitted))
                             .font(.caption).foregroundStyle(.secondary)
                     }

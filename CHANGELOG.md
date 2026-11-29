@@ -33,7 +33,8 @@ All notable changes to this project are recorded here, newest first.
     * A weight record needs more than 0.5 kg over the best so far. A rep record needs more reps than any earlier set within 0.5 kg (inclusive). Both use exact kg.
     * Eligible sets are done, not voided, not a warm-up, with a weight and reps.
     * The first session is the reference. Comparison is by exact exercise name.
-    * `ExerciseRecordsView` is opened from a new "Records" section in a session's History detail.
+    * `ExerciseRecordsView` is opened from a new "Records" section in a session's History detail (author confirmed 2026-11-29).
+    * The best weight from the first session is labeled "First recorded session" (author's wording), not as a record.
 * **Layout:** the NOW card is taller now (kg/lb switch, RPE choices).
     * The switch sits in the Weight label row.
     * After a set is saved, the view scrolls back to the top, so Last logged and Undo are visible.
