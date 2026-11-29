@@ -27,6 +27,9 @@ nonisolated struct Performed: Codable, Equatable, Sendable {
     var rpe: String?
     var status: SetStatus
     var note: String?
+    /// Effort-Aware v1 §6: written only when true. Optional and last, so
+    /// older builds ignore it and existing payloads are unchanged.
+    var pain: Bool? = nil
 }
 
 nonisolated struct ProgramVersionSaved: Codable, Equatable, Sendable {
@@ -77,6 +80,10 @@ nonisolated struct SetLogged: Codable, Equatable, Sendable {
     /// The slot JSON from `slot_snapshot_json`; nil for warm-up, extra and
     /// off-program sets.
     var prescriptionSnapshot: String?
+    /// Effort-Aware v1 §4: "low", "normal" or "high", on the session's first
+    /// logged set only (the form picked 2026-11-29, so the check can be
+    /// answered after the session starts). Optional; older builds ignore it.
+    var readiness: String? = nil
 }
 
 nonisolated struct SetCorrected: Codable, Equatable, Sendable {

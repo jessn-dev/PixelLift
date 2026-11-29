@@ -179,20 +179,13 @@ final class EventStore {
         return try context.fetch(d).first?.seq
     }
 
-    /// The current RPE of each set (Effort-Aware v0): from its `SetLogged`
-    /// event, replaced by its latest `SetCorrected`. Read from the diary, so the
-    /// `SetView` projection (and the SwiftData schema) don't change. Sets
-    /// without an RPE are absent from the result.
-    func rpe(for eventIds: [UUID]) throws -> [UUID: Int] {
+    /// The current `Performed` of each set: from its `SetLogged` event,
+    /// replaced by its latest `SetCorrected`. Read from the diary, so the
+    /// `SetView` projection (and the SwiftData schema) don't change.
+    func currentPerformed(for eventIds: [UUID]) throws -> [UUID: Performed] {
         guard !eventIds.isEmpty else { return [:] }
-        var current: [UUID: String?] = [:]
-        let logged = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { eventIds.contains($0.id) }))
-        for record in logged {
-            if case .setLogged(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
-                                                               payload: record.payload) {
-                current[record.id] = p.performed.rpe
-            }
-        }
+        var current: [UUID: Performed] = [:]
+        for (id, logged) in try setLogged(for: eventIds) { current[id] = logged.performed }
         let type = "SetCorrected"
         let wanted = Set(eventIds)
         let corrections = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { $0.type == type },
@@ -201,10 +194,35 @@ final class EventStore {
             if case .setCorrected(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
                                                                   payload: record.payload),
                wanted.contains(p.targetEventId) {
-                current[p.targetEventId] = p.performed.rpe
+                current[p.targetEventId] = p.performed
             }
         }
-        return current.compactMapValues { $0.flatMap { Int($0) } }
+        return current
+    }
+
+    /// The `SetLogged` events with these ids, as first written.
+    func setLogged(for eventIds: [UUID]) throws -> [UUID: SetLogged] {
+        guard !eventIds.isEmpty else { return [:] }
+        var out: [UUID: SetLogged] = [:]
+        let records = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { eventIds.contains($0.id) }))
+        for record in records {
+            if case .setLogged(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
+                                                               payload: record.payload) {
+                out[record.id] = p
+            }
+        }
+        return out
+    }
+
+    /// The current RPE of each set (Effort-Aware v0). Sets without an RPE are
+    /// absent from the result.
+    func rpe(for eventIds: [UUID]) throws -> [UUID: Int] {
+        try currentPerformed(for: eventIds).compactMapValues { $0.rpe.flatMap { Int($0) } }
+    }
+
+    /// The sets flagged with pain (Effort-Aware v1 §6), after corrections.
+    func painful(_ eventIds: [UUID]) throws -> Set<UUID> {
+        Set(try currentPerformed(for: eventIds).filter { $0.value.pain == true }.keys)
     }
 
     func allEvents() throws -> [EventRecord] {

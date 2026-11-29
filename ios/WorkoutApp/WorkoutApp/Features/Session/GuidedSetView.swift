@@ -34,7 +34,11 @@ enum NowItem: Equatable {
 /// The values the NOW card suggests before the lifter types (glance pass §2).
 /// Recomputed on every reload and NOW change; drafts override it per field.
 struct Suggestion: Equatable {
-    enum WeightSource: Equatable { case thisSession, lastTime(Date), none }
+    enum WeightSource: Equatable {
+        case thisSession, lastTime(Date), none
+        /// Effort-Aware v1 §5: one step up from last time, with its reason.
+        case heavier(String)
+    }
 
     var weight = ""
     /// The unit `weight` is in: last time's own unit (per-set unit, decision 3),
@@ -45,11 +49,13 @@ struct Suggestion: Equatable {
     var repsFromTargetLow = false
     /// The RPE of the set the weight came from, shown in its caption.
     var sourceRPE: Int?
+    /// For a heavier suggestion: last time's weight, for "Use 135".
+    var lastWeight: Weight?
 }
 
 /// A write captured at the tap, replayed exactly by Retry (glance pass §1).
 enum PendingRetry {
-    case log(NowItem, SetKind, weight: String, unit: WeightUnit, reps: String, rpe: Int?, sessionId: UUID)
+    case log(NowItem, SetKind, weight: String, unit: WeightUnit, reps: String, rpe: Int?, pain: Bool, sessionId: UUID)
     case undo(eventId: UUID, sessionId: UUID)
     case skip(PlannedSet, sessionId: UUID)
     case activity(ActivityLogged)
@@ -79,6 +85,12 @@ struct SessionScreen: View {
     /// Re-read from storage on every reload: a cache, not a source of truth.
     @State private var lastLogged: SetView?
     @State private var lastLoggedRPE: Int?
+    /// Effort-Aware v1 §4: today's readiness check. Saved on the session's
+    /// first logged set; read back from it after a relaunch.
+    @State private var readiness: Readiness?
+    @State private var readinessDone = false
+    /// Exercises with a pain flag in this session (v1 §6).
+    @State private var painToday: Set<String> = []
     @State private var drafts = DraftBook()
     /// The kg/lb switch, per exercise, for the rest of this session
     /// (per-set unit, decision 2). Held in memory like drafts.
@@ -140,6 +152,10 @@ struct SessionScreen: View {
 
                 if let last = lastLogged, !hideLastLogged, session?.finishedAt == nil {
                     lastLoggedLine(last)
+                }
+
+                if showsReadinessCheck {
+                    readinessCheck
                 }
 
                 if let item = nowItem {
@@ -304,6 +320,14 @@ struct SessionScreen: View {
                     bigField(title: "Weight", text: binding(.weight, key: key, suggestion: suggestion.weight),
                              keyboard: .decimalPad, id: "weightField", caption: weightCaption(key),
                              accessory: AnyView(unitSwitch(item)))
+                    if case .heavier = suggestion.weightSource, !drafts.isTouched(key: key, field: .weight),
+                       let last = suggestion.lastWeight {
+                        Button("Use \(last.storageString)") {
+                            drafts.edit(key: key, field: .weight, text: last.converted(to: entryUnit(item)).storageString)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("useLastWeightButton")
+                    }
                     if let hint = otherUnitHint(item) {
                         Text(hint).font(.caption2).foregroundStyle(Theme.textSecondary)
                             .accessibilityIdentifier("otherUnitHint")
@@ -314,6 +338,13 @@ struct SessionScreen: View {
             }
             if !item.isTimed {
                 rpeChips(key: key)
+            }
+            painToggle(key: key)
+            if painToday.contains(item.exerciseName) {
+                Text("Heavier suggestions are off for \(item.exerciseName). If pain continues, stop the exercise and get advice.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("painNote")
             }
             Button("Log set") { logTapped(item, kind: .prescribed) }
                 .buttonStyle(PrimaryButtonStyle(color: Theme.accent))
@@ -369,6 +400,49 @@ struct SessionScreen: View {
               let w = Weight(text: drafts.value(for: item.draftKey, field: .weight, suggestion: suggestion.weight), unit: entry)
         else { return nil }
         return "≈ \(w.converted(to: unit).display)"
+    }
+
+    /// Effort-Aware v1 §4: shown when a planned session starts, until the
+    /// first choice or the first logged set. Never blocks logging.
+    private var showsReadinessCheck: Bool {
+        !readinessDone && !plan.isEmpty && session?.finishedAt == nil && logged.allSatisfy(\.voided)
+    }
+
+    private var readinessCheck: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How do you feel today?").font(.subheadline).foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 8) {
+                ForEach(Readiness.allCases, id: \.self) { r in
+                    Button(r.title) {
+                        readiness = r
+                        readinessDone = true
+                        suggestion = suggestion(for: nowItem)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("readiness-\(r.rawValue)")
+                }
+                Button("Skip") { readinessDone = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("readiness-skip")
+            }
+        }
+        .glassCard()
+    }
+
+    /// v1 §6: off by default, for the set being logged.
+    private func painToggle(key: String) -> some View {
+        let on = drafts.hasPain(key)
+        return Button { drafts.togglePain(key: key) } label: {
+            Label("Pain", systemImage: "bandage")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .foregroundStyle(on ? Color.black : Color.white)
+                .background(on ? Theme.orange : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("painToggle")
     }
 
     /// Optional effort as reps left, 0 to 4+ (Effort-Aware v0; saved as RPE,
@@ -468,6 +542,7 @@ struct SessionScreen: View {
         case .thisSession: return "From this session" + rpeSuffix(suggestion.sourceRPE)
         case .lastTime(let date):
             return "From last time · \(date.formatted(.dateTime.month(.abbreviated).day()))" + rpeSuffix(suggestion.sourceRPE)
+        case .heavier(let reason): return reason
         case .none: return nil
         }
     }
@@ -517,6 +592,14 @@ struct SessionScreen: View {
             activities = try store.activities(in: sessionId)
             lastLogged = logged.filter { !$0.voided }.max { $0.loggedAt < $1.loggedAt }
             lastLoggedRPE = lastLogged.flatMap { s in (try? store.rpe(for: [s.eventId]))?[s.eventId] }
+            let ids = logged.map(\.eventId)
+            if let saved = (try? store.setLogged(for: ids))?.values.compactMap(\.readiness).first {
+                readiness = Readiness(rawValue: saved)
+                readinessDone = true
+            }
+            if !logged.allSatisfy(\.voided) { readinessDone = true }
+            let painful = (try? store.painful(ids)) ?? []
+            painToday = Set(logged.filter { painful.contains($0.eventId) && !$0.voided }.map(\.exerciseName))
 
             let voids = try store.sessionVoids(sessionId: sessionId)
             let newest = try store.newestSetLoggedSeq(sessionId: sessionId)
@@ -535,7 +618,9 @@ struct SessionScreen: View {
                     // The restored weight comes back in the unit it was typed in.
                     sessionUnits[target.exerciseName] = target.weightUnit
                     let rpe = (try? store.rpe(for: [target.eventId]))?[target.eventId]
-                    drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target), rpe: rpe)
+                    let pain = (try? store.painful([target.eventId]))?.contains(target.eventId) ?? false
+                    drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target),
+                                   rpe: rpe, pain: pain)
                 }
             }
             // A picked set was logged: carry on from it (its next set), not
@@ -560,6 +645,28 @@ struct SessionScreen: View {
 
     private func restoredReps(_ s: SetView) -> String? {
         (s.durationSeconds ?? s.reps).map(String.init)
+    }
+
+    /// Last time's working sets of this exercise (the most recent other
+    /// session with it), with their RPE and pain, for the heavier rule.
+    private func heavierSuggestion(for p: PlannedSet) -> HeavierSuggestion.Result? {
+        guard let all = try? store.sets(exercise: p.exerciseName) else { return nil }
+        let working = all.filter {
+            $0.sessionId != sessionId && !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue
+        }
+        guard let lastSession = working.max(by: { $0.loggedAt < $1.loggedAt })?.sessionId else { return nil }
+        let sets = working.filter { $0.sessionId == lastSession }
+        let performed = (try? store.currentPerformed(for: sets.map(\.eventId))) ?? [:]
+        let last: [HeavierSuggestion.LastSet] = sets.compactMap { s in
+            guard let reps = s.reps, let load = s.load, let w = Weight(text: load, unit: s.weightUnit) else { return nil }
+            let perf = performed[s.eventId]
+            return HeavierSuggestion.LastSet(weight: w, reps: reps, rpe: perf?.rpe.flatMap { Int($0) },
+                                             pain: perf?.pain == true)
+        }
+        // A set without a weight or reps can't show the top was reached.
+        guard last.count == sets.count else { return nil }
+        return HeavierSuggestion.suggest(target: p.target, targetRPE: p.targetRPE, lastTime: last,
+                                         readiness: readiness, painToday: painToday.contains(p.exerciseName))
     }
 
     private func lastTime(_ item: NowItem) -> SetView? {
@@ -589,6 +696,16 @@ struct SessionScreen: View {
             s.weightUnit = target
             s.weightSource = inSession != nil ? .thisSession : .lastTime(p.loggedAt)
             s.sourceRPE = (try? store.rpe(for: [p.eventId]))?[p.eventId]
+        }
+        // Effort-Aware v1 §5: set 1 of an exercise not yet done today.
+        if inSession == nil, case .planned(let p) = item, p.setIndex == 0,
+           let heavier = heavierSuggestion(for: p) {
+            let target = sessionUnits[item.exerciseName] ?? heavier.weight.unit
+            s.weight = heavier.weight.converted(to: target).storageString
+            s.weightUnit = target
+            s.weightSource = .heavier(heavier.reason)
+            s.lastWeight = heavier.lastWeight
+            s.sourceRPE = nil
         }
         if case .planned(let p) = item {
             switch p.target {
@@ -625,6 +742,7 @@ struct SessionScreen: View {
                         unit: entryUnit(item),
                         reps: drafts.value(for: key, field: .reps, suggestion: suggestion.reps),
                         rpe: item.isTimed ? nil : drafts.rpe(for: key),
+                        pain: drafts.hasPain(key),
                         sessionId: sessionId))
     }
 
@@ -672,7 +790,7 @@ struct SessionScreen: View {
     private func perform(_ action: PendingRetry) {
         do {
             switch action {
-            case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, _):
+            case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, let pain, _):
                 let fresh = try store.sets(in: sessionId)
                 if case .planned(let p) = item, !SetProgress.shouldWrite(p, kind: kind, logged: fresh) {
                     Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
@@ -685,7 +803,7 @@ struct SessionScreen: View {
                 signpostPreviousId = lastLogged?.eventId
                 signpostState = Log.signposter.beginInterval("logSet", id: Log.signposter.makeSignpostID())
                 try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
-                                                      repsText: repsText, rpe: rpe, fresh: fresh)))
+                                                      repsText: repsText, rpe: rpe, pain: pain, fresh: fresh)))
                 drafts.commit(key: item.draftKey, kind: kind == .prescribed ? .prescribed : kind)
                 succeeded()
 
@@ -727,7 +845,17 @@ struct SessionScreen: View {
     }
 
     private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, weightUnit: WeightUnit, repsText: String,
-                           rpe: Int?, fresh: [SetView]) -> SetLogged {
+                           rpe: Int?, pain: Bool, fresh: [SetView]) -> SetLogged {
+        var event = baseSetLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
+                                  repsText: repsText, rpe: rpe, fresh: fresh)
+        if pain { event.performed.pain = true }
+        // v1 §4: the readiness choice rides on the session's first set.
+        if fresh.allSatisfy(\.voided) { event.readiness = readiness?.rawValue }
+        return event
+    }
+
+    private func baseSetLogged(_ item: NowItem, kind: SetKind, weightText: String, weightUnit: WeightUnit,
+                               repsText: String, rpe: Int?, fresh: [SetView]) -> SetLogged {
         let number = Int(repsText.trimmingCharacters(in: .whitespaces))
         // Saved exactly as typed, in the unit it was typed in (per-set unit, G2).
         let weight = Weight(text: weightText, unit: weightUnit)
