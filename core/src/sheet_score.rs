@@ -6,9 +6,12 @@ use crate::grammar::parse_prescription;
 use crate::grid::{Sheet, Workbook};
 use crate::recognize::registry;
 
+/// How likely a sheet is to hold the program.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetScore {
+    /// The sheet's name.
     pub name: String,
+    /// Higher is more likely.
     pub score: u32,
 }
 

@@ -3,34 +3,46 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A spreadsheet file read into sheets of non-empty cells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Workbook {
+    /// The sheets, in file order.
     pub sheets: Vec<Sheet>,
 }
 
 impl Workbook {
+    /// The sheet named `name`, if any.
     pub fn sheet(&self, name: &str) -> Option<&Sheet> {
         self.sheets.iter().find(|s| s.name == name)
     }
 }
 
+/// One sheet: its name and non-empty cells.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
+    /// The sheet's name.
     pub name: String,
     /// Non-empty cells, sorted by row, then column.
     pub cells: Vec<Cell>,
 }
 
+/// What a cell held in the file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CellKind {
+    /// Text.
     Text,
+    /// A number.
     Number,
+    /// A date, written as ISO 8601.
     DateIso,
+    /// A duration, written as ISO 8601.
     DurationIso,
+    /// A boolean.
     Bool,
 }
 
+/// One non-empty cell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cell {
     /// 1-based row number, as shown in a spreadsheet app.
@@ -41,10 +53,29 @@ pub struct Cell {
     pub raw: String,
     /// `raw` after [`normalize_text`].
     pub text: String,
+    /// What the cell held in the file.
     pub kind: CellKind,
 }
 
 impl Sheet {
+    /// A sheet from cells in any order; they're sorted by row, then column.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use workout_core::grid::{Cell, CellKind, Sheet};
+    ///
+    /// let cell = |row, col, text: &str| Cell {
+    ///     row,
+    ///     col,
+    ///     raw: text.into(),
+    ///     text: text.into(),
+    ///     kind: CellKind::Text,
+    /// };
+    /// let sheet = Sheet::new("Plan", vec![cell(2, 1, "Squat"), cell(1, 1, "Exercise")]);
+    /// assert_eq!(sheet.get(1, 1).unwrap().text, "Exercise");
+    /// assert_eq!(sheet.row_numbers(), [1, 2]);
+    /// ```
     pub fn new(name: impl Into<String>, mut cells: Vec<Cell>) -> Self {
         cells.sort_by_key(|c| (c.row, c.col));
         Sheet {
@@ -53,6 +84,7 @@ impl Sheet {
         }
     }
 
+    /// The cell at a 1-based row and column, if it isn't empty.
     pub fn get(&self, row: u32, col: u32) -> Option<&Cell> {
         self.cells
             .binary_search_by_key(&(row, col), |c| (c.row, c.col))

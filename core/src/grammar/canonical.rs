@@ -27,6 +27,11 @@ fn target_text(t: &Target) -> CoreResult<String> {
 
 /// Canonical prescription text, for example
 /// `4sets 20,15,12,10 reps + 1 dropset 15` or `2sets 60sec`.
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if a group has a
+/// target or count that has no canonical text.
 pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
     let (drops, main): (Vec<&SetGroup>, Vec<&SetGroup>) =
         groups.iter().partition(|g| g.is_drop_set());
@@ -46,6 +51,7 @@ pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
             .iter()
             .map(|g| match &g.target {
                 Target::Reps(q) | Target::Seconds(q) => q.lo.to_string(),
+                // `is_list` checked that every target is reps or seconds.
                 _ => unreachable!(),
             })
             .collect();

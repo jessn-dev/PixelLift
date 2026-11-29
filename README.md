@@ -67,6 +67,7 @@ Run `scripts/build-xcframework.sh` again after any change in `core/` or `ffi/`, 
 ```sh
 cargo test --workspace                                     # Rust tests (core, ffi)
 cargo clippy --workspace --all-targets -- -D warnings      # Rust lints
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --open   # Rust API docs
 xcodebuild test -project ios/WorkoutApp/WorkoutApp.xcodeproj -scheme WorkoutApp \
   -destination "platform=iOS Simulator,name=iPhone 18 Pro Max" \
   -only-testing:WorkoutAppTests                            # iOS unit tests

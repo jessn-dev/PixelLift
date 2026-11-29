@@ -5,22 +5,48 @@
 use workout_core as core;
 use workout_core::model as m;
 
+/// The errors Swift sees, one per [`core::CoreError`] variant. The app maps
+/// each to a message (`UserFacingError` in `ios/WorkoutApp/WorkoutApp/Core/CoreBridge.swift`).
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum FfiError {
+    /// A file type the app never reads, for example a PDF.
     #[error("unsupported file type: {detected}")]
-    UnsupportedFileType { detected: String },
+    UnsupportedFileType {
+        /// The type or format that was detected.
+        detected: String,
+    },
+    /// A readable spreadsheet whose layout no recognizer accepts.
     #[error("unsupported layout in {detected} file")]
-    UnsupportedLayout { detected: String },
+    UnsupportedLayout {
+        /// The type or format that was detected.
+        detected: String,
+    },
+    /// The file, its zip entry count or its uncompressed size is over a limit.
     #[error("file too large (limit {limit_bytes} bytes)")]
-    TooLarge { limit_bytes: u64 },
+    TooLarge {
+        /// The limit that was exceeded, in bytes.
+        limit_bytes: u64,
+    },
+    /// Not a zip-based spreadsheet, or damaged.
     #[error("not a spreadsheet")]
     NotASpreadsheet,
+    /// No day containing at least one exercise row was found.
     #[error("no program found")]
     NoProgramFound,
+    /// Text in the row editor that the grammar can't read.
     #[error("invalid text at {position}: {message}")]
-    InvalidText { position: u32, message: String },
+    InvalidText {
+        /// Byte offset into the parsed text.
+        position: u32,
+        /// What went wrong.
+        message: String,
+    },
+    /// A bug, including a panic caught by the FFI guard.
     #[error("internal error: {message}")]
-    Internal { message: String },
+    Internal {
+        /// What went wrong.
+        message: String,
+    },
 }
 
 impl From<core::CoreError> for FfiError {
@@ -38,11 +64,17 @@ impl From<core::CoreError> for FfiError {
     }
 }
 
+/// Where a parsed element came from. Rows and columns are 1-based.
+/// An added row has no row or column.
 #[derive(uniffi::Record)]
 pub struct Src {
+    /// The sheet's name.
     pub sheet: String,
+    /// The 1-based row, or `None` for a row the lifter added.
     pub row: Option<u32>,
+    /// The 1-based column, or `None` for a row the lifter added.
     pub col: Option<u32>,
+    /// The cell's raw text, as read.
     pub raw: String,
 }
 
@@ -57,9 +89,12 @@ impl From<m::Src> for Src {
     }
 }
 
+/// A number or an inclusive range of numbers. `lo == hi` for one number.
 #[derive(uniffi::Record)]
 pub struct Qty {
+    /// The low end.
     pub lo: u32,
+    /// The high end (equal to `lo` for one number).
     pub hi: u32,
 }
 
@@ -69,10 +104,22 @@ impl From<m::Qty> for Qty {
     }
 }
 
+/// How many sets a [`SetGroup`] has.
 #[derive(uniffi::Enum)]
 pub enum Count {
-    Exact { n: u32 },
-    Range { lo: u32, hi: u32 },
+    /// Exactly `n` sets.
+    Exact {
+        /// The number of sets.
+        n: u32,
+    },
+    /// Between `lo` and `hi` sets, inclusive.
+    Range {
+        /// The low end, inclusive.
+        lo: u32,
+        /// The high end, inclusive.
+        hi: u32,
+    },
+    /// Not given: as many as the lifter chooses.
     Open,
 }
 
@@ -86,24 +133,56 @@ impl From<m::Count> for Count {
     }
 }
 
+/// A distance unit.
 #[derive(uniffi::Enum)]
 pub enum DistanceUnit {
+    /// Meters.
     M,
+    /// Kilometers.
     Km,
+    /// Feet.
     Ft,
+    /// Yards.
     Yd,
+    /// Miles.
     Mi,
 }
 
+/// What each set of a [`SetGroup`] aims for.
 #[derive(uniffi::Enum)]
 pub enum Target {
-    Reps { qty: Qty },
-    TotalReps { qty: Qty },
+    /// Reps per set.
+    Reps {
+        /// How much.
+        qty: Qty,
+    },
+    /// Reps in total across the sets.
+    TotalReps {
+        /// How much.
+        qty: Qty,
+    },
+    /// As many reps as possible.
     Failure,
-    Seconds { qty: Qty },
-    Distance { qty: Qty, unit: DistanceUnit },
+    /// Seconds per set.
+    Seconds {
+        /// How much.
+        qty: Qty,
+    },
+    /// A distance per set.
+    Distance {
+        /// How much.
+        qty: Qty,
+        /// The unit of `qty`.
+        unit: DistanceUnit,
+    },
+    /// No target given (`Target::None` in the core; renamed so Swift doesn't
+    /// confuse it with `Optional.none`).
     NoTarget,
-    Unparsed { text: String },
+    /// Text that couldn't be read as a target, kept as written.
+    Unparsed {
+        /// The text as written.
+        text: String,
+    },
 }
 
 impl From<m::Target> for Target {
@@ -129,29 +208,52 @@ impl From<m::Target> for Target {
     }
 }
 
+/// The prescribed effort of a [`SetGroup`].
 #[derive(uniffi::Enum)]
 pub enum Intensity {
-    Rpe { qty: Qty },
-    PercentEffort { qty: Qty },
+    /// Rate of perceived exertion (RPE).
+    Rpe {
+        /// How much.
+        qty: Qty,
+    },
+    /// A percentage of maximum effort.
+    PercentEffort {
+        /// How much.
+        qty: Qty,
+    },
 }
 
+/// Which sets of a group a [`Technique`] applies to.
 #[derive(uniffi::Enum)]
 pub enum AppliesTo {
+    /// Every set.
     AllSets,
+    /// Only the last set.
     LastSet,
 }
 
+/// The kind of [`Technique`].
 #[derive(uniffi::Enum)]
 pub enum TechniqueKind {
+    /// A drop set: lower the weight and keep going.
     DropSet,
+    /// Rest-pause: short rests inside the set.
     RestPause,
+    /// Slow negatives.
     Negatives,
-    Other { text: String },
+    /// Any other technique, as written.
+    Other {
+        /// The text as written.
+        text: String,
+    },
 }
 
+/// A training technique on a set group.
 #[derive(uniffi::Record)]
 pub struct Technique {
+    /// Which sets it applies to.
     pub applies_to: AppliesTo,
+    /// The technique.
     pub kind: TechniqueKind,
 }
 
@@ -172,13 +274,20 @@ impl From<m::Technique> for Technique {
     }
 }
 
+/// A number of sets that share a target, for example "3 sets of 12".
 #[derive(uniffi::Record)]
 pub struct SetGroup {
+    /// How many sets.
     pub count: Count,
+    /// What each set aims for: reps, seconds, distance or failure.
     pub target: Target,
+    /// True when the target is per side ("each leg").
     pub per_side: bool,
+    /// The prescribed effort, if any.
     pub intensity: Option<Intensity>,
+    /// A label such as "top set", if any.
     pub label: Option<String>,
+    /// A technique such as a drop set, if any.
     pub technique: Option<Technique>,
 }
 
@@ -198,9 +307,12 @@ impl From<m::SetGroup> for SetGroup {
     }
 }
 
+/// A rest between sets or after a block.
 #[derive(uniffi::Record)]
 pub struct Rest {
+    /// The rest in seconds, if it could be read.
     pub seconds: Option<u32>,
+    /// The rest as written.
     pub raw: String,
 }
 
@@ -213,11 +325,16 @@ impl From<m::Rest> for Rest {
     }
 }
 
+/// One exercise line in a block, with its set groups.
 #[derive(uniffi::Record)]
 pub struct Slot {
+    /// Exercise name alternatives. Always exactly 1 in epic 1.
     pub options: Vec<String>,
+    /// The set groups, for example a top set then back-off sets.
     pub sets: Vec<SetGroup>,
+    /// A note for this exercise, if any.
     pub note: Option<String>,
+    /// Where the slot came from.
     pub src: Src,
 }
 
@@ -232,18 +349,30 @@ impl From<m::Slot> for Slot {
     }
 }
 
+/// One block of a day. Two or more slots in `Exercises` make a superset
+/// (2) or giant set (3+). Unknown kinds from newer documents are kept.
 #[derive(uniffi::Enum)]
 pub enum Block {
+    /// Exercises done together: one slot is a straight set, two a superset,
+    /// three or more a giant set.
     Exercises {
+        /// The block's title, if any.
         title: Option<String>,
+        /// The exercise slots.
         slots: Vec<Slot>,
+        /// The rest after the block, if given.
         rest: Option<Rest>,
     },
+    /// Text kept as written because it couldn't be read as exercises.
     Raw {
+        /// The text.
         text: String,
     },
+    /// A block kind from a newer schema, kept so it survives a round trip.
     Unknown {
+        /// The unknown `kind` value.
         kind: String,
+        /// The block's JSON, written back unchanged.
         raw_json: String,
     },
 }
@@ -265,11 +394,16 @@ impl From<m::Block> for Block {
     }
 }
 
+/// One day of a week template.
 #[derive(uniffi::Record)]
 pub struct Day {
+    /// The day's label, for example "Day 1 · Full Body".
     pub label: String,
+    /// True for a rest day.
     pub rest_day: bool,
+    /// The day's blocks, in order.
     pub blocks: Vec<Block>,
+    /// Where the day came from.
     pub src: Src,
 }
 
@@ -284,15 +418,26 @@ impl From<m::Day> for Day {
     }
 }
 
+/// The weeks a [`WeekTemplate`] covers.
 #[derive(uniffi::Enum)]
 pub enum WeekRange {
+    /// Every week: the template repeats with no end.
     Open,
-    Range { lo: u32, hi: u32 },
+    /// Weeks `lo` to `hi`, inclusive, 1-based.
+    Range {
+        /// The low end, inclusive.
+        lo: u32,
+        /// The high end, inclusive.
+        hi: u32,
+    },
 }
 
+/// The days that apply to a range of weeks.
 #[derive(uniffi::Record)]
 pub struct WeekTemplate {
+    /// The weeks this template covers.
     pub applies_to: WeekRange,
+    /// The days, in order.
     pub days: Vec<Day>,
 }
 
@@ -308,12 +453,18 @@ impl From<m::WeekTemplate> for WeekTemplate {
     }
 }
 
+/// What a [`Note`] is about.
 #[derive(uniffi::Enum)]
 pub enum NoteKind {
+    /// A rule about rest between sets.
     RestRule,
+    /// Warm-up instructions.
     WarmUp,
+    /// A banner or heading line.
     Banner,
+    /// The program's title line.
     Title,
+    /// Any other text.
     Other,
 }
 
@@ -329,19 +480,32 @@ impl From<m::NoteKind> for NoteKind {
     }
 }
 
+/// Text that belongs to the program but not to one exercise.
 #[derive(uniffi::Record)]
 pub struct Note {
+    /// What the note is about.
     pub kind: NoteKind,
+    /// The note's text.
     pub text: String,
+    /// Where the note came from.
     pub src: Src,
 }
 
+/// A whole workout program: notes, a default rest, and one or more week
+/// templates of days. Serialized as the program JSON the app stores
+/// (`codec`), with `schema_version` for forward compatibility.
 #[derive(uniffi::Record)]
 pub struct Program {
+    /// The program JSON schema version (`crate::codec`).
     pub schema_version: u32,
+    /// The program's title, if the sheet has one.
     pub title: Option<String>,
+    /// Program-wide notes: rest rules, warm-ups, banners and other text that
+    /// isn't an exercise (nothing is dropped).
     pub notes: Vec<Note>,
+    /// The rest between sets when a block doesn't give one.
     pub default_rest: Option<Rest>,
+    /// Week templates. Each covers a [`WeekRange`].
     pub weeks: Vec<WeekTemplate>,
 }
 
@@ -365,11 +529,16 @@ impl From<m::Program> for Program {
     }
 }
 
+/// What a [`DraftRow`] holds.
 #[derive(uniffi::Enum, Clone, Copy)]
 pub enum RowKind {
+    /// An exercise line with its prescription.
     Exercise,
+    /// A day heading such as "Day 1".
     DayHeading,
+    /// A section label inside a day, such as "Warm-up".
     SectionLabel,
+    /// A program note.
     Note,
 }
 
@@ -395,30 +564,48 @@ impl From<RowKind> for core::RowKind {
     }
 }
 
+/// How well a [`DraftRow`] was read.
 #[derive(uniffi::Enum)]
 pub enum RowStatus {
+    /// Read cleanly.
     Ok,
+    /// Read, but something needs a look (a warning).
     Unsure,
+    /// Couldn't be read; it must be fixed or acknowledged before saving.
     Unreadable,
 }
 
+/// Where a [`DraftRow`] came from.
 #[derive(uniffi::Enum)]
 pub enum Origin {
+    /// Read from the file.
     Parsed,
+    /// Added by the lifter on the review screen.
     Added,
 }
 
+/// One row of the review screen.
 #[derive(uniffi::Record)]
 pub struct DraftRow {
+    /// A stable id for this row within the draft.
     pub row_id: u32,
+    /// The day the row belongs to, if any (0-based).
     pub day_index: Option<u32>,
+    /// The title of the block the row is in, if any.
     pub block_title: Option<String>,
+    /// What the row holds.
     pub kind: RowKind,
+    /// Whether it was read or added.
     pub origin: Origin,
+    /// Where the row came from.
     pub src: Src,
+    /// For exercise rows the exercise cell; for other kinds, the row's text.
     pub exercise_text: String,
+    /// For exercise rows, the prescription text; empty for other kinds.
     pub prescription_text: String,
+    /// The slot note (for example "Starting guidance" in a header table).
     pub note: Option<String>,
+    /// How well the row was read.
     pub status: RowStatus,
 }
 
@@ -446,12 +633,19 @@ impl From<core::DraftRow> for DraftRow {
     }
 }
 
+/// The editable text of a row, sent back from the review screen.
+/// Rows created by a quick action have `row_id` 0; the app assigns a new id.
 #[derive(uniffi::Record)]
 pub struct RowText {
+    /// The [`DraftRow::row_id`] this text belongs to, or 0 for a new row.
     pub row_id: u32,
+    /// What the row holds.
     pub kind: RowKind,
+    /// The exercise text (or the row's text for other kinds).
     pub exercise_text: String,
+    /// The prescription text.
     pub prescription_text: String,
+    /// True when the lifter acknowledged an unreadable row, so it's kept as text.
     pub acknowledged: bool,
 }
 
@@ -479,23 +673,34 @@ impl From<core::RowText> for RowText {
     }
 }
 
+/// How serious a [`ReportItem`] is.
 #[derive(uniffi::Enum)]
 pub enum Severity {
+    /// For information only.
     Info,
+    /// Read, but worth a look.
     Warning,
+    /// Couldn't be read.
     Unreadable,
 }
 
+/// One thing the importer skipped, couldn't read or was unsure about.
 #[derive(uniffi::Record)]
 pub struct ReportItem {
+    /// How serious it is.
     pub severity: Severity,
+    /// Where in the file it is.
     pub location: Src,
+    /// The text involved.
     pub raw: String,
+    /// A message for the lifter.
     pub message: String,
 }
 
+/// Everything the importer skipped, couldn't read or was unsure about.
 #[derive(uniffi::Record)]
 pub struct ParseReport {
+    /// The items, in the order they were found.
     pub items: Vec<ReportItem>,
 }
 
@@ -521,29 +726,51 @@ impl From<core::report::ParseReport> for ParseReport {
     }
 }
 
+/// How likely a sheet is to hold the program.
 #[derive(uniffi::Record)]
 pub struct SheetScore {
+    /// The sheet's name.
     pub name: String,
+    /// Higher is more likely.
     pub score: u32,
 }
 
+/// Everything the review screen needs: the program as read, its rows, which
+/// sheets were used and why, and the report of problems. Saved by the app as
+/// JSON ([`workout_core::import_draft_to_json`]) until the lifter saves the program.
 #[derive(uniffi::Record)]
 pub struct ImportDraft {
     /// The whole draft as JSON, written by Rust, for saving and resuming.
     pub draft_json: String,
+    /// The file name the lifter picked.
     pub source_file_name: String,
+    /// The file's SHA-256, in lowercase hex.
     pub source_sha256: String,
+    /// The spreadsheet format.
     pub file_kind: String,
+    /// Every sheet with its score, best first ([`workout_core::sheet_score`]).
     pub sheet_ranking: Vec<SheetScore>,
+    /// The sheets the program was read from.
     pub selected_sheets: Vec<String>,
+    /// The name of the [`workout_core::recognize::Recognizer`] that read the sheet.
     pub recognizer: String,
+    /// The recognizer's confidence, from 0 to 1.
     pub confidence: f32,
+    /// The program as read.
     pub program: Program,
+    /// One row per review-screen line.
     pub rows: Vec<DraftRow>,
+    /// Everything skipped, unsure or unreadable.
     pub report: ParseReport,
 }
 
 impl ImportDraft {
+    /// Converts a core draft, keeping its JSON in `draft_json` for
+    /// [`workout_core::build_program`].
+    ///
+    /// # Errors
+    ///
+    /// [`FfiError::Internal`] if the draft can't be encoded.
     pub fn from_core(d: core::ImportDraft) -> Result<Self, FfiError> {
         let draft_json = core::import_draft_to_json(&d)?;
         Ok(ImportDraft {
@@ -569,10 +796,14 @@ impl ImportDraft {
     }
 }
 
+/// A saved program version, ready for the app to store.
 #[derive(uniffi::Record)]
 pub struct BuiltProgram {
+    /// The program, as program JSON ([`workout_core::codec`]).
     pub program_json: String,
+    /// The [`ParseReport`] as JSON.
     pub report_json: String,
+    /// Each day's label, in order, for the app's day picker.
     pub day_labels: Vec<String>,
 }
 
@@ -586,13 +817,20 @@ impl From<core::BuiltProgram> for BuiltProgram {
     }
 }
 
+/// An exercise cell's preview: the parsed cell and a one-line summary.
 #[derive(uniffi::Record)]
 pub struct ExercisePreview {
+    /// One name, or 2+ for a superset or giant set.
     pub members: Vec<String>,
+    /// The cell started with `SUPERSET:`.
     pub superset_prefix: bool,
+    /// From a trailing `N reps each`, applied to every member.
     pub each_target: Option<Target>,
+    /// Set when reps are written inside the name; the whole cell is kept here.
     pub note: Option<String>,
+    /// True when reps inside the name made the target unreadable.
     pub unparsed: bool,
+    /// For example "Superset: Leg Extension + DB Walking Lunges".
     pub summary: String,
 }
 
@@ -609,10 +847,14 @@ impl From<core::ExercisePreview> for ExercisePreview {
     }
 }
 
+/// A prescription's preview: the parse and a one-line summary.
 #[derive(uniffi::Record)]
 pub struct PrescriptionPreview {
+    /// The set groups, in order.
     pub set_groups: Vec<SetGroup>,
+    /// Problems that didn't stop parsing, as messages.
     pub warnings: Vec<String>,
+    /// For example "3 sets of 12 reps".
     pub summary: String,
 }
 
@@ -626,13 +868,24 @@ impl From<core::PrescriptionPreview> for PrescriptionPreview {
     }
 }
 
+/// A quick button on the review screen.
 #[derive(uniffi::Enum)]
 pub enum QuickAction {
+    /// The last listed set becomes the drop-set tail.
     LastSetToDropSet,
+    /// Adds one set to the row's first group.
     SetsIncrement,
+    /// Removes one set from the row's first group (never below 1).
     SetsDecrement,
-    SplitSuperset { at_char: u32 },
+    /// Split a superset into two rows at the member boundary nearest this
+    /// character offset in the exercise text.
+    SplitSuperset {
+        /// A character offset into the exercise text.
+        at_char: u32,
+    },
+    /// Needs exactly two rows: this one and the next.
     MergeWithNext,
+    /// Removes the row.
     DeleteRow,
 }
 
@@ -649,11 +902,16 @@ impl From<QuickAction> for core::QuickAction {
     }
 }
 
+/// Points at one slot inside one program version (review round 1 Item 3).
 #[derive(uniffi::Record)]
 pub struct SlotRef {
+    /// The week template's index.
     pub week_template: u32,
+    /// The day's index in the week template.
     pub day: u32,
+    /// The block's index in the day.
     pub block: u32,
+    /// The slot's index in the block.
     pub slot: u32,
 }
 
