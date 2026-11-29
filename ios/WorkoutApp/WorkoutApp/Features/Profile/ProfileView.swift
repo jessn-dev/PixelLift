@@ -5,6 +5,8 @@ import SwiftUI
 /// this iPhone.
 struct ProfileView: View {
     @Environment(AuthState.self) private var auth
+    @Environment(BackupController.self) private var backup
+    @Environment(EventStore.self) private var store
 
     var body: some View {
         Form {
@@ -26,11 +28,25 @@ struct ProfileView: View {
                 .padding(.vertical, 6)
             }
 
-            Section("Backup") {
-                LabeledContent("Status", value: BackupStatus.off.title)
-                Text("Backup to the cloud comes in a later beta build. Everything you log stays on this iPhone.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
+            Section {
+                Toggle("Back up this iPhone", isOn: Binding(
+                    get: { backup.isEnabledByUser },
+                    set: { backup.setEnabled($0, store: store, signedIn: auth.isSignedIn) }))
+                    .accessibilityIdentifier("backupToggle")
+                if backup.isEnabledByUser {
+                    LabeledContent("Status", value: backup.syncing ? "Backing up…" : backup.status.title)
+                        .accessibilityIdentifier("backupStatus")
+                    if let at = backup.lastBackupAt {
+                        LabeledContent("Last backup", value: at.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Button("Back up now") { Task { await backup.syncNow() } }
+                        .disabled(backup.syncing)
+                        .accessibilityIdentifier("backUpNowButton")
+                }
+            } header: {
+                Text("Backup")
+            } footer: {
+                Text("Copies every entry to your family's private backup, so you can restore it on a new iPhone. Turn it on on the iPhone you train with: the first iPhone that backs up becomes this account's diary.")
             }
 
             Section {

@@ -11,6 +11,17 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Added (Epic 1b: backup turned on, M6.4 and M6.5; author's decision)
+
+* **Backup endpoint:** `BackupConfig.current` is the deployed Function URL in `us-east-2` (the code stack's `backup_url`).
+* **"Back up this iPhone":** a switch in Profile, off by default. The first device that backs up binds the account to its diary (D7), so the simulator's test diary must never back up first. Turn it on on the iPhone you train with.
+* **`BackupController` (M6.4):**
+    * Syncs at launch, when the app becomes active, 5 seconds after a diary change, when the network comes back, and on **Back up now**.
+    * Failed syncs retry with `BackupBackoff` (30 s doubling to 1 h). "Sign in again", "Not on the family list" and "Daily limit reached" wait for the user.
+    * Profile shows the status and the last backup time. The session screen never shows backup state.
+* **Restore from backup (M6.5):** Settings › My data, when signed in and the diary is empty. It downloads and checks every page (`RestorePlanner`), then uses the same RESTORE confirmation and restore as Restore from file.
+* **Still open:** M6.2's one-year upload and capacity check, and the M6.4 and M6.5 exit checks (a backfill from your iPhone, then the same history on a second device). They need a signed-in device.
+* **Tests:** `BackupControllerTests` (off by default, needs sign-in, turning off stops, the endpoint). 133 unit tests pass.
 #### Added (Universal Import phase 2: the fallback for unknown layouts)
 
 * **`FallbackRecognizer`** (`core/src/recognize/fallback.rs`) runs when no recognizer accepts a sheet. It reads the sheet line by line:
