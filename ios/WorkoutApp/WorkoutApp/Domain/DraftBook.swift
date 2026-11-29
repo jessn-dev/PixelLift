@@ -23,6 +23,15 @@ nonisolated struct DraftBook: Equatable, Sendable {
 
     func rpe(for key: String) -> Int? { rpe[key] }
 
+    /// The Pain toggle for each set (Effort-Aware v1 §6), off by default.
+    private(set) var pain: Set<String> = []
+
+    func hasPain(_ key: String) -> Bool { pain.contains(key) }
+
+    mutating func togglePain(key: String) {
+        if pain.contains(key) { pain.remove(key) } else { pain.insert(key) }
+    }
+
     /// Tapping the chosen chip again clears it.
     mutating func toggleRPE(key: String, value: Int) {
         rpe[key] = rpe[key] == value ? nil : value
@@ -38,7 +47,7 @@ nonisolated struct DraftBook: Equatable, Sendable {
         drafts[key]?[field] != nil
     }
 
-    func hasDraft(key: String) -> Bool { drafts[key] != nil || rpe[key] != nil }
+    func hasDraft(key: String) -> Bool { drafts[key] != nil || rpe[key] != nil || pain.contains(key) }
 
     mutating func edit(key: String, field: Field, text: String) {
         drafts[key, default: FieldDraft()][field] = text
@@ -49,9 +58,10 @@ nonisolated struct DraftBook: Equatable, Sendable {
     }
 
     /// Undo's restored values for a set.
-    mutating func restore(key: String, weight: String?, reps: String?, rpe: Int? = nil) {
+    mutating func restore(key: String, weight: String?, reps: String?, rpe: Int? = nil, pain: Bool = false) {
         drafts[key] = FieldDraft(weight: weight, reps: reps)
         self.rpe[key] = rpe
+        if pain { self.pain.insert(key) } else { self.pain.remove(key) }
     }
 
     /// After a write commits: a prescribed or ad-hoc log removes the draft; a
@@ -60,6 +70,7 @@ nonisolated struct DraftBook: Equatable, Sendable {
         if kind == .prescribed {
             drafts[key] = nil
             rpe[key] = nil
+            pain.remove(key)
         }
     }
 }

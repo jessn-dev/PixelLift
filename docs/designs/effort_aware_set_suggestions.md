@@ -184,6 +184,12 @@ The review checks that the heavier rule below would have fired at sensible times
 
 ### 4. v1: Readiness
 
+> **Built 2026-11-29** (author's decision to build v1 now, without waiting for the data gate). The heavier rule needs saved reps-left values anyway, so it stays silent until there is data. Choices made for the build:
+> * **Readiness storage:** the field on the session's first `SetLogged` (`SetLogged.readiness`), so the check can be answered after the session starts.
+> * **Wording:** the reason uses reps left, for example "Heavier: every set last time reached 8 reps with 2+ reps left".
+> * **Pain note:** it shows on the NOW card while that exercise is current for the rest of the session.
+> * **Code:** `Domain/HeavierSuggestion.swift`; the readiness check, the Pain toggle and "Use 135" in `Features/Session/GuidedSetView.swift`; `Performed.pain` and `SetLogged.readiness` in `Storage/Events.swift`. Both fields are optional and left out of the JSON when empty, so existing payloads are byte-for-byte the same.
+
 *   **The check.** When a planned session starts, a one-line prompt appears above the NOW card: "How do you feel today? Low · Normal · High · Skip". It never blocks logging. It disappears after the first choice, or after the first set is logged.
 *   **Storage.** `SessionStarted` gains an optional field, `readiness: String?` ("low", "normal" or "high"). If the choice is made after `SessionStarted` is written, the app writes it with the session's first set instead, using a field of the same name on `SetLogged`'s session context. See "Schema changes and rollback", which pins down which form ships.
 *   **Effect.** Low turns off heavier suggestions for the session. Normal, High and skipped have no effect, because High never adds a suggestion by itself (G6, source PRD non-goal at line 55).

@@ -11,6 +11,21 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Added (Effort-Aware v1, `docs/designs/effort_aware_set_suggestions.md` §4-§6; author's decision to build now)
+
+* **Readiness check:** "How do you feel today? Low · Normal · High · Skip" above the NOW card when a planned session starts. It never blocks logging, and it disappears after a choice or the first logged set. It's saved on the session's first set (`SetLogged.readiness`). Only Low changes anything: it holds back heavier suggestions.
+* **Heavier suggestion** (`Domain/HeavierSuggestion.swift`, a pure rule): set 1 of an exercise is pre-filled one step up (5 lb or 2.5 kg) when all of these hold:
+    * The target is a rep range.
+    * Last time, every working set reached the top of the range at the same weight.
+    * Every one of those sets had 2+ reps left (or met the program's target).
+    * Readiness isn't Low.
+    * There's no pain flag today or last time.
+
+  The card shows the reason, and **Use 135** restores last time's weight. A typed weight always wins, and Log counts as accepting.
+* **Pain toggle:** next to the reps-left choices. It's saved as `Performed.pain` only when on, and corrections keep it (and can change it). It turns off heavier suggestions for that exercise today and next time, with a neutral note: "If pain continues, stop the exercise and get advice." History rows show "· pain".
+* **Data:** both new fields are optional and left out when empty, so existing payloads, older builds and the backup contract are unaffected.
+* **Tests:** `HeavierSuggestionTests` (CUJs 3-5, every condition, kg step) and `EffortTests` (pain draft, empty fields not encoded).
+
 #### Documentation
 
 * **`README.md` rewritten:**

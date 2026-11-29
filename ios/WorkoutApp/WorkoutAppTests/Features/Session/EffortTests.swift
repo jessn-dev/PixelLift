@@ -27,6 +27,31 @@ struct EffortDraftTests {
         #expect(book.rpe(for: "set1") == nil)
     }
 
+    /// v1 §6: Pain is a per-set toggle, cleared when the set is logged.
+    @Test func painTogglesAndClearsOnCommit() {
+        var book = DraftBook()
+        book.togglePain(key: "set1")
+        #expect(book.hasPain("set1") && book.hasDraft(key: "set1"))
+        book.commit(key: "set1", kind: .prescribed)
+        #expect(!book.hasPain("set1"))
+        book.restore(key: "set2", weight: "100", reps: "8", rpe: 8, pain: true)
+        #expect(book.hasPain("set2"))
+    }
+
+    /// v1 §7: the new fields are optional and left out when empty, so
+    /// existing payloads (and older builds) are unaffected.
+    @Test func emptyV1FieldsAreNotEncoded() throws {
+        let p = Performed(reps: 8, load: "135", unit: .lb, durationSeconds: nil, distance: nil, rpe: "8",
+                          status: .done, note: nil)
+        let json = String(decoding: try JSONEncoder().encode(p), as: UTF8.self)
+        #expect(!json.contains("pain"))
+        var flagged = p
+        flagged.pain = true
+        #expect(String(decoding: try JSONEncoder().encode(flagged), as: UTF8.self).contains("\"pain\":true"))
+        let old = try JSONDecoder().decode(Performed.self, from: Data(json.utf8))
+        #expect(old.pain == nil, "an older payload decodes with no pain flag")
+    }
+
     @Test func undoRestoresTheRPE() {
         var book = DraftBook()
         book.restore(key: "set2", weight: "100", reps: "12", rpe: 9)

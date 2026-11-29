@@ -44,6 +44,7 @@ struct SessionDetailView: View {
     @State private var error: String?
     /// Each set's current RPE, read from the diary (Effort-Aware v0).
     @State private var rpeBySet: [UUID: Int] = [:]
+    @State private var painSets: Set<UUID> = []
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
 
@@ -112,7 +113,7 @@ struct SessionDetailView: View {
         .navigationTitle("Session")
         .task(id: store.revision) { reload() }
         .sheet(item: $editing) { s in
-            CorrectSetView(original: s, originalRPE: rpeBySet[s.eventId], unit: unit, timed: timed(s) ?? false) { performed in
+            CorrectSetView(original: s, originalRPE: rpeBySet[s.eventId], originalPain: painSets.contains(s.eventId), unit: unit, timed: timed(s) ?? false) { performed in
                 append(.setCorrected(SetCorrected(targetEventId: s.eventId, performed: performed)))
             }
         }
@@ -133,6 +134,7 @@ struct SessionDetailView: View {
         if let r = s.reps { parts.append("× \(r)") }
         if let d = s.durationSeconds { parts.append("\(d) sec") }
         if let rpe = rpeBySet[s.eventId] { parts.append("· " + RepsLeft.text(rpe: rpe)) }
+        if painSets.contains(s.eventId) { parts.append("· pain") }
         if s.kind == .warmup { parts.append("(warm-up)") }
         return Text(parts.joined(separator: " "))
             .foregroundStyle(s.kind == .warmup ? .secondary : .primary)
@@ -142,6 +144,7 @@ struct SessionDetailView: View {
     private func reload() {
         sets = (try? store.sets(in: sessionId)) ?? []
         rpeBySet = (try? store.rpe(for: sets.map(\.eventId))) ?? [:]
+        painSets = (try? store.painful(sets.map(\.eventId))) ?? []
         activities = (try? store.activities(in: sessionId)) ?? []
         if plan.isEmpty, let session = try? Projector.session(sessionId, in: store.context) {
             var cache: [UUID: Program] = [:]
@@ -161,6 +164,8 @@ struct CorrectSetView: View {
     /// The set's RPE before this correction. Kept unless the lifter changes it
     /// (Effort-Aware v0: a correction used to write `rpe: nil` and erase it).
     var originalRPE: Int? = nil
+    /// The set's pain flag before this correction (Effort-Aware v1 §6: kept).
+    var originalPain = false
     let unit: WeightUnit
     /// Reps or seconds; decided by the caller (E3 for skipped sets).
     let timed: Bool
@@ -169,6 +174,7 @@ struct CorrectSetView: View {
     @State private var weight = ""
     @State private var number = ""
     @State private var rpe: Int?
+    @State private var pain = false
     /// The unit the weight is typed in: the set's own unit, switchable
     /// (per-set unit, G5).
     @State private var entryUnit: WeightUnit = .kg
@@ -208,6 +214,7 @@ struct CorrectSetView: View {
                         .accessibilityIdentifier("correctRPEPicker")
                     }
                 }
+                Toggle("Pain", isOn: $pain).accessibilityIdentifier("correctPainToggle")
             }
             .navigationTitle("Correct set")
             .toolbar {
@@ -217,7 +224,8 @@ struct CorrectSetView: View {
                         let n = Int(number.trimmingCharacters(in: .whitespaces))
                         onSave(Performed(reps: timed ? nil : n, load: Weight(text: weight, unit: entryUnit)?.storageString,
                                          unit: entryUnit, durationSeconds: timed ? n : nil, distance: nil,
-                                         rpe: timed ? nil : rpe.map(String.init), status: .done, note: original.note))
+                                         rpe: timed ? nil : rpe.map(String.init), status: .done, note: original.note,
+                                         pain: pain ? true : nil))
                         dismiss()
                     }
                     .disabled(!canSave)
@@ -233,6 +241,7 @@ struct CorrectSetView: View {
                 }
                 number = (timed ? original.durationSeconds : original.reps).map(String.init) ?? ""
                 rpe = originalRPE
+                pain = originalPain
             }
         }
     }
