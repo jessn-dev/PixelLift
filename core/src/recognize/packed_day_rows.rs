@@ -19,6 +19,9 @@ use crate::grid::Sheet;
 use crate::model::{Count, Target};
 use crate::sheet_score::is_day_heading;
 
+/// Reads one row per day, with the day's exercises listed in one cell, one
+/// per line (`Squats – 3 × 12`). Import phase 1,
+/// `docs/designs/import_phase1_packed_day_rows.md`.
 pub struct PackedDayRowRecognizer;
 
 /// How many non-empty rows from the top are searched for the header.
@@ -80,10 +83,20 @@ pub fn find_header(sheet: &Sheet) -> Option<(u32, Vec<ColumnInfo>)> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackedLine {
     /// `Squats – 3 × 12`: a name and a prescription the grammar reads.
-    Exercise { name: String, prescription: String },
+    Exercise {
+        /// The exercise name.
+        name: String,
+        /// The prescription text, for the grammar.
+        prescription: String,
+    },
     /// A line with a digit that doesn't split or parse. It is kept as an
     /// exercise row, so the review screen shows it as unsure.
-    Unsure { name: String, prescription: String },
+    Unsure {
+        /// The text taken as the name.
+        name: String,
+        /// The rest of the line, possibly empty.
+        prescription: String,
+    },
     /// A line without any digit (`Rest`, `Light stretching if desired`).
     Note(String),
 }

@@ -3,6 +3,9 @@
 //! The public functions mirror the FFI table in the Epic 1 design. This crate
 //! has no UniFFI types, so it can be tested without the bindings.
 
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
+
 pub mod assemble;
 pub mod codec;
 pub mod diagnostics;
@@ -32,6 +35,16 @@ pub fn core_version() -> String {
 
 /// Full import: read the file, choose the sheet (or use `sheet_names`),
 /// recognize it and build the draft for the review screen.
+///
+/// # Errors
+///
+/// * [`CoreError::UnsupportedFileType`], [`CoreError::TooLarge`] or
+///   [`CoreError::NotASpreadsheet`] if the file can't be read.
+/// * [`CoreError::UnsupportedLayout`] if no recognizer accepts a selected
+///   sheet and the line-by-line fallback finds no exercise in it.
+/// * [`CoreError::NoProgramFound`] if there's no sheet, or no day with an
+///   exercise.
+/// * [`CoreError::Internal`] if a named sheet doesn't exist.
 pub fn parse_spreadsheet(
     bytes: &[u8],
     file_name: &str,
@@ -57,12 +70,38 @@ pub fn parse_spreadsheet(
         let sheet = workbook
             .sheet(name)
             .ok_or_else(|| CoreError::internal(format!("no sheet named '{name}'")))?;
-        let Some(recognizer) = recognize::registry().into_iter().find(|r| r.accepts(sheet)) else {
-            // The generic recognizer for other layouts is out of epic 1
-            // (round 3); until it exists, other layouts are refused.
-            return Err(CoreError::UnsupportedLayout {
-                detected: kind.as_str().into(),
-            });
+        // A known layout first; otherwise the line-by-line fallback (import
+        // phase 2). A sheet where even the fallback finds no exercise is
+        // refused.
+        let recognizer: Box<dyn recognize::Recognizer> = match recognize::registry()
+            .into_iter()
+            .find(|r| r.accepts(sheet))
+        {
+            Some(r) => r,
+            None if recognize::Recognizer::accepts(
+                &recognize::fallback::FallbackRecognizer,
+                sheet,
+            ) =>
+            {
+                report.push(
+                        Severity::Info,
+                        model::Src {
+                            sheet: name.clone(),
+                            row: None,
+                            col: None,
+                            raw: String::new(),
+                        },
+                        "",
+                        "This layout wasn't recognized, so PixelLift read it line by line. Check every row before saving.",
+                        None,
+                    );
+                Box::new(recognize::fallback::FallbackRecognizer)
+            }
+            None => {
+                return Err(CoreError::UnsupportedLayout {
+                    detected: kind.as_str().into(),
+                });
+            }
         };
         let rec = recognizer.recognize(sheet);
         recognizer_name = rec.recognizer.clone();
@@ -113,38 +152,86 @@ pub fn parse_spreadsheet(
 }
 
 /// Restores a draft saved by the app (`ImportDraft` as JSON, written by Rust).
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if the JSON isn't a draft.
 pub fn import_draft_from_json(json: &str) -> CoreResult<ImportDraft> {
     serde_json::from_str(json).map_err(|e| CoreError::internal(format!("draft JSON: {e}")))
 }
 
 /// The draft as JSON, for the app to save.
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if encoding fails, which would be a bug.
 pub fn import_draft_to_json(draft: &ImportDraft) -> CoreResult<String> {
     serde_json::to_string(draft).map_err(|e| CoreError::internal(format!("draft JSON: {e}")))
 }
 
+/// A live preview of an exercise cell for the row editor.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] if the cell is empty.
 pub fn preview_exercise_cell(text: &str) -> CoreResult<ExercisePreview> {
     preview::preview_exercise_cell(text)
 }
 
+/// A live preview of a prescription for the row editor.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] if the grammar can't read the text.
+///
+/// # Examples
+///
+/// ```
+/// let p = workout_core::preview_prescription("3x12").unwrap();
+/// assert_eq!(p.parsed.groups.len(), 1);
+/// ```
 pub fn preview_prescription(text: &str) -> CoreResult<PrescriptionPreview> {
     preview::preview_prescription(text)
 }
 
+/// Applies a review-screen quick button to one row (or two, for
+/// [`QuickAction::MergeWithNext`]). The returned rows parse again without error.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] if a row's text can't be read, or
+/// [`CoreError::Internal`] if no row is given or the action doesn't fit the
+/// rows (for example a merge without a next row).
 pub fn apply_quick_action(rows: Vec<RowText>, action: QuickAction) -> CoreResult<Vec<RowText>> {
     rewrite::apply_quick_action(rows, action)
 }
 
 /// Saves a version: re-parses every edited row and returns the program JSON.
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if `draft_json` isn't a draft, plus the errors of
+/// [`assemble::build_program`].
 pub fn build_program(draft_json: &str, rows: Vec<RowText>) -> CoreResult<BuiltProgram> {
     let draft = import_draft_from_json(draft_json)?;
     assemble::build_program(&draft, &rows)
 }
 
+/// Decodes stored program JSON (see [`codec::from_json`]).
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if the JSON isn't a program this build can read.
 pub fn program_from_json(json: &str) -> CoreResult<Program> {
     codec::from_json(json)
 }
 
 /// The prescription copy stored with each logged set.
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if the program JSON can't be read or `slot_ref`
+/// points at no slot.
 pub fn slot_snapshot_json(program_json: &str, slot_ref: SlotRef) -> CoreResult<String> {
     let program = codec::from_json(program_json)?;
     let slot = program
@@ -153,6 +240,12 @@ pub fn slot_snapshot_json(program_json: &str, slot_ref: SlotRef) -> CoreResult<S
     serde_json::to_string(slot).map_err(|e| CoreError::internal(format!("encode slot: {e}")))
 }
 
+/// The consent-only diagnostics bundle (see
+/// [`diagnostics::diagnostics_bundle`]).
+///
+/// # Errors
+///
+/// As [`diagnostics::diagnostics_bundle`].
 pub fn diagnostics_bundle(
     bytes: &[u8],
     file_name: &str,

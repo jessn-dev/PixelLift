@@ -215,8 +215,9 @@ final class SessionLoggingUITests: XCTestCase {
         let number = app.textFields["correctNumberField"]
         XCTAssertTrue(number.waitForExistence(timeout: 5))
         number.tap()
-        number.doubleTap()
-        number.typeText(XCUIKeyboardKey.delete.rawValue)
+        // Clear with delete keys: a double tap doesn't always select the text.
+        let current = (number.value as? String) ?? ""
+        number.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2))
         XCTAssertFalse(app.buttons["correctSaveButton"].isEnabled) // blank reps
         number.typeText("12")
         app.buttons["correctSaveButton"].tap()

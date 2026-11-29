@@ -45,8 +45,13 @@ fn training_sheet_is_preselected_over_the_workout_log() {
 #[test]
 fn workout_log_never_matches_the_personal_header() {
     let bytes = read_fixture(FILE);
-    let err = parse_spreadsheet(&bytes, "program.xlsx", Some(vec!["Workout Log".into()]));
-    assert!(matches!(err, Err(CoreError::UnsupportedLayout { .. })));
+    // Import phase 2: a sheet no recognizer accepts goes to the line-by-line
+    // fallback (or is refused if it has no exercise), never the header table.
+    match parse_spreadsheet(&bytes, "program.xlsx", Some(vec!["Workout Log".into()])) {
+        Err(CoreError::UnsupportedLayout { .. }) => {}
+        Ok(draft) => assert_eq!(draft.recognizer, "fallback"),
+        Err(e) => panic!("unexpected error {e:?}"),
+    }
 }
 
 #[test]
@@ -89,20 +94,70 @@ fn guidance_becomes_the_slot_note_and_actual_columns_are_reported_once() {
     assert_eq!(draft.report.count(Severity::Unreadable), 0);
 }
 
+/// Import phase 2 gate: layouts no recognizer accepts import through the
+/// line-by-line fallback with nothing lost; a sheet where it finds no
+/// exercise is still refused.
 #[test]
-fn liftvault_files_are_refused_with_unsupported_layout() {
-    for name in [
-        "8 Week Mass Building Hypertrophy Workout _ LiftVault.com.xlsx",
-        "Power Muscle Burn 5-Day Powerbuilding Split _ LiftVault.com.xlsx",
-        "Barbell Medicine Free Strongman Program _ LiftVault.com.xlsx",
+fn liftvault_files_import_through_the_fallback_with_nothing_lost() {
+    for (name, exercises) in [
+        (
+            "8 Week Mass Building Hypertrophy Workout _ LiftVault.com.xlsx",
+            27,
+        ),
+        (
+            "Power Muscle Burn 5-Day Powerbuilding Split _ LiftVault.com.xlsx",
+            22,
+        ),
     ] {
         let bytes = read_fixture(&format!("liftvault/{name}"));
-        let r = parse_spreadsheet(&bytes, name, None);
+        let draft =
+            parse_spreadsheet(&bytes, name, None).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(draft.recognizer, "fallback", "{name}");
+        let exercise_rows: Vec<_> = draft
+            .rows
+            .iter()
+            .filter(|r| r.kind == workout_core::RowKind::Exercise)
+            .collect();
+        assert_eq!(exercise_rows.len(), exercises, "{name}");
         assert!(
-            matches!(r, Err(CoreError::UnsupportedLayout { ref detected }) if detected == "xlsx"),
-            "{name}: {r:?}"
+            draft
+                .rows
+                .iter()
+                .all(|r| r.status == workout_core::RowStatus::Ok),
+            "{name}: every row reads"
         );
+        assert!(
+            draft
+                .report
+                .items
+                .iter()
+                .any(|i| i.message.contains("line by line")),
+            "{name}: the review screen says the layout wasn't recognized"
+        );
+        // Nothing lost: every non-empty row of the sheet is a draft row, or
+        // a day heading kept as a day's label.
+        let (_, workbook) = workout_core::reader::read(&bytes).unwrap();
+        let sheet = workbook.sheet(&draft.selected_sheets[0]).unwrap();
+        let labels: Vec<&str> = draft
+            .rows
+            .iter()
+            .filter(|r| r.kind == workout_core::RowKind::DayHeading)
+            .map(|r| r.exercise_text.as_str())
+            .collect();
+        for row in sheet.row_numbers() {
+            let first = &sheet.row(row)[0].text;
+            let kept = draft.rows.iter().any(|r| r.src.row == Some(row))
+                || labels.contains(&first.as_str());
+            assert!(kept, "{name}: row {row} ({first}) was dropped");
+        }
     }
+
+    let name = "Barbell Medicine Free Strongman Program _ LiftVault.com.xlsx";
+    let r = parse_spreadsheet(&read_fixture(&format!("liftvault/{name}")), name, None);
+    assert!(
+        matches!(r, Err(CoreError::UnsupportedLayout { ref detected }) if detected == "xlsx"),
+        "{name}: prescriptions like '6 reps @ RPE 6, 7, 8 (1 set each)' aren't read yet: {r:?}"
+    );
 }
 
 // --- Small generated sheets -------------------------------------------------
