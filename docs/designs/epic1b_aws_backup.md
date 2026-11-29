@@ -446,10 +446,12 @@ Also during the gate, none of which touch protected code:
 | M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Done from the CLI 2026-11-24 | Fail branch: package A, partition key = user-pool `sub` (see "Spike result"); spike stack destroyed |
 | Cognito pools in the data stack | Done 2026-11-24 | `backend/infra/data/cognito.tf` |
 | Apple sign-in triggers (pre sign-up, custom auth) | Done 2026-11-24; the pool has no users yet | `backend/crates/auth-triggers`, `backend/infra/code/auth_triggers.tf` |
-| M6.2 one-year signed upload and capacity check | **Open** | Server code and DynamoDB Local tests done |
+| M6.2 one-year signed upload and capacity check | **Open**: needs a signed-in device. Since `identity_mode = "cognito"`, a CLI call without a family member's ID token is refused, and a synthetic diary would bind the author's account (D7). The first backup from the author's iPhone is the practical check | Server code and DynamoDB Local tests done |
 | M6.3 drill with command-line traffic | Done 2026-11-24 (the kill-switch tests above) | `docs/runbooks/drill.md` |
 | Backup Lambda switched to `identity_mode = "cognito"` | Done 2026-11-27, after the author's first Sign in with Apple and joining `invited`. A CLI call now gets 403 `not_invited`; the 11 synthetic `test#` items are deleted | `backend/infra/code/terraform.tfvars`, `docs/runbooks/deploy.md` "Identity mode" |
-| App backup turned on (`BackupConfig.current`) | **Open**: stays `nil`, so the simulator's test diary is never uploaded (author, 2026-11-27) | `ios/WorkoutApp/WorkoutApp/Backup/BackupClient.swift` on the app branch |
+| App backup turned on (`BackupConfig.current`) | Done 2026-11-29 (author's decision): the endpoint is set, and uploading also needs the user's "Back up this iPhone" switch, off by default, so a simulator's test diary never backs up first (D7) | `Backup/BackupClient.swift`, `Backup/BackupController.swift` |
+| M6.4 app upload (sync triggers, status, Back up now) | Built 2026-11-29: `BackupController` syncs at launch, on becoming active, 5 s after a diary change, when the network returns and on Back up now, with `BackupBackoff` retries; the status is shown in Profile. Exit check (a backfill from the author's iPhone) is open | `Backup/BackupController.swift`, `Features/Profile/ProfileView.swift`, `WorkoutAppApp.swift` |
+| M6.5 restore (Restore from backup) | Built 2026-11-29: Settings › My data › Restore from backup downloads and checks every page (`RestorePlanner`), then uses the RESTORE confirmation and `EventStore.restore(from:)`. Exit check (G3 on a second device) is open | `Features/Settings/SettingsView.swift` |
 
 **After the M5 gate passes**
 

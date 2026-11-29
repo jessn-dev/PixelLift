@@ -16,46 +16,66 @@ use crate::recognize::{Recognition, RowRole};
 use crate::report::{ParseReport, Severity, where_text};
 use crate::sheet_score::SheetScore;
 
+/// What a [`DraftRow`] holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RowKind {
+    /// An exercise line with its prescription.
     Exercise,
+    /// A day heading such as "Day 1".
     DayHeading,
+    /// A section label inside a day, such as "Warm-up".
     SectionLabel,
+    /// A program note.
     Note,
 }
 
+/// Where a [`DraftRow`] came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
+    /// Read from the file.
     Parsed,
+    /// Added by the lifter on the review screen.
     Added,
 }
 
+/// How well a [`DraftRow`] was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RowStatus {
+    /// Read cleanly.
     Ok,
+    /// Read, but something needs a look (a warning).
     Unsure,
+    /// Couldn't be read; it must be fixed or acknowledged before saving.
     Unreadable,
 }
 
 /// One row of the review screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DraftRow {
+    /// A stable id for this row within the draft.
     pub row_id: u32,
+    /// The day the row belongs to, if any (0-based).
     pub day_index: Option<u32>,
+    /// The title of the block the row is in, if any.
     pub block_title: Option<String>,
+    /// What the row holds.
     pub kind: RowKind,
+    /// Whether it was read or added.
     pub origin: Origin,
+    /// Where the row came from.
     pub src: Src,
     /// For exercise rows the exercise cell; for other kinds, the row's text.
     pub exercise_text: String,
+    /// For exercise rows, the prescription text; empty for other kinds.
     pub prescription_text: String,
     /// The slot note (for example "Starting guidance" in a header table).
     pub note: Option<String>,
     /// For note rows: what kind of program note it is.
     pub note_kind: Option<NoteKind>,
+    /// How well the row was read.
     pub status: RowStatus,
 }
 
@@ -63,10 +83,15 @@ pub struct DraftRow {
 /// Rows created by a quick action have `row_id` 0; the app assigns a new id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowText {
+    /// The [`DraftRow::row_id`] this text belongs to, or 0 for a new row.
     pub row_id: u32,
+    /// What the row holds.
     pub kind: RowKind,
+    /// The exercise text (or the row's text for other kinds).
     pub exercise_text: String,
+    /// The prescription text.
     pub prescription_text: String,
+    /// True when the lifter acknowledged an unreadable row, so it's kept as text.
     pub acknowledged: bool,
 }
 
@@ -82,24 +107,41 @@ impl From<&DraftRow> for RowText {
     }
 }
 
+/// Everything the review screen needs: the program as read, its rows, which
+/// sheets were used and why, and the report of problems. Saved by the app as
+/// JSON ([`crate::import_draft_to_json`]) until the lifter saves the program.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportDraft {
+    /// The file name the lifter picked.
     pub source_file_name: String,
+    /// The file's SHA-256, in lowercase hex.
     pub source_sha256: String,
+    /// The spreadsheet format.
     pub file_kind: FileKind,
+    /// Every sheet with its score, best first ([`crate::sheet_score`]).
     pub sheet_ranking: Vec<SheetScore>,
+    /// The sheets the program was read from.
     pub selected_sheets: Vec<String>,
+    /// The name of the [`crate::recognize::Recognizer`] that read the sheet.
     pub recognizer: String,
+    /// The recognizer's confidence, from 0 to 1.
     pub confidence: f32,
+    /// The program as read.
     pub program: Program,
+    /// One row per review-screen line.
     pub rows: Vec<DraftRow>,
+    /// Everything skipped, unsure or unreadable.
     pub report: ParseReport,
 }
 
+/// A saved program version, ready for the app to store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BuiltProgram {
+    /// The program, as program JSON ([`crate::codec`]).
     pub program_json: String,
+    /// The [`ParseReport`] as JSON.
     pub report_json: String,
+    /// Each day's label, in order, for the app's day picker.
     pub day_labels: Vec<String>,
 }
 
@@ -291,13 +333,21 @@ pub fn parse_rest(text: &str) -> Rest {
 
 /// The result of building a program from rows.
 pub struct Built {
+    /// The program built from the rows.
     pub program: Program,
+    /// Problems found while parsing the rows.
     pub row_report: ParseReport,
+    /// The rows, with their status updated.
     pub rows: Vec<DraftRow>,
 }
 
 /// Builds the program from rows in order. Used by both the importer and
 /// `build_program`, so a saved version is parsed exactly like a fresh import.
+///
+/// # Errors
+///
+/// [`CoreError::NoProgramFound`] if no day has an exercise row. Rows the
+/// grammar can't read don't fail the build; they're reported.
 pub fn build_from_rows(sheet: &str, rows: &[DraftRow]) -> CoreResult<Built> {
     let mut report = ParseReport::default();
     let mut notes = Vec::new();
@@ -550,6 +600,11 @@ fn build_exercise_block(
 
 /// Rebuilds a program from the saved draft and the edited rows
 /// (review round 1 Item 1). Rows are matched to the draft by `row_id`.
+///
+/// # Errors
+///
+/// [`CoreError::NoProgramFound`] if the rows hold no day with an exercise, or
+/// [`CoreError::Internal`] if the program can't be encoded.
 pub fn build_program(draft: &ImportDraft, rows: &[RowText]) -> CoreResult<BuiltProgram> {
     let sheet = draft.selected_sheets.first().cloned().unwrap_or_default();
     let by_id: HashMap<u32, &DraftRow> = draft.rows.iter().map(|r| (r.row_id, r)).collect();

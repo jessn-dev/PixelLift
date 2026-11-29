@@ -22,6 +22,18 @@ struct Bundle<'a> {
     error: Option<CoreError>,
 }
 
+/// The SHA-256 of `bytes`, in lowercase hex.
+///
+/// # Examples
+///
+/// ```
+/// use workout_core::diagnostics::sha256_hex;
+///
+/// assert_eq!(
+///     sha256_hex(b""),
+///     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+/// );
+/// ```
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -29,6 +41,15 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The diagnostics bundle as JSON: the selected sheets' cells, what the
+/// recognizer saw, the draft or the error, and only the names of the other
+/// sheets. Built only with the lifter's consent.
+///
+/// # Errors
+///
+/// Whatever reading the file returns ([`CoreError::UnsupportedFileType`],
+/// [`CoreError::TooLarge`], [`CoreError::NotASpreadsheet`]), or
+/// [`CoreError::Internal`] if encoding fails.
 pub fn diagnostics_bundle(
     bytes: &[u8],
     file_name: &str,

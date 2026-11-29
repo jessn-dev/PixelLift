@@ -15,6 +15,8 @@ struct WorkoutAppApp: App {
     @State private var importer = ImportCoordinator()
     @State private var diaryCheck = DiaryCheckStatus()
     @State private var auth = AuthState()
+    @State private var backup = BackupController()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -46,9 +48,17 @@ struct WorkoutAppApp: App {
                     .environment(diaryCheck)
             }
             .environment(auth)
+            .environment(backup)
             .task {
                 if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
             }
+            // Backup (Epic 1b M6.4): on launch, on sign-in or sign-out, when
+            // the app becomes active, and a few seconds after the diary changes.
+            .task(id: auth.isSignedIn) { backup.update(store: store, signedIn: auth.isSignedIn) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await backup.syncNow() } }
+            }
+            .onChange(of: store.revision) { backup.diaryChanged() }
         }
         .modelContainer(container)
     }

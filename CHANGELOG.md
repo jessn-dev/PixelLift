@@ -25,6 +25,47 @@ All notable changes to this project are recorded here, newest first.
 * **Pain toggle:** next to the reps-left choices. It's saved as `Performed.pain` only when on, and corrections keep it (and can change it). It turns off heavier suggestions for that exercise today and next time, with a neutral note: "If pain continues, stop the exercise and get advice." History rows show "· pain".
 * **Data:** both new fields are optional and left out when empty, so existing payloads, older builds and the backup contract are unaffected.
 * **Tests:** `HeavierSuggestionTests` (CUJs 3-5, every condition, kg step) and `EffortTests` (pain draft, empty fields not encoded).
+#### Added (Epic 1b: backup turned on, M6.4 and M6.5; author's decision)
+
+* **Backup endpoint:** `BackupConfig.current` is the deployed Function URL in `us-east-2` (the code stack's `backup_url`).
+* **"Back up this iPhone":** a switch in Profile, off by default. The first device that backs up binds the account to its diary (D7), so the simulator's test diary must never back up first. Turn it on on the iPhone you train with.
+* **`BackupController` (M6.4):**
+    * Syncs at launch, when the app becomes active, 5 seconds after a diary change, when the network comes back, and on **Back up now**.
+    * Failed syncs retry with `BackupBackoff` (30 s doubling to 1 h). "Sign in again", "Not on the family list" and "Daily limit reached" wait for the user.
+    * Profile shows the status and the last backup time. The session screen never shows backup state.
+* **Restore from backup (M6.5):** Settings › My data, when signed in and the diary is empty. It downloads and checks every page (`RestorePlanner`), then uses the same RESTORE confirmation and restore as Restore from file.
+* **Still open:** M6.2's one-year upload and capacity check, and the M6.4 and M6.5 exit checks (a backfill from your iPhone, then the same history on a second device). They need a signed-in device.
+* **Tests:** `BackupControllerTests` (off by default, needs sign-in, turning off stops, the endpoint). 133 unit tests pass.
+#### Added (Universal Import phase 2: the fallback for unknown layouts)
+
+* **`FallbackRecognizer`** (`core/src/recognize/fallback.rs`) runs when no recognizer accepts a sheet. It reads the sheet line by line:
+    * A day heading starts a day, including `Day 1 | Squat | 3 | 12` on one row.
+    * An exercise is a name beside a prescription (`3x5`), a name beside sets and reps (`Bench | 4 | 8-10`, `Bench | Power | 2-4 | 3-5`, where the text between becomes the exercise's note), or a packed cell as in phase 1.
+    * Every other row is kept as a note. A heading with no exercises under it ("Day 4 - OFF") is kept as a note too.
+    * Exercises before any heading go in "Day 1".
+* **Review screen:** it says the layout wasn't recognized and asks to check every row. The parse report has the same line.
+* **Still refused:** only a sheet where the fallback finds no exercise. The message now says PixelLift couldn't find any exercises, and names the layouts it reads best.
+* **Grammar:** set ranges (`2-4sets 3-5 reps`, `2-4 sets 6-12`), which the canonical writer already produced. A rep range alone (`12-15 reps`) is still not a set count.
+* **Gate (phase 2):** "8 Week Mass Building" (27 exercises) and "Power Muscle Burn" (22), both refused before, now import with every row clean and nothing lost. "Barbell Medicine Free Strongman" is still refused: its prescriptions ("6 reps @ RPE 6, 7, 8 (1 set each)") aren't read yet.
+* **Tests:** 6 fallback unit tests, the gate test, and set-range grammar tests. 76 Rust tests pass.
+* **Flaky UI test fixed:** `testCorrectFinishedSetSurvivesRelaunch` clears the reps field with delete keys instead of a double tap, which didn't always select the text.
+
+#### Documentation (`core/` and `ffi/` rustdoc, the plan from 2026-11-27)
+
+* **Every public item is documented:** all 253 items in `workout-core` and all 212 in `workout-ffi`, to the conventions in `backend/README.md`. `ffi` mirror types copy the core docs. UniFFI copies them into the generated Swift file.
+* **`# Errors` sections** on every `CoreResult` function and every exported FFI function.
+* **Doc examples:** 9 new doctests (`Src::cell`, `SetGroup::new`, `Qty::exact`, `Sheet::new`, `sha256_hex`, `FileKind::as_str`, `parse_exercise_cell`, `parse_prescription`, `preview_prescription`), built from small in-memory values, not fixture files.
+* **Lints:** `#![warn(missing_docs)]` and `#![forbid(unsafe_code)]` in both crates. `forbid` accepts the UniFFI scaffolding, so no scoped allow was needed. The `ffi` crate docs state the FFI contract.
+* **Panics audit:** all indexing is guarded by length checks. One `expect` in `rewrite.rs` was removed, and the one `unreachable!` in `canonical.rs` now says why it can't be reached.
+* **CI:** the Rust job runs `cargo doc` with `RUSTDOCFLAGS=-D warnings`.
+* **Checks:** `cargo test --workspace` (69 pass, including the doctests), clippy, `scripts/build-xcframework.sh` and the iOS unit tests pass. Behavior is unchanged.
+#### Decided
+
+* **The M5 release gate is dropped** (author's decision). No path is frozen any more, and a TestFlight upload no longer starts a 2-week clock. The release workflow still writes the checksum inventory as a record of each build (`docs/ci.md`, `release.yml`, `scripts/checksum-inventory.sh`).
+
+#### Changed
+
+* **Unsupported-layout message:** it now explains both supported layouts: the header table (Day, Exercise, Sets, Reps) and one row per day with the exercises in one cell ("Day 1 | Squats – 3 × 12"). `CoreBridgeTests` checks both.
 
 #### Documentation
 

@@ -10,16 +10,25 @@ use thiserror::Error;
 pub enum CoreError {
     /// A file type epic 1 never reads, for example a PDF.
     #[error("unsupported file type: {detected}")]
-    UnsupportedFileType { detected: String },
+    UnsupportedFileType {
+        /// The type that was detected, for example "pdf".
+        detected: String,
+    },
 
     /// A readable spreadsheet whose layout no recognizer accepts,
     /// for example a LiftVault `.xlsx` (round 2 amendment A1).
     #[error("unsupported layout in {detected} file")]
-    UnsupportedLayout { detected: String },
+    UnsupportedLayout {
+        /// The spreadsheet format, for example "xlsx".
+        detected: String,
+    },
 
     /// The file, its zip entry count or its uncompressed size is over a limit.
     #[error("file too large (limit {limit_bytes} bytes)")]
-    TooLarge { limit_bytes: u64 },
+    TooLarge {
+        /// The limit that was exceeded, in bytes.
+        limit_bytes: u64,
+    },
 
     /// Not a zip-based spreadsheet, or damaged.
     #[error("not a spreadsheet")]
@@ -32,11 +41,19 @@ pub enum CoreError {
     /// Text in the row editor that the grammar can't read.
     /// `position` is a byte offset into the text that was parsed.
     #[error("invalid text at {position}: {message}")]
-    InvalidText { position: u32, message: String },
+    InvalidText {
+        /// Byte offset into the parsed text.
+        position: u32,
+        /// What's wrong.
+        message: String,
+    },
 
     /// A bug, including a caught panic in the FFI layer.
     #[error("internal error: {message}")]
-    Internal { message: String },
+    Internal {
+        /// What went wrong.
+        message: String,
+    },
 }
 
 impl CoreError {
@@ -54,4 +71,5 @@ impl CoreError {
     }
 }
 
+/// The result type of every public core function.
 pub type CoreResult<T> = Result<T, CoreError>;

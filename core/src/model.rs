@@ -7,13 +7,28 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// An added row has no row or column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Src {
+    /// The sheet's name.
     pub sheet: String,
+    /// The 1-based row, or `None` for a row the lifter added.
     pub row: Option<u32>,
+    /// The 1-based column, or `None` for a row the lifter added.
     pub col: Option<u32>,
+    /// The cell's raw text, as read.
     pub raw: String,
 }
 
 impl Src {
+    /// A source pointing at one cell.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use workout_core::model::Src;
+    ///
+    /// let src = Src::cell("Plan", 2, 3, "3x12");
+    /// assert_eq!(src.row, Some(2));
+    /// assert_eq!(src.raw, "3x12");
+    /// ```
     pub fn cell(sheet: &str, row: u32, col: u32, raw: &str) -> Self {
         Src {
             sheet: sheet.to_string(),
@@ -24,51 +39,87 @@ impl Src {
     }
 }
 
+/// A whole workout program: notes, a default rest, and one or more week
+/// templates of days. Serialized as the program JSON the app stores
+/// (`codec`), with `schema_version` for forward compatibility.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Program {
+    /// The program JSON schema version (`crate::codec`).
     pub schema_version: u32,
+    /// The program's title, if the sheet has one.
     pub title: Option<String>,
+    /// Program-wide notes: rest rules, warm-ups, banners and other text that
+    /// isn't an exercise (nothing is dropped).
     pub notes: Vec<Note>,
+    /// The rest between sets when a block doesn't give one.
     pub default_rest: Option<Rest>,
+    /// Week templates. Each covers a [`WeekRange`].
     pub weeks: Vec<WeekTemplate>,
+    /// Where the program came from, if known.
     pub src: Option<Src>,
 }
 
+/// What a [`Note`] is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteKind {
+    /// A rule about rest between sets.
     RestRule,
+    /// Warm-up instructions.
     WarmUp,
+    /// A banner or heading line.
     Banner,
+    /// The program's title line.
     Title,
+    /// Any other text.
     Other,
 }
 
+/// Text that belongs to the program but not to one exercise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Note {
+    /// What the note is about.
     pub kind: NoteKind,
+    /// The note's text.
     pub text: String,
+    /// Where the note came from.
     pub src: Src,
 }
 
+/// The days that apply to a range of weeks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WeekTemplate {
+    /// The weeks this template covers.
     pub applies_to: WeekRange,
+    /// The days, in order.
     pub days: Vec<Day>,
 }
 
+/// The weeks a [`WeekTemplate`] covers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WeekRange {
+    /// Every week: the template repeats with no end.
     Open,
-    Range { lo: u32, hi: u32 },
+    /// Weeks `lo` to `hi`, inclusive, 1-based.
+    Range {
+        /// The first week.
+        lo: u32,
+        /// The last week.
+        hi: u32,
+    },
 }
 
+/// One day of a week template.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Day {
+    /// The day's label, for example "Day 1 · Full Body".
     pub label: String,
+    /// True for a rest day.
     pub rest_day: bool,
+    /// The day's blocks, in order.
     pub blocks: Vec<Block>,
+    /// Where the day came from.
     pub src: Src,
 }
 
@@ -76,16 +127,26 @@ pub struct Day {
 /// (2) or giant set (3+). Unknown kinds from newer documents are kept.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
+    /// Exercises done together: one slot is a straight set, two a superset,
+    /// three or more a giant set.
     Exercises {
+        /// The block's title, if any.
         title: Option<String>,
+        /// The exercise slots.
         slots: Vec<Slot>,
+        /// The rest after the block, if given.
         rest: Option<Rest>,
     },
+    /// Text kept as written because it couldn't be read as exercises.
     Raw {
+        /// The text.
         text: String,
     },
+    /// A block kind from a newer schema, kept so it survives a round trip.
     Unknown {
+        /// The unknown `kind` value.
         kind: String,
+        /// The block's JSON, written back unchanged.
         raw: serde_json::Value,
     },
 }
@@ -144,29 +205,54 @@ impl<'de> Deserialize<'de> for Block {
     }
 }
 
+/// An exercise name, as written in the program.
 pub type ExerciseName = String;
 
+/// One exercise line in a block, with its set groups.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Slot {
     /// Exercise name alternatives. Always exactly 1 in epic 1.
     pub options: Vec<ExerciseName>,
+    /// The set groups, for example a top set then back-off sets.
     pub sets: Vec<SetGroup>,
+    /// A note for this exercise, if any.
     pub note: Option<String>,
+    /// Where the slot came from.
     pub src: Src,
 }
 
+/// A number of sets that share a target, for example "3 sets of 12".
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetGroup {
+    /// How many sets.
     pub count: Count,
+    /// What each set aims for: reps, seconds, distance or failure.
     pub target: Target,
+    /// True when the target is per side ("each leg").
     pub per_side: bool,
+    /// The prescribed effort, if any.
     pub intensity: Option<Intensity>,
+    /// A label such as "top set", if any.
     pub label: Option<String>,
+    /// A technique such as a drop set, if any.
     pub technique: Option<Technique>,
+    /// Where the group came from, if known.
     pub src: Option<Src>,
 }
 
 impl SetGroup {
+    /// A group with only a count and a target: not per side, with no
+    /// intensity, label, technique or source.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use workout_core::model::{Count, Qty, SetGroup, Target};
+    ///
+    /// let g = SetGroup::new(Count::Exact { n: 3 }, Target::Reps(Qty::exact(12)));
+    /// assert!(!g.per_side);
+    /// assert!(!g.is_drop_set());
+    /// ```
     pub fn new(count: Count, target: Target) -> Self {
         SetGroup {
             count,
@@ -179,6 +265,7 @@ impl SetGroup {
         }
     }
 
+    /// True when the group's technique is a drop set.
     pub fn is_drop_set(&self) -> bool {
         matches!(
             self.technique,
@@ -190,96 +277,169 @@ impl SetGroup {
     }
 }
 
+/// How many sets a [`SetGroup`] has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Count {
-    Exact { n: u32 },
-    Range { lo: u32, hi: u32 },
+    /// Exactly `n` sets.
+    Exact {
+        /// The number of sets.
+        n: u32,
+    },
+    /// Between `lo` and `hi` sets, inclusive.
+    Range {
+        /// The fewest sets.
+        lo: u32,
+        /// The most sets.
+        hi: u32,
+    },
+    /// Not given: as many as the lifter chooses.
     Open,
 }
 
+/// A number or an inclusive range of numbers. `lo == hi` for one number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Qty {
+    /// The low end.
     pub lo: u32,
+    /// The high end (equal to `lo` for one number).
     pub hi: u32,
 }
 
 impl Qty {
+    /// One number.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use workout_core::model::Qty;
+    ///
+    /// assert_eq!(Qty::exact(12), Qty::range(12, 12));
+    /// ```
     pub fn exact(n: u32) -> Self {
         Qty { lo: n, hi: n }
     }
+    /// An inclusive range.
     pub fn range(lo: u32, hi: u32) -> Self {
         Qty { lo, hi }
     }
 }
 
+/// What each set of a [`SetGroup`] aims for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
+    /// Reps per set.
     Reps(Qty),
+    /// Reps in total across the sets.
     TotalReps(Qty),
+    /// As many reps as possible.
     Failure,
+    /// Seconds per set.
     Seconds(Qty),
-    Distance { qty: Qty, unit: Unit },
+    /// A distance per set.
+    Distance {
+        /// How far.
+        qty: Qty,
+        /// The unit of `qty`.
+        unit: Unit,
+    },
+    /// No target given.
     None,
-    Unparsed { text: String },
+    /// Text that couldn't be read as a target, kept as written.
+    Unparsed {
+        /// The text as written.
+        text: String,
+    },
 }
 
+/// A distance unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
+    /// Meters.
     M,
+    /// Kilometers.
     Km,
+    /// Feet.
     Ft,
+    /// Yards.
     Yd,
+    /// Miles.
     Mi,
 }
 
+/// The prescribed effort of a [`SetGroup`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Intensity {
+    /// Rate of perceived exertion (RPE).
     Rpe(Qty),
+    /// A percentage of maximum effort.
     PercentEffort(Qty),
 }
 
+/// Which sets of a group a [`Technique`] applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppliesTo {
+    /// Every set.
     AllSets,
+    /// Only the last set.
     LastSet,
 }
 
+/// A training technique on a set group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Technique {
+    /// Which sets it applies to.
     pub applies_to: AppliesTo,
+    /// The technique.
     pub kind: TechniqueKind,
 }
 
+/// The kind of [`Technique`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TechniqueKind {
+    /// A drop set: lower the weight and keep going.
     DropSet,
+    /// Rest-pause: short rests inside the set.
     RestPause,
+    /// Slow negatives.
     Negatives,
-    Other { text: String },
+    /// Any other technique, as written.
+    Other {
+        /// The technique as written.
+        text: String,
+    },
 }
 
+/// A rest between sets or after a block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rest {
+    /// The rest in seconds, if it could be read.
     pub seconds: Option<u32>,
+    /// The rest as written.
     pub raw: String,
 }
 
 /// Points at one slot inside one program version (review round 1 Item 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotRef {
+    /// The week template's index.
     pub week_template: u32,
+    /// The day's index in the week template.
     pub day: u32,
+    /// The block's index in the day.
     pub block: u32,
+    /// The slot's index in the block.
     pub slot: u32,
 }
 
 impl Program {
+    /// The slot a [`SlotRef`] points at, or `None` if any index is out of
+    /// range or the block isn't an `Exercises` block.
     pub fn slot(&self, r: SlotRef) -> Option<&Slot> {
         let day = self
             .weeks

@@ -10,6 +10,8 @@ struct SettingsView: View {
     @AppStorage(ActivityGoal.key) private var activityGoal = ActivityGoal.defaultMinutes
     @State private var exportURL: URL?
     @Environment(AuthState.self) private var auth
+    @Environment(BackupController.self) private var backup
+    @State private var downloading = false
     @State private var showSignIn = false
     @State private var showRestorePicker = false
     @State private var pendingRestore: DiaryFile?
@@ -97,6 +99,11 @@ struct SettingsView: View {
                 Button("Export my data") { export() }
                 Button("Restore from file") { showRestorePicker = true }
                     .disabled(!storeEmpty)
+                if auth.isSignedIn, backup.isConfigured {
+                    Button(downloading ? "Downloading backup…" : "Restore from backup") { downloadBackup() }
+                        .disabled(!storeEmpty || downloading)
+                        .accessibilityIdentifier("restoreFromBackupButton")
+                }
             }
             Section("About") {
                 LabeledContent("App", value: appVersion)
@@ -192,6 +199,22 @@ struct SettingsView: View {
             pendingRestore = file
         } catch {
             message = "Restore failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Restore from backup (M6.5): download and check every page, then the
+    /// same RESTORE confirmation and restore as Restore from file.
+    private func downloadBackup() {
+        downloading = true
+        Task {
+            defer { downloading = false }
+            do {
+                let file = try await backup.downloadForRestore(appVersion: appVersion)
+                confirmText = ""
+                pendingRestore = file
+            } catch {
+                message = "Restore failed: \(error.localizedDescription)"
+            }
         }
     }
 
