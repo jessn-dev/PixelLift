@@ -9,7 +9,7 @@ final class SessionLoggingUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-reset-store", "-weightUnit", "lb"]
+        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "lb"]
         app.launch()
         app.buttons["loadFixtureButton"].tap()
         XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 15))
@@ -43,7 +43,9 @@ final class SessionLoggingUITests: XCTestCase {
             field.doubleTap() // selects the number, so typing replaces it
         }
         field.typeText(text)
-        app.buttons["keyboardDoneButton"].tap()
+        // Close the number pad by tapping outside the fields (no Done bar).
+        app.staticTexts["nowExercise"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, text)
     }
 
@@ -149,7 +151,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["allSetsButton"].waitForHittable())
 
         app.terminate()
-        app.launchArguments = ["-weightUnit", "lb"]
+        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         app.buttons["resumeButton"].tap()
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
@@ -186,7 +188,7 @@ final class SessionLoggingUITests: XCTestCase {
 
         // Relaunch without -reset-store (the unit is pinned so values read the same).
         app.terminate()
-        app.launchArguments = ["-weightUnit", "lb"]
+        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         XCTAssertTrue(app.staticTexts["focusCard"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["focusCard"].label, summary)
@@ -220,7 +222,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["restoredBanner"].waitForExistence(timeout: 5))
 
         app.terminate()
-        app.launchArguments = ["-weightUnit", "lb"]
+        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         let resume = app.buttons["resumeButton"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
@@ -260,10 +262,15 @@ final class DiaryCheckUITests: XCTestCase {
     func testLaunchCheckShowsMatchInSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-reset-store", "-enable-diary-check"]
+        app.launchArguments = ["-skip-sign-in", "-reset-store", "-enable-diary-check"]
         app.launch()
         app.buttons["Settings"].tap()
         let status = app.staticTexts["diaryCheckStatus"]
+        // The Account section pushes the diary check below the fold, and the
+        // list only builds rows on screen: scroll until it appears.
+        for _ in 0..<6 where !status.waitForExistence(timeout: 2) {
+            app.swipeUp()
+        }
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertTrue(status.waitForLabel(containing: "Match"), status.label)
     }

@@ -88,3 +88,10 @@ func fixtureProgramJson() async throws -> (json: String, labels: [String]) {
     let built = try await CoreBridge.build(draftJson: draft.draftJson, rows: CoreBridge.rowTexts(draft))
     return (built.programJson, built.dayLabels)
 }
+
+/// A fresh, empty temporary directory.
+func tempDir() -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: "t-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
