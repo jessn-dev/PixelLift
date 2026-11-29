@@ -11,6 +11,21 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-28
 
+#### Added (Universal Import: review, direction and phase 1 design; documentation only)
+
+* **Universal Import PRD** (pasted by the author) saved as `docs/Universal Import/universal_import_prd.md`, and reviewed with EGM stages 5-8, using the Epic 1 design and the importer RFC as background.
+    * The reports are in `docs/reviews/universal_import/`. Verdict: the direction is right, but split and re-scope. Most of the pipeline already exists, and the tester's file needs one recognizer.
+    * The author answered Q1-Q10 (all recommended options, plus CSV considered and websites as a later phase), and added the principle "format-independent, not template-dependent".
+* **`docs/designs/universal_import_direction.md`:** the principle, ten decisions and six phases:
+    * the decisions: deterministic recognizers with no AI; the existing program model; nothing silently discarded; the original file not kept; scheduling, progression and records out of import
+    * the phases: 1, packed day rows; 2, an editable-text fallback; 3, more spreadsheet layouts plus `.xls` and CSV; 4, text PDF; 5, scans and photos with on-device OCR; 6, websites
+* **`docs/designs/import_phase1_packed_day_rows.md`:** a `PackedDayRowRecognizer` for one row per day with exercises packed in a cell (the tester's `12_day_workout_program.xlsx`).
+    * Cells are split on the raw text, at the last spaced separator whose right side parses.
+    * The grammar gains `N × M` and per-side phrases. It was checked on 2026-11-28 that today these fail, while "20 min" already parses.
+    * Sheet ranking goes through the registry, and nothing is dropped.
+    * Gated on a synthetic fixture, with no change to existing snapshots and no recognizer overlap.
+    * Built on a branch, and merged after the M5 gate.
+
 #### Fixed (TestFlight feedback)
 
 * **Import of an unsupported layout now says which layout works.** An external tester's `12_day_workout_program.xlsx` (one row per day, with all of a day's exercises in one cell) was refused with "This file's layout isn't supported yet. Support is planned." The new message: "...PixelLift reads a table with a header row (Day, Exercise, Sets, Reps) and one exercise per row, for example: Day 1 | Squats | 3 | 12. Other layouts are planned."
