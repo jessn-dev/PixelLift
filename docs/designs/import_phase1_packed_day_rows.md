@@ -147,8 +147,8 @@ Built and tested. It differs from the plan above in three places:
 
 ## Open Questions
 
-2.  **Timed lines without a set count.** Should a line like "Brisk walking – 20 min" import as 1 set of 20 minutes, instead of being marked unsure for review? Today's rule (unsure) asks every time. One set would be a reasonable default for a single continuous bout, but it's an interpretation. The author decides.
 1.  **The "Guidelines" sheet.** Its seven lines (warm-up, rest between sets, stop if you feel pain) are useful advice. Phase 1 leaves unselected sheets out, as today. Should a later phase import a text-only sheet as program notes? The author decides when phase 3 is designed.
+2.  **Timed lines without a set count.** Should a line like "Brisk walking – 20 min" import as 1 set of 20 minutes, instead of being marked unsure for review? Today's rule (unsure) asks every time. One set would be a reasonable default for a single continuous bout, but it's an interpretation. The author decides.
 
 ## Detailed Implementation Plan
 
