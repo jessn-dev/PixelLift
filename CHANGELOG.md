@@ -11,6 +11,11 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Checked
+
+* **D15 cost check:** Cost Explorer, 2026-11-01 to 2026-11-29, grouped by Service, with Charge type excluding Credit. Refund isn't offered because the account has none. The total is $0.00 across all 10 services, so D15 ($0.00 per service, credits excluded) is met. Recorded in `docs/designs/epic1b_aws_backup.md`.
+* **Tests on `main` after the merges:** 76 Rust tests pass, and 150 of 152 iOS tests. The two failures were relaunch UI tests (a keyboard that didn't appear, and a simulator "signal kill"); both passed when re-run.
+
 #### Added (Effort-Aware v1, `docs/designs/effort_aware_set_suggestions.md` §4-§6; author's decision to build now)
 
 * **Readiness check:** "How do you feel today? Low · Normal · High · Skip" above the NOW card when a planned session starts. It never blocks logging, and it disappears after a choice or the first logged set. It's saved on the session's first set (`SetLogged.readiness`). Only Low changes anything: it holds back heavier suggestions.

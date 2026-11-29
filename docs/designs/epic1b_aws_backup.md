@@ -442,7 +442,7 @@ Also during the gate, none of which touch protected code:
 | Apply the data and code stacks | Done 2026-11-24 | `backend/infra/`, `backend/scripts/deploy-code.sh`, `docs/runbooks/deploy.md` |
 | Signed test request, head and restore calls | Done 2026-11-24 (smoke test) | `backend/scripts/signed-call.sh` |
 | Kill-switch tests (idle, alarm path, full cycle, deploy while killed) | Done 2026-11-24, all passed | `docs/runbooks/drill.md`, "Results" |
-| $0.00 check in Cost Explorer | **Open** | `docs/runbooks/account-setup.md` step 4 |
+| $0.00 check in Cost Explorer | Done 2026-11-29: November 1-29, grouped by Service, Charge type excluding Credit (Refund isn't offered: the account has none): total $0.00 across all 10 services (S3, Secrets Manager, Glue, KMS, Lambda, Cognito, DynamoDB, SNS, SQS, CloudWatch). Cost Explorer shows cents, so sub-cent usage can't be seen | `docs/runbooks/account-setup.md` step 4 |
 | M6.1 identity spike (Cognito pools, echo Lambda, 403 checkpoints) | Done from the CLI 2026-11-24 | Fail branch: package A, partition key = user-pool `sub` (see "Spike result"); spike stack destroyed |
 | Cognito pools in the data stack | Done 2026-11-24 | `backend/infra/data/cognito.tf` |
 | Apple sign-in triggers (pre sign-up, custom auth) | Done 2026-11-24; the pool has no users yet | `backend/crates/auth-triggers`, `backend/infra/code/auth_triggers.tf` |
