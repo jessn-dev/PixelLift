@@ -40,7 +40,8 @@ pub fn core_version() -> String {
 ///
 /// * [`CoreError::UnsupportedFileType`], [`CoreError::TooLarge`] or
 ///   [`CoreError::NotASpreadsheet`] if the file can't be read.
-/// * [`CoreError::UnsupportedLayout`] if no recognizer accepts a selected sheet.
+/// * [`CoreError::UnsupportedLayout`] if no recognizer accepts a selected
+///   sheet and the line-by-line fallback finds no exercise in it.
 /// * [`CoreError::NoProgramFound`] if there's no sheet, or no day with an
 ///   exercise.
 /// * [`CoreError::Internal`] if a named sheet doesn't exist.
@@ -69,12 +70,38 @@ pub fn parse_spreadsheet(
         let sheet = workbook
             .sheet(name)
             .ok_or_else(|| CoreError::internal(format!("no sheet named '{name}'")))?;
-        let Some(recognizer) = recognize::registry().into_iter().find(|r| r.accepts(sheet)) else {
-            // The generic recognizer for other layouts is out of epic 1
-            // (round 3); until it exists, other layouts are refused.
-            return Err(CoreError::UnsupportedLayout {
-                detected: kind.as_str().into(),
-            });
+        // A known layout first; otherwise the line-by-line fallback (import
+        // phase 2). A sheet where even the fallback finds no exercise is
+        // refused.
+        let recognizer: Box<dyn recognize::Recognizer> = match recognize::registry()
+            .into_iter()
+            .find(|r| r.accepts(sheet))
+        {
+            Some(r) => r,
+            None if recognize::Recognizer::accepts(
+                &recognize::fallback::FallbackRecognizer,
+                sheet,
+            ) =>
+            {
+                report.push(
+                        Severity::Info,
+                        model::Src {
+                            sheet: name.clone(),
+                            row: None,
+                            col: None,
+                            raw: String::new(),
+                        },
+                        "",
+                        "This layout wasn't recognized, so PixelLift read it line by line. Check every row before saving.",
+                        None,
+                    );
+                Box::new(recognize::fallback::FallbackRecognizer)
+            }
+            None => {
+                return Err(CoreError::UnsupportedLayout {
+                    detected: kind.as_str().into(),
+                });
+            }
         };
         let rec = recognizer.recognize(sheet);
         recognizer_name = rec.recognizer.clone();

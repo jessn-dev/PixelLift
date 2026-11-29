@@ -45,7 +45,8 @@ enum Body {
 }
 
 struct Raw {
-    sets: Option<u32>,
+    /// The set count, or `(lo, hi)` for a range such as `2-4sets`.
+    sets: Option<(u32, u32)>,
     body: Option<(Body, Option<TargetUnit>)>,
     /// `each leg`, `per side` and similar after the target (import phase 1).
     per_side: bool,
@@ -56,12 +57,17 @@ fn uint(i: &mut &str) -> ModalResult<u32> {
     digit1.try_map(str::parse::<u32>).parse_next(i)
 }
 
-fn sets_part(i: &mut &str) -> ModalResult<u32> {
+fn sets_part(i: &mut &str) -> ModalResult<(u32, u32)> {
     alt((
-        terminated(uint, (space0, alt(("sets", "set")))),
+        // `3sets`, `3 sets`, and a range `2-4sets` (canonical text writes it).
+        terminated(
+            (uint, opt(preceded((space0, '-', space0), uint))),
+            (space0, alt(("sets", "set"))),
+        )
+        .map(|(lo, hi)| (lo, hi.unwrap_or(lo))),
         // `3 × 12`, `3 x 12`, `3x12` (import phase 1): a digit must follow, so
         // a name like `Box jump` is never read as a set count.
-        terminated(uint, (space0, alt(('\u{00D7}', 'x')), space0, peek(digit1))),
+        terminated(uint, (space0, alt(('\u{00D7}', 'x')), space0, peek(digit1))).map(|n| (n, n)),
     ))
     .parse_next(i)
 }
@@ -188,8 +194,15 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
     }
 
     let count = match raw.sets {
-        Some(0) => return Err(CoreError::invalid(0, "the set count can't be 0")),
-        Some(n) => Count::Exact { n },
+        Some((0, _)) => return Err(CoreError::invalid(0, "the set count can't be 0")),
+        Some((lo, hi)) if hi < lo => {
+            return Err(CoreError::invalid(
+                0,
+                format!("the set range {lo}-{hi} goes down"),
+            ));
+        }
+        Some((n, hi)) if n == hi => Count::Exact { n },
+        Some((lo, hi)) => Count::Range { lo, hi },
         None => Count::Open,
     };
     let mut warnings = Vec::new();
@@ -217,7 +230,7 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
                     groups.push(SetGroup::new(count, target(lo, hi)));
                 }
                 Body::List(list) => {
-                    if let Some(n) = raw.sets
+                    if let Some((n, _)) = raw.sets
                         && n as usize != list.len()
                     {
                         warnings.push(Warning {
@@ -263,6 +276,26 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_set_range_reads_and_round_trips() {
+        let p = parse_prescription("2-4sets 3-5 reps").unwrap();
+        assert_eq!(p.groups[0].count, Count::Range { lo: 2, hi: 4 });
+        assert_eq!(p.groups[0].target, Target::Reps(Qty::range(3, 5)));
+        assert_eq!(
+            parse_prescription("2-4 sets 6-12").unwrap().groups[0].count,
+            Count::Range { lo: 2, hi: 4 }
+        );
+        assert!(
+            parse_prescription("4-2sets 5").is_err(),
+            "a range that goes down"
+        );
+        // A rep range alone still isn't a set count.
+        assert_eq!(
+            parse_prescription("12-15 reps").unwrap().groups[0].count,
+            Count::Open
+        );
+    }
+
     use super::*;
 
     fn reps(lo: u32, hi: u32) -> Target {

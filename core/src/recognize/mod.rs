@@ -3,6 +3,7 @@
 //! A recognizer decides what each row and column of a sheet means. It does not
 //! parse prescriptions; the assembler runs the grammar on the texts it returns.
 
+pub mod fallback;
 pub mod header_table;
 pub mod packed_day_rows;
 
