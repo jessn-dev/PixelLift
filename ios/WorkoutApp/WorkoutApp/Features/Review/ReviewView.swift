@@ -27,6 +27,15 @@ struct ReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gutter) {
                 if let error { Text(error).foregroundStyle(Theme.red).glassCard() }
+                if let draft, draft.recognizer == "fallback" {
+                    // Import phase 2: a layout no recognizer knows, read line by line.
+                    Label("This layout wasn't recognized, so PixelLift read it line by line. Check every row before saving: exercises, sets and reps, and the day each one is in.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.orange)
+                        .glassCard()
+                        .accessibilityIdentifier("fallbackNotice")
+                }
                 if let draft, let file { summaryCard(draft, file) }
                 ForEach(dayGroups, id: \.headingIndex) { group in dayCard(group) }
                 if let draft { reportCard(draft) }

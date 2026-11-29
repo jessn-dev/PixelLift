@@ -44,13 +44,13 @@ A trainer might send an Excel spreadsheet, a PDF or a photo of a handwritten wor
 | Phase | Scope | Gate | Status |
 | :--- | :--- | :--- | :--- |
 | **1** | One row per day with exercises packed in a cell (the TestFlight tester's file); `N × M` notation; sheet ranking through the recognizer list | [Phase 1 design](./import_phase1_packed_day_rows.md) | Designed 2026-11-28; built on a branch, merged after the M5 gate |
-| **2** | Fallback for unknown layouts: the draft as editable program text (day headings, one line per exercise), seeded from the file's cells; a partial import keeps unreadable parts as raw rows | A refused fixture imports through the text with nothing lost | Direction only |
+| **2** | Fallback for unknown layouts: the draft as editable program text (day headings, one line per exercise), seeded from the file's cells; a partial import keeps unreadable parts as raw rows | A refused fixture imports through the text with nothing lost | **Built 2026-11-29** (`core/src/recognize/fallback.rs`): two LiftVault files that were refused now import with nothing lost (the gate test in `core/tests/personal_xlsx.rs`); a sheet with no readable exercise is still refused. The grammar also reads set ranges (`2-4sets 3-5 reps`) |
 | **3** | More spreadsheet layouts (`.xlsx`, `.ods`), one recognizer and fixture at a time; legacy `.xls` (`calamine` already reads it; needs file-type detection); CSV through a small grid adapter | One fixture and gate per layout | Direction only |
 | **4** | PDFs with a text layer. Decide here whether the PDF reader produces the same cell grid, or needs a richer located-text form | Gated on fixtures | Direction only |
 | **5** | Scanned PDFs and photos, through on-device text recognition (Apple Vision, offline). Confidence and plausibility signals live here (for example "4 × 68" flagged) | Gated on fixtures | Direction only |
 | **6** | Website URLs. Needs its own design: a network, fetch limits, content extraction, login walls and the legal position | Its own design | Direction only |
 
-**Until phase 2 ships:** unknown layouts are refused with the message that explains the supported table (PR #18), plus the diagnostics export.
+**Since phase 2 (2026-11-29):** unknown layouts are read line by line, and the review screen says so. Only a sheet with no readable exercise is refused, with the message that explains the layouts PixelLift reads best.
 
 ## Not part of import
 

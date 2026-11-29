@@ -30,6 +30,7 @@ struct CoreBridgeTests {
         #expect(e.message.contains("(Day, Exercise, Sets, Reps)"))
         #expect(e.message.contains("one row per day"), "both supported layouts are explained")
         #expect(e.message.contains("one exercise per row"))
+        #expect(e.message.contains("couldn't find any exercises"), "import phase 2: refused only when nothing reads")
         #expect(!e.offerDiagnostics)
     }
 
