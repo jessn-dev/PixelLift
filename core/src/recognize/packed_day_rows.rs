@@ -16,6 +16,7 @@ use super::header_table::header_key;
 use super::{ColumnInfo, ColumnRole, Recognition, RecognizedRow, Recognizer, RowRole};
 use crate::grammar::parse_prescription;
 use crate::grid::Sheet;
+use crate::model::{Count, Target};
 use crate::sheet_score::is_day_heading;
 
 pub struct PackedDayRowRecognizer;
@@ -26,6 +27,12 @@ const HEADER_SEARCH_ROWS: usize = 10;
 /// Share of packed lines with a digit that must split into a name and a
 /// prescription the grammar reads, for the sheet to be accepted.
 const MIN_PARSED_SHARE: f32 = 0.7;
+
+/// Words in an exercise name that mean the duration may not be one bout
+/// (`Intervals – 20 min`): such a line stays unsure instead of becoming one set.
+const NOT_ONE_BOUT: [&str; 8] = [
+    "interval", "round", "circuit", "emom", "amrap", "tabata", "hiit", "repeat",
+];
 
 /// Separators between the exercise name and its prescription, with their
 /// spaces: a hyphen inside a word (`Push-ups`, `T-bar`) is never one.
@@ -113,6 +120,29 @@ pub fn split_line(line: &str) -> PackedLine {
             prescription: String::new(),
         },
     }
+}
+
+/// `Brisk walking – 20 min` is one continuous bout: the author's rule
+/// (2026-11-28) imports it as 1 set. It applies only when the prescription is
+/// a single duration (or duration range) with no set count, reps, per-side or
+/// technique, and the name doesn't suggest intervals or rounds. Anything
+/// else is left as written, and an open count stays unsure for review.
+/// Returns the prescription text to use, `1 set ...`, when the rule applies.
+pub fn one_bout_prescription(name: &str, prescription: &str) -> Option<String> {
+    let parsed = parse_prescription(prescription).ok()?;
+    let [group] = parsed.groups.as_slice() else {
+        return None;
+    };
+    let plain_duration = group.count == Count::Open
+        && matches!(group.target, Target::Seconds(_))
+        && !group.per_side
+        && group.technique.is_none()
+        && group.intensity.is_none();
+    let lower = name.to_lowercase();
+    if !plain_duration || NOT_ONE_BOUT.iter().any(|w| lower.contains(w)) {
+        return None;
+    }
+    Some(format!("1 set {prescription}"))
 }
 
 /// The lines of a packed cell, from its raw text (normalization would have
@@ -309,7 +339,10 @@ impl Recognizer for PackedDayRowRecognizer {
                         r.exercise_text = Some(name.clone());
                         r.exercise_col = packed_col;
                         if !prescription.is_empty() {
-                            r.prescription_text = Some(prescription.clone());
+                            r.prescription_text = Some(
+                                one_bout_prescription(name, prescription)
+                                    .unwrap_or_else(|| prescription.clone()),
+                            );
                         }
                         if matches!(line, PackedLine::Unsure { .. }) {
                             r.warnings.push(format!(
@@ -426,6 +459,30 @@ mod tests {
                 prescription: String::new()
             }
         );
+    }
+
+    #[test]
+    fn one_continuous_bout_becomes_one_set() {
+        let one = |n: &str, p: &str| one_bout_prescription(n, p);
+        assert_eq!(
+            one("Brisk walking", "20 min").as_deref(),
+            Some("1 set 20 min")
+        );
+        assert_eq!(
+            one("Walking", "15\u{2013}20 min").as_deref(),
+            Some("1 set 15\u{2013}20 min")
+        );
+        assert_eq!(one("Wall sit", "45 sec").as_deref(), Some("1 set 45 sec"));
+        // Explicit sets or rounds are kept as written.
+        assert_eq!(one("Plank", "3 \u{00D7} 30 sec"), None);
+        assert_eq!(one("Rowing", "4 x 5 min"), None);
+        // Not a pure duration.
+        assert_eq!(one("Squats", "3 \u{00D7} 12"), None);
+        assert_eq!(one("Push-ups", "10-12 reps"), None);
+        // Ambiguous wording stays unsure.
+        assert_eq!(one("Intervals", "20 min"), None);
+        assert_eq!(one("HIIT circuit", "15 min"), None);
+        assert_eq!(one("EMOM burpees", "10 min"), None);
     }
 
     #[test]

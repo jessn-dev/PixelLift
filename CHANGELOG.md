@@ -23,8 +23,13 @@ All notable changes to this project are recorded here, newest first.
 * **Grammar:** `3 × 12`, `3 x 12`, `3x12` (a digit must follow), and `each leg` / `each side` / `per side` / `each arm`, which set the existing `SetGroup.per_side`. The canonical text writes "3sets 10 reps per side".
 * **Sheet ranking** gives its +1000 to any sheet that a registered recognizer accepts.
 * **Fixture:** `fixtures/packed_day_rows/packed_day_rows.xlsx`, from `scripts/make-packed-day-rows-fixture.py`. It's synthetic, deterministic, and has no dependencies.
-* **Tests:** `core/tests/packed_day_rows.rs` (5), including an overlap check across all 6 fixtures.
-* **The tester's real `12_day_workout_program.xlsx`** now imports as 11 workout days with 49 exercises. The rest day is kept as a note, and 9 timed lines are marked unsure for review.
+* **Tests:** `core/tests/packed_day_rows.rs` (5), including an overlap check across all 6 fixtures, plus unit tests for the line splitter and the one-bout rule.
+* **The tester's real `12_day_workout_program.xlsx`** now imports as 11 workout days with 49 exercises, every row clean. The rest day is kept as a note.
+* **One continuous bout is one set** (author, 2026-11-28): "Brisk walking – 20 min" becomes 1 set of 20 minutes.
+    * Only for a pure duration with no set count.
+    * Names that suggest intervals or rounds (interval, circuit, EMOM, AMRAP, Tabata, HIIT…) stay unsure.
+    * Explicit sets are kept.
+    * Only in the packed-row recognizer.
 * **Checks:** all existing tests pass unchanged, clippy is clean, the XCFramework builds, and the iOS unit tests pass (68 of 68).
 
 #### Added (Universal Import: review, direction and phase 1 design; documentation only)

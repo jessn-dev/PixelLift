@@ -59,31 +59,9 @@ fn gate_every_exercise_line_imports_in_order() {
             vec!["Shoulder taps", "Tricep dips", "Bicycle crunches"],
         ]
     );
-    // Timed lines without a set count ("20 min") are marked unsure, as any
-    // prescription without sets is: the review screen asks, nothing is
-    // guessed. Every other row reads cleanly.
-    let unsure: Vec<&str> = draft
-        .rows
-        .iter()
-        .filter(|r| r.status != RowStatus::Ok)
-        .map(|r| r.exercise_text.as_str())
-        .collect();
-    assert_eq!(
-        unsure,
-        [
-            "Brisk walking",
-            "Walking",
-            "Full-body stretching",
-            "Hip mobility"
-        ]
-    );
-    assert!(
-        draft
-            .rows
-            .iter()
-            .filter(|r| r.status != RowStatus::Ok)
-            .all(|r| r.status == RowStatus::Unsure)
-    );
+    // "Brisk walking – 20 min" is one continuous bout, so it imports as one
+    // set (the author's rule, 2026-11-28): every row reads cleanly.
+    assert!(draft.rows.iter().all(|r| r.status == RowStatus::Ok));
 }
 
 #[test]
@@ -101,7 +79,11 @@ fn prescriptions_keep_their_meaning() {
     assert_eq!(plank.target, Target::Seconds(Qty::exact(30)));
 
     let walk = group(1, 0);
-    assert_eq!(walk.count, Count::Open);
+    assert_eq!(
+        walk.count,
+        Count::Exact { n: 1 },
+        "one continuous bout is one set"
+    );
     assert_eq!(walk.target, Target::Seconds(Qty::exact(1200)));
 
     let split = group(2, 0);

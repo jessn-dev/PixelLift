@@ -115,10 +115,15 @@ Built and tested. It differs from the plan above in three places:
 
 1.  **Day text becomes program notes, prefixed with the day.** Assembly has no day-level notes: note rows become program notes (`core/src/assemble.rs`, `build_from_rows`). So the extra columns and the no-digit lines are kept as program notes such as "Day 1 · Full Body Strength · Estimated Duration: 30-45 min". The day prefix also stops a note that starts with "Rest" from being read as a rest-between-sets rule (`note_kind_for`).
 2.  **A rest day becomes one note, not a day.** The Swift rotation doesn't read `Day.rest_day`, so an empty day would be offered as a workout with no sets. A day with no exercise lines is kept as one note instead: "Day 7 · Rest Day: Rest; Optional gentle walk; …".
-3.  **Timed lines with no set count are marked unsure.** "Brisk walking – 20 min" parses as an open count of 1,200 seconds. The importer's existing rule marks any prescription without a set count as unsure ("sets missing"), so the review screen asks, and nothing is guessed. Treating "20 min" as one set would be a separate decision (Open Question 2).
+3.  **One continuous bout becomes one set** (the author's decision, 2026-11-28: "normalize clear information, not invent missing workout structure").
+    *   "Brisk walking – 20 min" imports as 1 set of 20 minutes.
+    *   It applies only when the prescription is a single duration or duration range, with no set count, reps, per-side or technique.
+    *   It doesn't apply when the exercise name suggests intervals or rounds (interval, round, circuit, EMOM, AMRAP, Tabata, HIIT, repeat). Those keep an open count and stay unsure for review.
+    *   Explicit sets ("3 × 30 sec") are kept.
+    *   It lives only in this recognizer (`one_bout_prescription`), so the header-table import is unchanged.
 
 **Results:**
-*   **The tester's real file:** 11 workout days and 49 exercises, with every line accounted for (49 exercises, plus 3 rest-day lines in a note). 9 timed lines are unsure.
+*   **The tester's real file:** 11 workout days and 49 exercises, with every line accounted for (49 exercises, plus 3 rest-day lines in a note). After decision 3, every row reads cleanly.
 *   **The synthetic fixture:** `core/tests/packed_day_rows.rs`, 5 tests, uses explicit expected values (the repo has no `insta`).
 *   **Existing tests:** all pass unchanged, including the 11 personal `.xlsx` tests.
 *   **The recognizer-overlap test** covers all 6 fixtures.
@@ -148,7 +153,7 @@ Built and tested. It differs from the plan above in three places:
 ## Open Questions
 
 1.  **The "Guidelines" sheet.** Its seven lines (warm-up, rest between sets, stop if you feel pain) are useful advice. Phase 1 leaves unselected sheets out, as today. Should a later phase import a text-only sheet as program notes? The author decides when phase 3 is designed.
-2.  **Timed lines without a set count.** Should a line like "Brisk walking – 20 min" import as 1 set of 20 minutes, instead of being marked unsure for review? Today's rule (unsure) asks every time. One set would be a reasonable default for a single continuous bout, but it's an interpretation. The author decides.
+2.  ~~**Timed lines without a set count.**~~ Decided 2026-11-28: one continuous bout becomes one set (implementation note 3).
 
 ## Detailed Implementation Plan
 
