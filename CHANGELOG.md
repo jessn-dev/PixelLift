@@ -11,6 +11,14 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Decided
+
+* **The M5 release gate is dropped** (author's decision). No path is frozen any more, and a TestFlight upload no longer starts a 2-week clock. The release workflow still writes the checksum inventory as a record of each build (`docs/ci.md`, `release.yml`, `scripts/checksum-inventory.sh`).
+
+#### Changed
+
+* **Unsupported-layout message:** it now explains both supported layouts: the header table (Day, Exercise, Sets, Reps) and one row per day with the exercises in one cell ("Day 1 | Squats – 3 × 12"). `CoreBridgeTests` checks both.
+
 #### Documentation
 
 * **`README.md` rewritten:**
