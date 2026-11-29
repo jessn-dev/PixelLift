@@ -28,6 +28,7 @@ struct CoreBridgeTests {
         let e = UserFacingError(FfiError.UnsupportedLayout(detected: "xlsx"))
         #expect(e.message == UserFacingError.unsupportedLayoutMessage)
         #expect(e.message.contains("(Day, Exercise, Sets, Reps)"))
+        #expect(e.message.contains("one row per day"), "both supported layouts are explained")
         #expect(e.message.contains("one exercise per row"))
         #expect(!e.offerDiagnostics)
     }

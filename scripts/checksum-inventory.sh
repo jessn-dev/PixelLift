@@ -11,9 +11,8 @@
 #      or changed files for writes this literal search misses)
 # The root Cargo files and the restore/rebuild search were added after build 5.
 # Their first appearance is a new line, not a change to a protected file.
-# Compare with the previous build's inventory: a change to a protected path
-# (Storage/, core/, ffi/) or to a confirmed writer file restarts the M5
-# 2-week clock.
+# The M5 gate was dropped on 2026-11-29 (author's decision): the inventory is
+# now a record of each build, and no path is frozen.
 # Usage: scripts/checksum-inventory.sh <build-number> [notes]
 set -euo pipefail
 
