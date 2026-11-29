@@ -46,6 +46,16 @@ nonisolated struct Weight: Equatable, Sendable {
     }
 
     var display: String { "\(storageString) \(unit.rawValue)" }
+
+    /// Exact kilograms, never rounded: for comparisons such as records
+    /// (`docs/designs/per_set_weight_unit.md`, G4). Display keeps `converted(to:)`.
+    var kilograms: Decimal { unit == .kg ? value : value * Self.kgPerLb }
+
+    /// "132.5 lb (60 kg)" when the set was typed in another unit than `target`,
+    /// otherwise just "132.5 lb".
+    func display(in target: WeightUnit) -> String {
+        target == unit ? display : "\(converted(to: target).display) (\(display))"
+    }
 }
 
 nonisolated enum UnitSetting {

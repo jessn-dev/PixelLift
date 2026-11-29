@@ -179,6 +179,34 @@ final class EventStore {
         return try context.fetch(d).first?.seq
     }
 
+    /// The current RPE of each set (Effort-Aware v0): from its `SetLogged`
+    /// event, replaced by its latest `SetCorrected`. Read from the diary, so the
+    /// `SetView` projection (and the SwiftData schema) don't change. Sets
+    /// without an RPE are absent from the result.
+    func rpe(for eventIds: [UUID]) throws -> [UUID: Int] {
+        guard !eventIds.isEmpty else { return [:] }
+        var current: [UUID: String?] = [:]
+        let logged = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { eventIds.contains($0.id) }))
+        for record in logged {
+            if case .setLogged(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
+                                                               payload: record.payload) {
+                current[record.id] = p.performed.rpe
+            }
+        }
+        let type = "SetCorrected"
+        let wanted = Set(eventIds)
+        let corrections = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { $0.type == type },
+                                                                          sortBy: [SortDescriptor(\.seq)]))
+        for record in corrections {
+            if case .setCorrected(let p) = try DiaryEvent.decode(type: record.type, schemaVersion: record.schemaVersion,
+                                                                  payload: record.payload),
+               wanted.contains(p.targetEventId) {
+                current[p.targetEventId] = p.performed.rpe
+            }
+        }
+        return current.compactMapValues { $0.flatMap { Int($0) } }
+    }
+
     func allEvents() throws -> [EventRecord] {
         try context.fetch(FetchDescriptor<EventRecord>(sortBy: [SortDescriptor(\.seq)]))
     }
@@ -266,6 +294,13 @@ final class EventStore {
 
     /// The most recent working set for an exercise and set position, from an
     /// earlier session ("Last time"; warm-ups and voided sets excluded).
+    /// Every set ever logged under exactly this exercise name, oldest first
+    /// (Personal Records v0).
+    func sets(exercise: String) throws -> [SetView] {
+        try context.fetch(FetchDescriptor<SetView>(predicate: #Predicate { $0.exerciseName == exercise },
+                                                   sortBy: [SortDescriptor(\.loggedAt)]))
+    }
+
     func lastTime(exercise: String, setIndex: Int, excluding sessionId: UUID) throws -> SetView? {
         let warmup = SetKind.warmup.rawValue
         var d = FetchDescriptor<SetView>(

@@ -25,6 +25,7 @@ final class SessionLoggingUITests: XCTestCase {
     // MARK: Helpers
 
     private func pick(_ rowPrefix: String) {
+        for _ in 0..<3 where !app.buttons["allSetsButton"].isHittable { app.swipeUp() }
         app.buttons["allSetsButton"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", rowPrefix)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), rowPrefix)
@@ -83,6 +84,10 @@ final class SessionLoggingUITests: XCTestCase {
         let undo = app.buttons["undoButton"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["lastLoggedLine"].label.contains("Lat pulldown, set 2"))
+        // Mid-edit, the taller NOW card (unit switch, RPE) can leave Undo under
+        // the navigation bar: scroll back up, as a lifter would.
+        let navBottom = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<3 where undo.frame.minY < navBottom { app.scrollViews.firstMatch.swipeDown() }
         undo.tap()
 
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
@@ -146,6 +151,8 @@ final class SessionLoggingUITests: XCTestCase {
         app.buttons["skipSetButton"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Skipped"].waitForExistence(timeout: 5))
         app.navigationBars["All sets"].swipeDown(velocity: .fast)
+        // The NOW card is taller (unit switch, RPE): All sets may be below the fold.
+        for _ in 0..<3 where !app.buttons["allSetsButton"].waitForHittable(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(app.buttons["allSetsButton"].waitForHittable())
 
         app.terminate()
