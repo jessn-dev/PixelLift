@@ -7,6 +7,8 @@
 use super::{ColumnInfo, ColumnRole, Recognition, RecognizedRow, Recognizer, RowRole};
 use crate::grid::{CellKind, Sheet};
 
+/// Reads a table with a header row (Exercise, Sets, Reps, and optionally
+/// Day and Note columns) and one exercise per row.
 pub struct HeaderTableRecognizer;
 
 /// How many non-empty rows from the top are searched for the header.

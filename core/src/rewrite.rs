@@ -8,23 +8,33 @@ use crate::error::{CoreError, CoreResult};
 use crate::grammar::{canonical, parse_exercise_cell, parse_prescription};
 use crate::model::{AppliesTo, Count, Qty, SetGroup, Target, Technique, TechniqueKind};
 
+/// A quick button on the review screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum QuickAction {
     /// The last listed set becomes the drop-set tail.
     LastSetToDropSet,
+    /// Adds one set to the row's first group.
     SetsIncrement,
+    /// Removes one set from the row's first group (never below 1).
     SetsDecrement,
     /// Split a superset into two rows at the member boundary nearest this
     /// character offset in the exercise text.
     SplitSuperset {
+        /// A character offset into the exercise text.
         at_char: u32,
     },
     /// Needs exactly two rows: this one and the next.
     MergeWithNext,
+    /// Removes the row.
     DeleteRow,
 }
 
+/// Applies `action` (see [`crate::apply_quick_action`]).
+///
+/// # Errors
+///
+/// As [`crate::apply_quick_action`].
 pub fn apply_quick_action(rows: Vec<RowText>, action: QuickAction) -> CoreResult<Vec<RowText>> {
     let first = rows
         .first()
@@ -137,8 +147,9 @@ fn adjust_sets(groups: Vec<SetGroup>, delta: i32) -> CoreResult<Vec<SetGroup>> {
     let is_list = main.len() >= 2 && main.iter().all(|g| g.count == Count::Exact { n: 1 });
     if is_list {
         if delta > 0 {
-            let last = main.last().cloned().expect("list has 2+ groups");
-            main.push(last);
+            if let Some(last) = main.last().cloned() {
+                main.push(last);
+            }
         } else if main.len() > 2 {
             main.pop();
         } else {

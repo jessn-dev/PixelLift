@@ -7,6 +7,8 @@ use crate::error::{CoreError, CoreResult};
 use crate::grid::normalize_text;
 use crate::model::{Qty, Target};
 
+/// An exercise cell after parsing: its member names, and any target or note
+/// written inside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExerciseCell {
     /// One name, or 2+ for a superset or giant set.
@@ -21,6 +23,22 @@ pub struct ExerciseCell {
     pub unparsed: bool,
 }
 
+/// Parses an exercise cell: one name, a `SUPERSET:` prefix, names joined
+/// with ` - ` or `+`, and a trailing `N reps each`.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] if the cell is empty after normalizing.
+///
+/// # Examples
+///
+/// ```
+/// use workout_core::grammar::parse_exercise_cell;
+///
+/// let cell = parse_exercise_cell("SUPERSET:Leg Extension - DB Walking Lunges").unwrap();
+/// assert_eq!(cell.members, ["Leg Extension", "DB Walking Lunges"]);
+/// assert!(cell.superset_prefix);
+/// ```
 pub fn parse_exercise_cell(text: &str) -> CoreResult<ExerciseCell> {
     let normalized = normalize_text(text);
     if normalized.is_empty() {

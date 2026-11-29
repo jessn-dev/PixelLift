@@ -14,13 +14,19 @@ use crate::model::{AppliesTo, Count, Qty, SetGroup, Target, Technique, Technique
 /// doesn't match the set count. `position` is a byte offset.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Warning {
+    /// Byte offset into the parsed text.
     pub position: u32,
+    /// What's wrong.
     pub message: String,
 }
 
+/// A prescription after parsing: its set groups, and warnings that didn't
+/// stop parsing.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedPrescription {
+    /// The set groups, in order.
     pub groups: Vec<SetGroup>,
+    /// Problems that didn't stop parsing.
     pub warnings: Vec<Warning>,
 }
 
@@ -151,6 +157,23 @@ fn whole(i: &mut &str) -> ModalResult<Raw> {
 }
 
 /// Parses one prescription cell into set groups.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] if the text
+/// is empty or the grammar can't read it; `position` points at the problem.
+///
+/// # Examples
+///
+/// ```
+/// use workout_core::grammar::parse_prescription;
+/// use workout_core::model::{Count, Qty, Target};
+///
+/// let p = parse_prescription("3 × 12 each leg").unwrap();
+/// assert_eq!(p.groups[0].count, Count::Exact { n: 3 });
+/// assert_eq!(p.groups[0].target, Target::Reps(Qty::exact(12)));
+/// assert!(p.groups[0].per_side);
+/// ```
 pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
     let normalized = normalize_text(text);
     let lower = normalized.to_ascii_lowercase();

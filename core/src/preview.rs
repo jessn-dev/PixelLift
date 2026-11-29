@@ -6,18 +6,29 @@ use crate::error::CoreResult;
 use crate::grammar::{ExerciseCell, ParsedPrescription, parse_exercise_cell, parse_prescription};
 use crate::model::{Count, Qty, SetGroup, Target};
 
+/// An exercise cell's preview: the parsed cell and a one-line summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExercisePreview {
+    /// The parsed cell.
     pub cell: ExerciseCell,
+    /// For example "Superset: Leg Extension + DB Walking Lunges".
     pub summary: String,
 }
 
+/// A prescription's preview: the parse and a one-line summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrescriptionPreview {
+    /// The parsed prescription.
     pub parsed: ParsedPrescription,
+    /// For example "3 sets of 12 reps".
     pub summary: String,
 }
 
+/// Parses an exercise cell and summarizes it.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`](crate::error::CoreError::InvalidText) if the cell is empty.
 pub fn preview_exercise_cell(text: &str) -> CoreResult<ExercisePreview> {
     let cell = parse_exercise_cell(text)?;
     let summary = if cell.unparsed {
@@ -32,6 +43,11 @@ pub fn preview_exercise_cell(text: &str) -> CoreResult<ExercisePreview> {
     Ok(ExercisePreview { cell, summary })
 }
 
+/// Parses a prescription and summarizes it.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`](crate::error::CoreError::InvalidText) if the grammar can't read the text.
 pub fn preview_prescription(text: &str) -> CoreResult<PrescriptionPreview> {
     let parsed = parse_prescription(text)?;
     let summary = summarize(&parsed.groups);

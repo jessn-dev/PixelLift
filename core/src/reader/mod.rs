@@ -16,14 +16,26 @@ pub const MAX_ZIP_ENTRIES: usize = 500;
 /// Most total uncompressed bytes, as declared in the zip directory.
 pub const MAX_UNCOMPRESSED_BYTES: u64 = 100 * 1024 * 1024;
 
+/// A spreadsheet format the reader opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileKind {
+    /// OpenDocument (`.ods`).
     Ods,
+    /// Office Open XML (`.xlsx`).
     Xlsx,
 }
 
 impl FileKind {
+    /// The file extension, without the dot.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use workout_core::reader::FileKind;
+    ///
+    /// assert_eq!(FileKind::Xlsx.as_str(), "xlsx");
+    /// ```
     pub fn as_str(self) -> &'static str {
         match self {
             FileKind::Ods => "ods",
@@ -36,6 +48,11 @@ const ODS_MIMETYPE: &[u8] = b"application/vnd.oasis.opendocument.spreadsheet";
 
 /// Detects the file type from its content (never the extension), enforces the
 /// size limits, and reads every non-empty cell.
+///
+/// # Errors
+///
+/// As [`detect`], plus [`CoreError::NotASpreadsheet`] if the cells can't be
+/// read.
 pub fn read(bytes: &[u8]) -> CoreResult<(FileKind, Workbook)> {
     let kind = detect(bytes)?;
     let workbook = read_cells(bytes)?;
@@ -43,6 +60,14 @@ pub fn read(bytes: &[u8]) -> CoreResult<(FileKind, Workbook)> {
 }
 
 /// Type detection plus the size and zip checks, without reading cells.
+///
+/// # Errors
+///
+/// * [`CoreError::TooLarge`] if the file, its zip entry count or its
+///   uncompressed size is over a limit.
+/// * [`CoreError::UnsupportedFileType`] for a known non-spreadsheet type, such
+///   as a PDF.
+/// * [`CoreError::NotASpreadsheet`] if it isn't a readable `.xlsx` or `.ods`.
 pub fn detect(bytes: &[u8]) -> CoreResult<FileKind> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(CoreError::TooLarge {

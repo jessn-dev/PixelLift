@@ -11,6 +11,16 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Documentation (`core/` and `ffi/` rustdoc, the plan from 2026-11-27)
+
+* **Every public item is documented:** all 253 items in `workout-core` and all 212 in `workout-ffi`, to the conventions in `backend/README.md`. `ffi` mirror types copy the core docs. UniFFI copies them into the generated Swift file.
+* **`# Errors` sections** on every `CoreResult` function and every exported FFI function.
+* **Doc examples:** 9 new doctests (`Src::cell`, `SetGroup::new`, `Qty::exact`, `Sheet::new`, `sha256_hex`, `FileKind::as_str`, `parse_exercise_cell`, `parse_prescription`, `preview_prescription`), built from small in-memory values, not fixture files.
+* **Lints:** `#![warn(missing_docs)]` and `#![forbid(unsafe_code)]` in both crates. `forbid` accepts the UniFFI scaffolding, so no scoped allow was needed. The `ffi` crate docs state the FFI contract.
+* **Panics audit:** all indexing is guarded by length checks. One `expect` in `rewrite.rs` was removed, and the one `unreachable!` in `canonical.rs` now says why it can't be reached.
+* **CI:** the Rust job runs `cargo doc` with `RUSTDOCFLAGS=-D warnings`.
+* **Checks:** `cargo test --workspace` (69 pass, including the doctests), clippy, `scripts/build-xcframework.sh` and the iOS unit tests pass. Behavior is unchanged.
+
 #### Documentation
 
 * **`README.md` rewritten:**

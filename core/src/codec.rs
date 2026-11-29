@@ -7,12 +7,24 @@ use crate::model::Program;
 /// The program document version this build writes.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Encodes a program as program JSON, stamped with [`SCHEMA_VERSION`].
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if encoding fails, which would be a bug.
 pub fn to_json(program: &Program) -> CoreResult<String> {
     let mut p = program.clone();
     p.schema_version = SCHEMA_VERSION;
     serde_json::to_string(&p).map_err(|e| CoreError::internal(format!("encode program: {e}")))
 }
 
+/// Decodes program JSON, upgrading older schema versions first.
+///
+/// # Errors
+///
+/// [`CoreError::Internal`] if the text isn't JSON, has no or a zero
+/// `schema_version`, has a version newer than [`SCHEMA_VERSION`], or doesn't
+/// match the program shape.
 pub fn from_json(json: &str) -> CoreResult<Program> {
     let mut value: serde_json::Value = serde_json::from_str(json)
         .map_err(|e| CoreError::internal(format!("program JSON is not valid JSON: {e}")))?;
