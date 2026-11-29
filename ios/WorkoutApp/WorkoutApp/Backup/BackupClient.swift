@@ -1,15 +1,17 @@
 import Foundation
 
-/// Where the backup Lambda lives.
-///
-/// **Placeholder.** There is no AWS account yet (decided 2026-11-24): the
-/// Function URL and region are filled in after `terraform apply` prints
-/// `backup_url`. While `current` is `nil`, backup stays off and makes no calls.
+/// Where the backup Lambda lives: the code stack's `backup_url` output
+/// (`backend/infra/code`), in the home region `us-east-2`. The Function URL
+/// takes only SigV4-signed calls from invited family members (AWS_IAM plus
+/// the Cognito ID token), so it isn't a secret. Set 2026-11-29 (M6.4).
+/// Backup still runs only when the user turns on "Back up this iPhone".
 nonisolated struct BackupConfig: Sendable, Equatable {
     let endpoint: URL
     let region: String
 
-    static let current: BackupConfig? = nil
+    static let current: BackupConfig? = BackupConfig(
+        endpoint: URL(string: "https://ep5tjjso7z7hdettm3fnvsqydi0dyhdh.lambda-url.us-east-2.on.aws/")!,
+        region: "us-east-2")
 }
 
 /// Supplies signing credentials and the identity they belong to.
