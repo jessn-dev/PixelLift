@@ -17,6 +17,16 @@ nonisolated struct DraftBook: Equatable, Sendable {
     }
 
     private(set) var drafts: [String: FieldDraft] = [:]
+    /// The RPE chip chosen for each set (Effort-Aware v0), 6-10. Absent means
+    /// none chosen: the set is logged without an RPE.
+    private(set) var rpe: [String: Int] = [:]
+
+    func rpe(for key: String) -> Int? { rpe[key] }
+
+    /// Tapping the chosen chip again clears it.
+    mutating func toggleRPE(key: String, value: Int) {
+        rpe[key] = rpe[key] == value ? nil : value
+    }
 
     /// The draft value when the field was touched (including a deliberate
     /// blank), otherwise the suggestion.
@@ -28,7 +38,7 @@ nonisolated struct DraftBook: Equatable, Sendable {
         drafts[key]?[field] != nil
     }
 
-    func hasDraft(key: String) -> Bool { drafts[key] != nil }
+    func hasDraft(key: String) -> Bool { drafts[key] != nil || rpe[key] != nil }
 
     mutating func edit(key: String, field: Field, text: String) {
         drafts[key, default: FieldDraft()][field] = text
@@ -39,13 +49,17 @@ nonisolated struct DraftBook: Equatable, Sendable {
     }
 
     /// Undo's restored values for a set.
-    mutating func restore(key: String, weight: String?, reps: String?) {
+    mutating func restore(key: String, weight: String?, reps: String?, rpe: Int? = nil) {
         drafts[key] = FieldDraft(weight: weight, reps: reps)
+        self.rpe[key] = rpe
     }
 
     /// After a write commits: a prescribed or ad-hoc log removes the draft; a
     /// warm-up or extra log keeps it, because the planned set is still to come.
     mutating func commit(key: String, kind: SetKind) {
-        if kind == .prescribed { drafts[key] = nil }
+        if kind == .prescribed {
+            drafts[key] = nil
+            rpe[key] = nil
+        }
     }
 }

@@ -42,6 +42,8 @@ struct SessionDetailView: View {
     @State private var plan: [PlannedSet] = []
     @State private var editing: SetView?
     @State private var error: String?
+    /// Each set's current RPE, read from the diary (Effort-Aware v0).
+    @State private var rpeBySet: [UUID: Int] = [:]
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
 
@@ -78,6 +80,17 @@ struct SessionDetailView: View {
                     }
                 }
             }
+            let exercises = sets.filter { !$0.voided }.map(\.exerciseName).reduce(into: [String]()) {
+                if !$0.contains($1) { $0.append($1) }
+            }
+            if !exercises.isEmpty {
+                Section("Records") {
+                    ForEach(exercises, id: \.self) { name in
+                        NavigationLink(name) { ExerciseRecordsView(exercise: name) }
+                            .accessibilityIdentifier("recordsLink-\(name)")
+                    }
+                }
+            }
             if !activities.isEmpty {
                 Section("Activities") {
                     ForEach(activities) { a in
@@ -99,7 +112,7 @@ struct SessionDetailView: View {
         .navigationTitle("Session")
         .task(id: store.revision) { reload() }
         .sheet(item: $editing) { s in
-            CorrectSetView(original: s, unit: unit, timed: timed(s) ?? false) { performed in
+            CorrectSetView(original: s, originalRPE: rpeBySet[s.eventId], unit: unit, timed: timed(s) ?? false) { performed in
                 append(.setCorrected(SetCorrected(targetEventId: s.eventId, performed: performed)))
             }
         }
@@ -116,9 +129,10 @@ struct SessionDetailView: View {
     private func row(_ s: SetView) -> some View {
         var parts = ["\(s.exerciseName) · set \(s.setIndex + 1)"]
         if s.status == SetStatus.skipped.rawValue { parts.append("· skipped") }
-        if let load = s.load, let w = Weight(text: load, unit: s.weightUnit) { parts.append(w.converted(to: unit).display) }
+        if let load = s.load, let w = Weight(text: load, unit: s.weightUnit) { parts.append(w.display(in: unit)) }
         if let r = s.reps { parts.append("× \(r)") }
         if let d = s.durationSeconds { parts.append("\(d) sec") }
+        if let rpe = rpeBySet[s.eventId] { parts.append("· RPE \(rpe)") }
         if s.kind == .warmup { parts.append("(warm-up)") }
         return Text(parts.joined(separator: " "))
             .foregroundStyle(s.kind == .warmup ? .secondary : .primary)
@@ -127,6 +141,7 @@ struct SessionDetailView: View {
 
     private func reload() {
         sets = (try? store.sets(in: sessionId)) ?? []
+        rpeBySet = (try? store.rpe(for: sets.map(\.eventId))) ?? [:]
         activities = (try? store.activities(in: sessionId)) ?? []
         if plan.isEmpty, let session = try? Projector.session(sessionId, in: store.context) {
             var cache: [UUID: Program] = [:]
@@ -143,6 +158,9 @@ struct SessionDetailView: View {
 /// Edits a logged set's values; saved as a correction event.
 struct CorrectSetView: View {
     let original: SetView
+    /// The set's RPE before this correction. Kept unless the lifter changes it
+    /// (Effort-Aware v0: a correction used to write `rpe: nil` and erase it).
+    var originalRPE: Int? = nil
     let unit: WeightUnit
     /// Reps or seconds; decided by the caller (E3 for skipped sets).
     let timed: Bool
@@ -150,6 +168,10 @@ struct CorrectSetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var weight = ""
     @State private var number = ""
+    @State private var rpe: Int?
+    /// The unit the weight is typed in: the set's own unit, switchable
+    /// (per-set unit, G5).
+    @State private var entryUnit: WeightUnit = .kg
 
     /// Save rule (glance pass §7): reps or seconds must be a whole number of 0
     /// or more; a blank weight is allowed (bodyweight); a non-blank weight must
@@ -158,17 +180,31 @@ struct CorrectSetView: View {
         guard let n = Int(number.trimmingCharacters(in: .whitespaces)), n >= 0 else { return false }
         let w = weight.trimmingCharacters(in: .whitespaces)
         if w.isEmpty { return true }
-        guard let parsed = Weight(text: w, unit: unit) else { return false }
+        guard let parsed = Weight(text: w, unit: entryUnit) else { return false }
         return parsed.value.isFinite
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Weight (\(unit.rawValue))", text: $weight).keyboardType(.decimalPad)
+                TextField("Weight (\(entryUnit.rawValue))", text: $weight).keyboardType(.decimalPad)
                     .accessibilityIdentifier("correctWeightField")
+                Picker("Unit", selection: $entryUnit) {
+                    Text("kg").tag(WeightUnit.kg)
+                    Text("lb").tag(WeightUnit.lb)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("correctUnitSwitch")
                 TextField(timed ? "Seconds" : "Reps", text: $number).keyboardType(.numberPad)
                     .accessibilityIdentifier("correctNumberField")
+                if !timed {
+                    Picker("RPE", selection: $rpe) {
+                        Text("None").tag(Int?.none)
+                        ForEach(6...10, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("correctRPEPicker")
+                }
             }
             .navigationTitle("Correct set")
             .toolbar {
@@ -176,9 +212,9 @@ struct CorrectSetView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let n = Int(number.trimmingCharacters(in: .whitespaces))
-                        onSave(Performed(reps: timed ? nil : n, load: Weight(text: weight, unit: unit)?.storageString,
-                                         unit: unit, durationSeconds: timed ? n : nil, distance: nil, rpe: nil,
-                                         status: .done, note: original.note))
+                        onSave(Performed(reps: timed ? nil : n, load: Weight(text: weight, unit: entryUnit)?.storageString,
+                                         unit: entryUnit, durationSeconds: timed ? n : nil, distance: nil,
+                                         rpe: timed ? nil : rpe.map(String.init), status: .done, note: original.note))
                         dismiss()
                     }
                     .disabled(!canSave)
@@ -186,10 +222,14 @@ struct CorrectSetView: View {
                 }
             }
             .onAppear {
+                // Shown as typed, in its own unit: a correction keeps the unit
+                // unless the lifter switches it.
+                entryUnit = original.load == nil ? unit : original.weightUnit
                 if let load = original.load, let w = Weight(text: load, unit: original.weightUnit) {
-                    weight = w.converted(to: unit).storageString
+                    weight = w.storageString
                 }
                 number = (timed ? original.durationSeconds : original.reps).map(String.init) ?? ""
+                rpe = originalRPE
             }
         }
     }

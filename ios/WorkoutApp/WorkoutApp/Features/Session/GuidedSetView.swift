@@ -37,14 +37,19 @@ struct Suggestion: Equatable {
     enum WeightSource: Equatable { case thisSession, lastTime(Date), none }
 
     var weight = ""
+    /// The unit `weight` is in: last time's own unit (per-set unit, decision 3),
+    /// or the session's choice for this exercise (decision 2).
+    var weightUnit: WeightUnit?
     var weightSource = WeightSource.none
     var reps = ""
     var repsFromTargetLow = false
+    /// The RPE of the set the weight came from, shown in its caption.
+    var sourceRPE: Int?
 }
 
 /// A write captured at the tap, replayed exactly by Retry (glance pass §1).
 enum PendingRetry {
-    case log(NowItem, SetKind, weight: String, reps: String, sessionId: UUID)
+    case log(NowItem, SetKind, weight: String, unit: WeightUnit, reps: String, rpe: Int?, sessionId: UUID)
     case undo(eventId: UUID, sessionId: UUID)
     case skip(PlannedSet, sessionId: UUID)
     case activity(ActivityLogged)
@@ -73,7 +78,11 @@ struct SessionScreen: View {
     @State private var hideLastLogged = false
     /// Re-read from storage on every reload: a cache, not a source of truth.
     @State private var lastLogged: SetView?
+    @State private var lastLoggedRPE: Int?
     @State private var drafts = DraftBook()
+    /// The kg/lb switch, per exercise, for the rest of this session
+    /// (per-set unit, decision 2). Held in memory like drafts.
+    @State private var sessionUnits: [String: WeightUnit] = [:]
     @State private var suggestion = Suggestion()
     @State private var locked = false
     @State private var successCount = 0
@@ -113,6 +122,7 @@ struct SessionScreen: View {
     }
 
     var body: some View {
+        ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gutter) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -122,6 +132,7 @@ struct SessionScreen: View {
                         .accessibilityIdentifier("loggedCountLabel")
                 }
                 .padding(.top, 8)
+                .id("sessionTop")
 
                 if let saveError {
                     errorRow(saveError)
@@ -184,13 +195,19 @@ struct SessionScreen: View {
             .onTapGesture { focusedField = nil }
         }
         .scrollDismissesKeyboard(.interactively)
+        // After a set is saved, show the Last logged line (glance pass: the
+        // lifter puts the phone down knowing it saved).
+        .onChange(of: successCount) {
+            focusedField = nil
+            withAnimation(.easeOut(duration: 0.2)) { scroller.scrollTo("sessionTop", anchor: .top) }
+        }
+        }
         .background(Theme.screenBackground)
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
         // No keyboard Done bar (author, 2026-11-29: with a hardware keyboard it
         // floats over Finish session). The pad closes on scroll, on a tap
         // outside a field, and when a set is saved.
-        .onChange(of: successCount) { focusedField = nil }
         .sensoryFeedback(.success, trigger: successCount)
         .sensoryFeedback(.error, trigger: errorCount)
         .task(id: store.revision) { reload() }
@@ -267,6 +284,12 @@ struct SessionScreen: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(p.isDropSet ? Theme.orange : Theme.blue)
                     .accessibilityIdentifier("targetHeadline")
+                if let rpe = p.targetRPE {
+                    Text(Self.targetRPEText(rpe))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("targetRPE")
+                }
                 if let note = p.note {
                     Text("Program note: \(note)").font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
@@ -278,10 +301,20 @@ struct SessionScreen: View {
                 }
             }
             HStack(alignment: .top, spacing: 12) {
-                bigField(title: "Weight (\(unit.rawValue))", text: binding(.weight, key: key, suggestion: suggestion.weight),
-                         keyboard: .decimalPad, id: "weightField", caption: weightCaption(key))
+                VStack(alignment: .leading, spacing: 4) {
+                    bigField(title: "Weight", text: binding(.weight, key: key, suggestion: suggestion.weight),
+                             keyboard: .decimalPad, id: "weightField", caption: weightCaption(key),
+                             accessory: AnyView(unitSwitch(item)))
+                    if let hint = otherUnitHint(item) {
+                        Text(hint).font(.caption2).foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("otherUnitHint")
+                    }
+                }
                 bigField(title: item.isTimed ? "Seconds" : "Reps", text: binding(.reps, key: key, suggestion: suggestion.reps),
                          keyboard: .numberPad, id: "repsField", caption: repsCaption(key))
+            }
+            if !item.isTimed {
+                rpeChips(key: key)
             }
             Button("Log set") { logTapped(item, kind: .prescribed) }
                 .buttonStyle(PrimaryButtonStyle(color: Theme.accent))
@@ -306,10 +339,80 @@ struct SessionScreen: View {
         .glassCard(padding: 20)
     }
 
-    private func bigField(title: String, text: Binding<String>, keyboard: UIKeyboardType, id: String,
-                          caption: String?) -> some View {
+    /// The unit the lifter types in for this exercise: the session's switch,
+    /// else the suggestion's unit (last time's), else the app's unit.
+    private func entryUnit(_ item: NowItem) -> WeightUnit {
+        sessionUnits[item.exerciseName] ?? suggestion.weightUnit ?? unit
+    }
+
+    /// kg | lb (per-set unit). Switching changes the unit for entry and
+    /// display only; no saved weight changes.
+    private func unitSwitch(_ item: NowItem) -> some View {
+        Picker("Unit", selection: Binding(
+            get: { entryUnit(item) },
+            set: { new in
+                sessionUnits[item.exerciseName] = new
+                suggestion = suggestion(for: nowItem)
+            })) {
+            Text("kg").tag(WeightUnit.kg)
+            Text("lb").tag(WeightUnit.lb)
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.mini)
+        .frame(width: 84)
+        .accessibilityIdentifier("unitSwitch")
+    }
+
+    /// "≈ 132.5 lb" under the field when typing in the other unit.
+    private func otherUnitHint(_ item: NowItem) -> String? {
+        let entry = entryUnit(item)
+        guard entry != unit,
+              let w = Weight(text: drafts.value(for: item.draftKey, field: .weight, suggestion: suggestion.weight), unit: entry)
+        else { return nil }
+        return "≈ \(w.converted(to: unit).display)"
+    }
+
+    /// Optional RPE, 6-10 (Effort-Aware v0). Skipping it costs no tap; tapping
+    /// the chosen value again clears it.
+    private func rpeChips(key: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
+            Text("How hard? (RPE, optional)").font(.caption).foregroundStyle(Theme.textSecondary)
+            HStack(spacing: 8) {
+                ForEach(6...10, id: \.self) { value in
+                    let chosen = drafts.rpe(for: key) == value
+                    Button { drafts.toggleRPE(key: key, value: value) } label: {
+                        Text("\(value)")
+                            .font(.title3.weight(.bold).monospacedDigit())
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(chosen ? Color.black : Color.white)
+                            .background(chosen ? Theme.accent : Color.white.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("RPE \(value), about \(10 - value) reps left")
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .accessibilityIdentifier("rpeChip\(value)")
+                }
+            }
+        }
+    }
+
+    /// "Target RPE 8 · ≈ 2 reps left", or "Target RPE 7–8".
+    static func targetRPEText(_ q: Qty) -> String {
+        q.lo == q.hi ? "Target RPE \(q.lo) · ≈ \(max(0, 10 - Int(q.lo))) reps left" : "Target RPE \(q.lo)–\(q.hi)"
+    }
+
+    private func bigField(title: String, text: Binding<String>, keyboard: UIKeyboardType, id: String,
+                          caption: String?, accessory: AnyView? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
+                if let accessory {
+                    Spacer(minLength: 0)
+                    accessory
+                }
+            }
+            .frame(minHeight: 22)
             TextField("–", text: text)
                 .keyboardType(keyboard)
                 .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
@@ -335,11 +438,14 @@ struct SessionScreen: View {
     private func weightCaption(_ key: String) -> String? {
         guard !drafts.isTouched(key: key, field: .weight) else { return nil }
         switch suggestion.weightSource {
-        case .thisSession: return "From this session"
-        case .lastTime(let date): return "From last time · \(date.formatted(.dateTime.month(.abbreviated).day()))"
+        case .thisSession: return "From this session" + rpeSuffix(suggestion.sourceRPE)
+        case .lastTime(let date):
+            return "From last time · \(date.formatted(.dateTime.month(.abbreviated).day()))" + rpeSuffix(suggestion.sourceRPE)
         case .none: return nil
         }
     }
+
+    private func rpeSuffix(_ rpe: Int?) -> String { rpe.map { " · RPE \($0)" } ?? "" }
 
     private func repsCaption(_ key: String) -> String? {
         guard !drafts.isTouched(key: key, field: .reps), !suggestion.reps.isEmpty else { return nil }
@@ -363,13 +469,14 @@ struct SessionScreen: View {
         case .prescribed:
             position = "set \(s.setIndex + 1)"
         }
-        return "\(s.exerciseName), \(position) · \(valuesText(s))"
+        let rpe = s.eventId == lastLogged?.eventId ? rpeSuffix(lastLoggedRPE) : ""
+        return "\(s.exerciseName), \(position) · \(valuesText(s))\(rpe)"
     }
 
     private func valuesText(_ s: SetView) -> String {
         if s.status == SetStatus.skipped.rawValue { return "Skipped" }
         if let d = s.durationSeconds { return "\(d) sec" }
-        let weight = s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.converted(to: unit).display
+        let weight = s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.display(in: unit)
         switch (weight, s.reps) {
         case let (w?, r?): return "\(w) × \(r)"
         case let (w?, nil): return w
@@ -392,6 +499,7 @@ struct SessionScreen: View {
             logged = try store.sets(in: sessionId)
             activities = try store.activities(in: sessionId)
             lastLogged = logged.filter { !$0.voided }.max { $0.loggedAt < $1.loggedAt }
+            lastLoggedRPE = lastLogged.flatMap { s in (try? store.rpe(for: [s.eventId]))?[s.eventId] }
 
             let voids = try store.sessionVoids(sessionId: sessionId)
             let newest = try store.newestSetLoggedSeq(sessionId: sessionId)
@@ -407,7 +515,10 @@ struct SessionScreen: View {
             if let found, let target = byId[found.targetId], target.status == SetStatus.done.rawValue {
                 holdHasValues = true
                 if !drafts.hasDraft(key: found.planned.id) {
-                    drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target))
+                    // The restored weight comes back in the unit it was typed in.
+                    sessionUnits[target.exerciseName] = target.weightUnit
+                    let rpe = (try? store.rpe(for: [target.eventId]))?[target.eventId]
+                    drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target), rpe: rpe)
                 }
             }
             if let p = picked, SetSequence.isLogged(p, in: logged) { picked = nil }
@@ -423,7 +534,7 @@ struct SessionScreen: View {
     }
 
     private func restoredWeight(_ s: SetView) -> String? {
-        s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.converted(to: unit).storageString
+        s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.storageString
     }
 
     private func restoredReps(_ s: SetView) -> String? {
@@ -450,8 +561,13 @@ struct SessionScreen: View {
         }
         let previous = inSession ?? lastTime(item)
         if let p = previous, let load = p.load, let w = Weight(text: load, unit: p.weightUnit) {
-            s.weight = w.converted(to: unit).storageString
+            // Last time's value in its own unit (decision 3), unless the
+            // lifter switched this exercise to the other unit (decision 2).
+            let target = sessionUnits[item.exerciseName] ?? w.unit
+            s.weight = w.converted(to: target).storageString
+            s.weightUnit = target
             s.weightSource = inSession != nil ? .thisSession : .lastTime(p.loggedAt)
+            s.sourceRPE = (try? store.rpe(for: [p.eventId]))?[p.eventId]
         }
         if case .planned(let p) = item {
             switch p.target {
@@ -476,7 +592,9 @@ struct SessionScreen: View {
         let key = item.draftKey
         startWrite(.log(item, kind,
                         weight: drafts.value(for: key, field: .weight, suggestion: suggestion.weight),
+                        unit: entryUnit(item),
                         reps: drafts.value(for: key, field: .reps, suggestion: suggestion.reps),
+                        rpe: item.isTimed ? nil : drafts.rpe(for: key),
                         sessionId: sessionId))
     }
 
@@ -524,7 +642,7 @@ struct SessionScreen: View {
     private func perform(_ action: PendingRetry) {
         do {
             switch action {
-            case .log(let item, let kind, let weightText, let repsText, _):
+            case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, _):
                 let fresh = try store.sets(in: sessionId)
                 if case .planned(let p) = item, !SetProgress.shouldWrite(p, kind: kind, logged: fresh) {
                     Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
@@ -536,8 +654,8 @@ struct SessionScreen: View {
                 }
                 signpostPreviousId = lastLogged?.eventId
                 signpostState = Log.signposter.beginInterval("logSet", id: Log.signposter.makeSignpostID())
-                try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, repsText: repsText,
-                                                      fresh: fresh)))
+                try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
+                                                      repsText: repsText, rpe: rpe, fresh: fresh)))
                 drafts.commit(key: item.draftKey, kind: kind == .prescribed ? .prescribed : kind)
                 succeeded()
 
@@ -578,12 +696,14 @@ struct SessionScreen: View {
         }
     }
 
-    private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, repsText: String, fresh: [SetView]) -> SetLogged {
+    private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, weightUnit: WeightUnit, repsText: String,
+                           rpe: Int?, fresh: [SetView]) -> SetLogged {
         let number = Int(repsText.trimmingCharacters(in: .whitespaces))
-        let weight = Weight(text: weightText, unit: unit)
-        let performed = Performed(reps: item.isTimed ? nil : number, load: weight?.storageString, unit: unit,
-                                  durationSeconds: item.isTimed ? number : nil, distance: nil, rpe: nil,
-                                  status: .done, note: nil)
+        // Saved exactly as typed, in the unit it was typed in (per-set unit, G2).
+        let weight = Weight(text: weightText, unit: weightUnit)
+        let performed = Performed(reps: item.isTimed ? nil : number, load: weight?.storageString, unit: weightUnit,
+                                  durationSeconds: item.isTimed ? number : nil, distance: nil,
+                                  rpe: rpe.map(String.init), status: .done, note: nil)
         switch item {
         case .planned(let p):
             let index: Int = switch kind {

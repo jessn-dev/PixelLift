@@ -17,6 +17,37 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-28
 
+#### Added (built on the branch `feat/logging-v0`; merged to `main` on 2026-11-29, before the M5 gate, by the author's decision)
+
+* **Effort-Aware v0** (`docs/designs/effort_aware_set_suggestions.md`):
+    * Optional RPE choices 6-10 on the NOW card. Tapping the chosen one again clears it, and skipping costs no tap.
+    * Log saves `Performed.rpe`, and Retry and Undo carry it.
+    * Last logged, "From last time" and History rows show the RPE.
+    * A program's `Intensity::Rpe` shows as "Target RPE 8 · ≈ 2 reps left" (`PlannedSet.targetRPE`).
+    * History's Correct keeps or edits the RPE. Before, a correction wrote `rpe: nil` and erased it.
+    * RPE is read from the diary (`EventStore.rpe(for:)`: the `SetLogged`, replaced by its latest `SetCorrected`). The `SetView` projection and the SwiftData schema don't change.
+* **Per-set kg/lb switch** (`docs/designs/per_set_weight_unit.md`, decisions 1A, 2A and 3A):
+    * A kg/lb switch on the weight field, held per exercise for the rest of the session.
+    * The pre-fill uses last time's own unit.
+    * Log saves the weight as typed, with its unit.
+    * Other screens show the app unit with the original in brackets, for example "132.5 lb (60 kg)", keeping the nearest-0.5 display.
+    * Undo restores in the original unit.
+    * History's Correct shows and saves in the set's own unit, and has a switch.
+    * `Weight.kilograms` gives exact kilograms for comparisons.
+* **Personal Records v0** (`docs/designs/personal_records_v0.md`, v0.2 and the author's two answers):
+    * `PersonalRecords.summary` is computed from the diary on every read, with nothing stored.
+    * A weight record needs more than 0.5 kg over the best so far. A rep record needs more reps than any earlier set within 0.5 kg (inclusive). Both use exact kg.
+    * Eligible sets are done, not voided, not a warm-up, with a weight and reps.
+    * The first session is the reference. Comparison is by exact exercise name.
+    * `ExerciseRecordsView` is opened from a new "Records" section in a session's History detail (author confirmed 2026-11-29).
+    * The best weight from the first session is labeled "First recorded session" (author's wording), not as a record.
+* **Layout:** the NOW card is taller now (kg/lb switch, RPE choices).
+    * The switch sits in the Weight label row.
+    * After a set is saved, the view scrolls back to the top, so Last logged and Undo are visible.
+* **Tests:**
+    * 13 new unit tests: `EffortTests`, `PerSetUnitTests`, `PersonalRecordsTests`. All 125 iOS unit tests pass.
+    * The UI suite passes 11 of 11 on this branch and on the base branch.
+    * Two UI tests now scroll up to All sets or Undo when the taller card pushes them out of view.
 #### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; not merged until the M5 gate)
 
 * **`PackedDayRowRecognizer`** (`core/src/recognize/packed_day_rows.rs`): one row per day, with the day's exercises packed in one cell.

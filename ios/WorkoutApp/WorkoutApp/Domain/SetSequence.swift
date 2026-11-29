@@ -14,6 +14,9 @@ nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
     var target: Target
     var isDropSet: Bool
     var note: String?
+    /// The program's prescribed RPE for this set's group, if any (Effort-Aware
+    /// v0, display only).
+    var targetRPE: Qty? = nil
 
     var id: String { "\(slotRef.block)-\(slotRef.slot)-\(setIndex)" }
 
@@ -72,13 +75,14 @@ enum SetSequence {
         for (blockIndex, block) in day.blocks.enumerated() {
             guard case .exercises(_, let slots, _) = block else { continue }
             // Expand each slot into its list of sets.
-            let expanded: [[(group: Int, target: Target, drop: Bool)]] = slots.map { slot in
+            let expanded: [[(group: Int, target: Target, drop: Bool, rpe: Qty?)]] = slots.map { slot in
                 slot.sets.enumerated().flatMap { gi, g in
                     let drop: Bool = {
                         if case .dropSet = g.technique?.kind { return true }
                         return false
                     }()
-                    return Array(repeating: (gi, g.target, drop), count: max(1, setCount(g.count)))
+                    let rpe: Qty? = if case .rpe(let q) = g.intensity { q } else { nil }
+                    return Array(repeating: (gi, g.target, drop, rpe), count: max(1, setCount(g.count)))
                 }
             }
             let rounds = expanded.map(\.count).max() ?? 0
@@ -95,7 +99,8 @@ enum SetSequence {
                         exerciseName: slot.options.first ?? "Exercise",
                         target: e.target,
                         isDropSet: e.drop,
-                        note: slot.note))
+                        note: slot.note,
+                        targetRPE: e.rpe))
                 }
             }
         }

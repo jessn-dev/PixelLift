@@ -25,6 +25,7 @@ final class SessionLoggingUITests: XCTestCase {
     // MARK: Helpers
 
     private func pick(_ rowPrefix: String) {
+        for _ in 0..<3 where !app.buttons["allSetsButton"].isHittable { app.swipeUp() }
         app.buttons["allSetsButton"].tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", rowPrefix)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), rowPrefix)
@@ -56,6 +57,23 @@ final class SessionLoggingUITests: XCTestCase {
 
     // MARK: Tests
 
+    /// Effort-Aware v0 and per-set unit: the RPE chips and the kg/lb switch
+    /// take their taps (the card's tap-to-close-keyboard gesture doesn't eat them).
+    @MainActor
+    func testRPEChipAndUnitSwitchTakeTaps() {
+        let chip = app.buttons["rpeChip8"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        XCTAssertTrue(chip.isSelected)
+        chip.tap()
+        XCTAssertFalse(chip.isSelected, "tapping the chosen chip clears it")
+
+        let kg = app.segmentedControls["unitSwitch"].buttons["kg"]
+        XCTAssertTrue(kg.waitForExistence(timeout: 5))
+        kg.tap()
+        XCTAssertTrue(kg.isSelected)
+    }
+
     /// G1: a double tap saves exactly one set; the next prescribed set is pending.
     @MainActor
     func testDoubleTapSavesOneSet() {
@@ -85,6 +103,10 @@ final class SessionLoggingUITests: XCTestCase {
         let undo = app.buttons["undoButton"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["lastLoggedLine"].label.contains("Lat pulldown, set 2"))
+        // Mid-edit, the taller NOW card (unit switch, RPE) can leave Undo under
+        // the navigation bar: scroll back up, as a lifter would.
+        let navBottom = app.navigationBars.firstMatch.frame.maxY
+        for _ in 0..<3 where undo.frame.minY < navBottom { app.scrollViews.firstMatch.swipeDown() }
         undo.tap()
 
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
@@ -148,6 +170,8 @@ final class SessionLoggingUITests: XCTestCase {
         app.buttons["skipSetButton"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Skipped"].waitForExistence(timeout: 5))
         app.navigationBars["All sets"].swipeDown(velocity: .fast)
+        // The NOW card is taller (unit switch, RPE): All sets may be below the fold.
+        for _ in 0..<3 where !app.buttons["allSetsButton"].waitForHittable(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(app.buttons["allSetsButton"].waitForHittable())
 
         app.terminate()
