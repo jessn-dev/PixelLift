@@ -4,6 +4,7 @@
 //! parse prescriptions; the assembler runs the grammar on the texts it returns.
 
 pub mod header_table;
+pub mod packed_day_rows;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,10 @@ pub enum ColumnRole {
     DayKey,
     /// Free text kept as the slot's note (A1, "Starting guidance").
     Note,
+    /// One cell listing a day's exercises, one per line (import phase 1).
+    PackedExercises,
+    /// The day's title, such as "Full Body Strength" (import phase 1).
+    DayTitle,
     Ignored,
 }
 
@@ -98,8 +103,13 @@ pub trait Recognizer {
     fn recognize(&self, sheet: &Sheet) -> Recognition;
 }
 
-/// The recognizers, in the order they are tried. A generic recognizer for
-/// other layouts is planned for a later epic (Epic 1 round 3).
+/// The recognizers, in the order they are tried; the first that accepts a
+/// sheet wins. Their accept rules never overlap (a test checks every
+/// fixture). More layout families are added per
+/// `docs/designs/universal_import_direction.md`.
 pub fn registry() -> Vec<Box<dyn Recognizer>> {
-    vec![Box::new(header_table::HeaderTableRecognizer)]
+    vec![
+        Box::new(header_table::HeaderTableRecognizer),
+        Box::new(packed_day_rows::PackedDayRowRecognizer),
+    ]
 }

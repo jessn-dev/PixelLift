@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grammar::parse_prescription;
 use crate::grid::{Sheet, Workbook};
-use crate::recognize::header_table::find_header;
+use crate::recognize::registry;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetScore {
@@ -41,11 +41,12 @@ pub fn is_day_heading(text: &str) -> bool {
     rest.is_empty() || rest.starts_with(':') || rest.starts_with("- ") || rest.starts_with('-')
 }
 
-/// Scores one sheet. A sheet with a personal table header (A1) gets +1000, so
-/// it always ranks first. Otherwise: day-heading rows × 10, plus the
+/// Scores one sheet. A sheet that a recognizer accepts (the personal table
+/// header of A1, or the packed day rows of import phase 1) gets +1000, so it
+/// always ranks first. Otherwise: day-heading rows × 10, plus the
 /// percentage of cells that read as a prescription with a set count.
 pub fn score_sheet(sheet: &Sheet) -> u32 {
-    if find_header(sheet).is_some() {
+    if registry().iter().any(|r| r.accepts(sheet)) {
         return 1000 + sheet.row_numbers().len() as u32;
     }
     let day_rows = sheet

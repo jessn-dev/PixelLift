@@ -17,6 +17,27 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-28
 
+#### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; not merged until the M5 gate)
+
+* **`PackedDayRowRecognizer`** (`core/src/recognize/packed_day_rows.rs`): one row per day, with the day's exercises packed in one cell.
+    * Cells are split on the raw text at the last spaced separator whose right side parses. "Push-ups" and "T-bar" stay whole.
+    * The day key and focus become "Day N · Focus".
+    * Other columns, and lines without numbers, become program notes prefixed with the day.
+    * A day with no exercise lines (a rest day) becomes one note.
+    * Lines that don't parse are kept as unsure rows.
+    * The new `ColumnRole::PackedExercises` and `DayTitle`. Registered after `HeaderTableRecognizer`, and their accept rules can't overlap.
+* **Grammar:** `3 × 12`, `3 x 12`, `3x12` (a digit must follow), and `each leg` / `each side` / `per side` / `each arm`, which set the existing `SetGroup.per_side`. The canonical text writes "3sets 10 reps per side".
+* **Sheet ranking** gives its +1000 to any sheet that a registered recognizer accepts.
+* **Fixture:** `fixtures/packed_day_rows/packed_day_rows.xlsx`, from `scripts/make-packed-day-rows-fixture.py`. It's synthetic, deterministic, and has no dependencies.
+* **Tests:** `core/tests/packed_day_rows.rs` (5), including an overlap check across all 6 fixtures, plus unit tests for the line splitter and the one-bout rule.
+* **The tester's real `12_day_workout_program.xlsx`** now imports as 11 workout days with 49 exercises, every row clean. The rest day is kept as a note.
+* **One continuous bout is one set** (author, 2026-11-28): "Brisk walking – 20 min" becomes 1 set of 20 minutes.
+    * Only for a pure duration with no set count.
+    * Names that suggest intervals or rounds (interval, circuit, EMOM, AMRAP, Tabata, HIIT…) stay unsure.
+    * Explicit sets are kept.
+    * Only in the packed-row recognizer.
+* **Checks:** all existing tests pass unchanged, clippy is clean, the XCFramework builds, and the iOS unit tests pass (68 of 68).
+
 #### Added (Universal Import: review, direction and phase 1 design; documentation only)
 
 * **Universal Import PRD** (pasted by the author) saved as `docs/Universal Import/universal_import_prd.md`, and reviewed with EGM stages 5-8, using the Epic 1 design and the importer RFC as background.
