@@ -11,6 +11,16 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Documentation
+
+* **`README.md` rewritten:**
+    * A one-line pitch, and an overview with three screenshots (`docs/images/`) and a feature table.
+    * Installation (prerequisites table and exact setup commands), usage (in the app, and development commands) and configuration (launch arguments, backup, release).
+    * The project layout, a documentation index, contributing and license.
+    * The stale gate status section is removed.
+    * Every command was run on 2026-11-29: `cargo test --workspace` (60 pass), `cargo clippy`, `scripts/build-xcframework.sh`, and the iOS unit-test `xcodebuild` command.
+* **`LICENSE`:** all rights reserved (author's decision). Third-party fixtures belong to their owners.
+
 #### Changed (author's decisions)
 
 * **Effort as reps left:**
