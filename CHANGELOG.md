@@ -34,6 +34,13 @@ All notable changes to this project are recorded here, newest first.
 * **Panics audit:** all indexing is guarded by length checks. One `expect` in `rewrite.rs` was removed, and the one `unreachable!` in `canonical.rs` now says why it can't be reached.
 * **CI:** the Rust job runs `cargo doc` with `RUSTDOCFLAGS=-D warnings`.
 * **Checks:** `cargo test --workspace` (69 pass, including the doctests), clippy, `scripts/build-xcframework.sh` and the iOS unit tests pass. Behavior is unchanged.
+#### Decided
+
+* **The M5 release gate is dropped** (author's decision). No path is frozen any more, and a TestFlight upload no longer starts a 2-week clock. The release workflow still writes the checksum inventory as a record of each build (`docs/ci.md`, `release.yml`, `scripts/checksum-inventory.sh`).
+
+#### Changed
+
+* **Unsupported-layout message:** it now explains both supported layouts: the header table (Day, Exercise, Sets, Reps) and one row per day with the exercises in one cell ("Day 1 | Squats – 3 × 12"). `CoreBridgeTests` checks both.
 
 #### Documentation
 
