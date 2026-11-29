@@ -44,6 +44,31 @@ struct SetProgressTests {
         #expect(SetSequence.next(plan: plan, logged: [], now: plan[0]) == plan[1])
     }
 
+    /// TestFlight feedback: after logging a set picked out of order, NOW
+    /// carries on from it instead of going back to the set passed over.
+    @Test func aPickedSetContinuesWithItsNextSet() {
+        let squat = (0..<3).map { plannedSet(slot: 0, setIndex: $0, name: "Barbell squat") }
+        let incline = (0..<3).map { plannedSet(slot: 1, setIndex: $0, name: "Incline dumbbell press") }
+        let plan = squat + incline
+        let logged = [setView(for: incline[0])]
+        #expect(SetSequence.pendingAfter(incline[0], plan: plan, logged: logged) == incline[1])
+        // NOW is the continuation (the view sets `picked` to it); Next follows it.
+        #expect(SetSequence.next(plan: plan, logged: logged, now: incline[1]) == incline[2])
+        // At the end of the plan, Next falls back to the sets passed over.
+        let rest = logged + [setView(for: incline[1])]
+        #expect(SetSequence.pendingAfter(incline[2], plan: plan, logged: rest) == nil)
+        #expect(SetSequence.next(plan: plan, logged: rest, now: incline[2]) == squat[0])
+    }
+
+    @Test func allSetsShowsWhatWasLogged() {
+        let p = plannedSet(setIndex: 0)
+        let s = setView(for: p) // 100 lb × 12
+        #expect(SetSequence.loggedSet(p, in: [s])?.eventId == s.eventId)
+        #expect(SetSequence.valuesText(s, unit: .lb) == "100 lb × 12")
+        #expect(SetSequence.valuesText(setView(for: p, status: .skipped), unit: .lb) == "Skipped")
+        #expect(SetSequence.loggedSet(p, in: [setView(for: p, voided: true)]) == nil)
+    }
+
     @Test func planCachesEachVersionAndResolvesTimedSkips() async throws {
         let (json, labels) = try await fixtureProgramJson()
         let store = try makeStore()

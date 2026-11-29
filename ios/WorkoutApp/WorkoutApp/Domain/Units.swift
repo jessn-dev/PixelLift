@@ -25,7 +25,10 @@ nonisolated struct Weight: Equatable, Sendable {
     /// Parses a typed weight ("62.5" or "62,5").
     init?(text: String, unit: WeightUnit) {
         let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard !cleaned.isEmpty, let d = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), d >= 0 else { return nil }
+        // Digits with at most one decimal point, and at least one digit: "."
+        // alone used to parse as 0 and log "0 lb" (TestFlight feedback).
+        guard cleaned.wholeMatch(of: /\d+(\.\d*)?|\.\d+/) != nil,
+              let d = Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX")), d >= 0 else { return nil }
         value = d
         self.unit = unit
     }

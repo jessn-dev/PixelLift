@@ -11,6 +11,29 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Changed (author's decisions)
+
+* **Effort as reps left:**
+    * The NOW card asks "How many more reps could you have done?", with the choices 0, 1, 2, 3 and 4+, instead of RPE 6–10.
+    * The saved value is still RPE (10 − reps left; 4+ is RPE 6), so the data and the design's v1 don't change (`Domain/RepsLeft.swift`).
+    * "From last time", Last logged, History rows and the correction sheet show "2 reps left".
+    * A program's RPE target reads "Aim: about 2 reps left".
+    * The design is amended (`docs/designs/effort_aware_set_suggestions.md`).
+* **One Add button:**
+    * "Add exercise" and "Add activity" are merged into one Add button that opens a short menu: "Add exercise" (log sets: weight, reps or seconds) and "Add activity" (cardio, recovery or other, in minutes).
+    * The two stay separate entry types: exercises count toward sets logged and records, activities don't.
+
+#### Fixed (TestFlight feedback from 2026-11-23)
+
+* **Keyboard after logging:** the number pad closes when a set is saved. This was already fixed on `main` today, along with the Done bar removal.
+* **"." logged as 0 lb:**
+    * `Weight(text:)` now needs at least one digit and at most one decimal point. "." used to parse as 0.
+    * Log refuses a weight that isn't a number, with "“.” isn't a weight. Enter a number like 135 or 52.5, or leave it blank.", instead of saving 0 or dropping the weight.
+* **NOW jumped back after a picked set:**
+    * After logging a set picked in All sets, NOW goes to the next pending set after it, not back to the first set passed over (`SetSequence.pendingAfter`). For example: log incline dumbbell press set 1, and NOW shows set 2, not barbell squat set 1.
+    * The Next line follows the same order. At the end of the plan, both fall back to the sets passed over.
+* **All sets shows what was logged:** a done set's row shows its values ("135 lb × 5", "45 sec") in place of the target.
+
 #### Merged (before the M5 gate, by the author's decision)
 
 * PR #20 (Epic 1b app side: backup client, Sign in with Apple, launch sign-in), PR #21 (Universal Import phase 1) and PR #22 (RPE, per-set kg/lb, personal records) merged to `main`.

@@ -16,6 +16,18 @@ struct UnitsTests {
         #expect(Weight(text: "-5", unit: .kg) == nil)
     }
 
+    /// TestFlight feedback: "." alone was logged as 0 lb.
+    @Test func aWeightNeedsADigit() {
+        #expect(Weight(text: ".", unit: .lb) == nil)
+        #expect(Weight(text: ",", unit: .lb) == nil)
+        #expect(Weight(text: "1.2.3", unit: .lb) == nil)
+        #expect(Weight(text: "12a", unit: .lb) == nil)
+        #expect(Weight(text: ".5", unit: .kg)?.storageString == "0.5")
+        #expect(Weight(text: "52.", unit: .kg)?.storageString == "52")
+        #expect(Weight(text: " 135 ", unit: .lb)?.storageString == "135")
+        #expect(Weight(text: "0", unit: .lb)?.storageString == "0", "an empty bar or machine can be 0")
+    }
+
     @Test func activityMinutes() {
         #expect(AddActivityView.totalMinutes(hours: "", minutes: "30") == 30)
         #expect(AddActivityView.totalMinutes(hours: "1.5", minutes: "") == 90)

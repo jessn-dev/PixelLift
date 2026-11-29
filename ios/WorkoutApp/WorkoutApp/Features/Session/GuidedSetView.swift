@@ -179,8 +179,7 @@ struct SessionScreen: View {
                                 .buttonStyle(SecondaryButtonStyle())
                                 .accessibilityIdentifier("allSetsButton")
                         }
-                        Button("Add exercise") { showAddExercise = true }.buttonStyle(SecondaryButtonStyle())
-                        Button("Add activity") { showAddActivity = true }.buttonStyle(SecondaryButtonStyle())
+                        addMenu
                     }
                     Button("Finish session") { confirmFinish = true }
                         .buttonStyle(PrimaryButtonStyle(color: Theme.red.opacity(0.85)))
@@ -285,7 +284,7 @@ struct SessionScreen: View {
                     .foregroundStyle(p.isDropSet ? Theme.orange : Theme.blue)
                     .accessibilityIdentifier("targetHeadline")
                 if let rpe = p.targetRPE {
-                    Text(Self.targetRPEText(rpe))
+                    Text(RepsLeft.target(rpe))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("targetRPE")
@@ -372,16 +371,20 @@ struct SessionScreen: View {
         return "≈ \(w.converted(to: unit).display)"
     }
 
-    /// Optional RPE, 6-10 (Effort-Aware v0). Skipping it costs no tap; tapping
-    /// the chosen value again clears it.
+    /// Optional effort as reps left, 0 to 4+ (Effort-Aware v0; saved as RPE,
+    /// see `RepsLeft`). Skipping it costs no tap; tapping the chosen value
+    /// again clears it.
     private func rpeChips(key: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("How hard? (RPE, optional)").font(.caption).foregroundStyle(Theme.textSecondary)
+            (Text("How many more reps could you have done?")
+                + Text("  Optional").foregroundStyle(Theme.textSecondary.opacity(0.7)))
+                .font(.caption).foregroundStyle(Theme.textSecondary)
             HStack(spacing: 8) {
-                ForEach(6...10, id: \.self) { value in
+                ForEach(RepsLeft.choices, id: \.rpe) { choice in
+                    let value = choice.rpe
                     let chosen = drafts.rpe(for: key) == value
                     Button { drafts.toggleRPE(key: key, value: value) } label: {
-                        Text("\(value)")
+                        Text(choice.label)
                             .font(.title3.weight(.bold).monospacedDigit())
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .foregroundStyle(chosen ? Color.black : Color.white)
@@ -389,17 +392,41 @@ struct SessionScreen: View {
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("RPE \(value), about \(10 - value) reps left")
+                    .accessibilityLabel(RepsLeft.text(rpe: value))
                     .accessibilityAddTraits(chosen ? .isSelected : [])
-                    .accessibilityIdentifier("rpeChip\(value)")
+                    .accessibilityIdentifier(RepsLeft.identifier(choice.label))
                 }
             }
         }
     }
 
-    /// "Target RPE 8 · ≈ 2 reps left", or "Target RPE 7–8".
-    static func targetRPEText(_ q: Qty) -> String {
-        q.lo == q.hi ? "Target RPE \(q.lo) · ≈ \(max(0, 10 - Int(q.lo))) reps left" : "Target RPE \(q.lo)–\(q.hi)"
+    /// One Add button with a short menu (author's decision, 2026-11-29).
+    /// Exercises and activities stay separate entries: exercises count toward
+    /// sets logged and records, activities don't.
+    private var addMenu: some View {
+        Menu {
+            Button { showAddExercise = true } label: {
+                Label {
+                    Text("Add exercise")
+                    Text("Log sets: weight, reps or seconds")
+                } icon: { Image(systemName: "dumbbell") }
+            }
+            .accessibilityIdentifier("addExerciseMenuItem")
+            Button { showAddActivity = true } label: {
+                Label {
+                    Text("Add activity")
+                    Text("Cardio, recovery or other, in minutes")
+                } icon: { Image(systemName: "figure.walk") }
+            }
+            .accessibilityIdentifier("addActivityMenuItem")
+        } label: {
+            Label("Add", systemImage: "plus")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .accessibilityIdentifier("addMenuButton")
     }
 
     private func bigField(title: String, text: Binding<String>, keyboard: UIKeyboardType, id: String,
@@ -445,7 +472,7 @@ struct SessionScreen: View {
         }
     }
 
-    private func rpeSuffix(_ rpe: Int?) -> String { rpe.map { " · RPE \($0)" } ?? "" }
+    private func rpeSuffix(_ rpe: Int?) -> String { rpe.map { " · " + RepsLeft.text(rpe: $0) } ?? "" }
 
     private func repsCaption(_ key: String) -> String? {
         guard !drafts.isTouched(key: key, field: .reps), !suggestion.reps.isEmpty else { return nil }
@@ -473,17 +500,7 @@ struct SessionScreen: View {
         return "\(s.exerciseName), \(position) · \(valuesText(s))\(rpe)"
     }
 
-    private func valuesText(_ s: SetView) -> String {
-        if s.status == SetStatus.skipped.rawValue { return "Skipped" }
-        if let d = s.durationSeconds { return "\(d) sec" }
-        let weight = s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.display(in: unit)
-        switch (weight, s.reps) {
-        case let (w?, r?): return "\(w) × \(r)"
-        case let (w?, nil): return w
-        case let (nil, r?): return "\(r) reps"
-        case (nil, nil): return "—"
-        }
-    }
+    private func valuesText(_ s: SetView) -> String { SetSequence.valuesText(s, unit: unit) }
 
     // MARK: - Data
 
@@ -521,7 +538,11 @@ struct SessionScreen: View {
                     drafts.restore(key: found.planned.id, weight: restoredWeight(target), reps: restoredReps(target), rpe: rpe)
                 }
             }
-            if let p = picked, SetSequence.isLogged(p, in: logged) { picked = nil }
+            // A picked set was logged: carry on from it (its next set), not
+            // back to the first set passed over.
+            if let p = picked, SetSequence.isLogged(p, in: logged) {
+                picked = SetSequence.pendingAfter(p, plan: plan, logged: logged)
+            }
             suggestion = suggestion(for: nowItem)
 
             if let state = signpostState, lastLogged?.eventId != signpostPreviousId {
@@ -590,6 +611,15 @@ struct SessionScreen: View {
     /// Log set and the warm-up/extra menu: capture the values on screen now.
     private func logTapped(_ item: NowItem, kind: SetKind) {
         let key = item.draftKey
+        // A weight that isn't a number ("." alone) is refused, not saved as 0
+        // or dropped (TestFlight feedback).
+        let weightText = drafts.value(for: key, field: .weight, suggestion: suggestion.weight)
+            .trimmingCharacters(in: .whitespaces)
+        if !item.isTimed, !weightText.isEmpty, Weight(text: weightText, unit: entryUnit(item)) == nil {
+            errorCount += 1
+            saveError = "“\(weightText)” isn't a weight. Enter a number like 135 or 52.5, or leave it blank."
+            return
+        }
         startWrite(.log(item, kind,
                         weight: drafts.value(for: key, field: .weight, suggestion: suggestion.weight),
                         unit: entryUnit(item),

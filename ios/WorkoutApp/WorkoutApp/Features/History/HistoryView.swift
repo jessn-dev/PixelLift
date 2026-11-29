@@ -132,7 +132,7 @@ struct SessionDetailView: View {
         if let load = s.load, let w = Weight(text: load, unit: s.weightUnit) { parts.append(w.display(in: unit)) }
         if let r = s.reps { parts.append("× \(r)") }
         if let d = s.durationSeconds { parts.append("\(d) sec") }
-        if let rpe = rpeBySet[s.eventId] { parts.append("· RPE \(rpe)") }
+        if let rpe = rpeBySet[s.eventId] { parts.append("· " + RepsLeft.text(rpe: rpe)) }
         if s.kind == .warmup { parts.append("(warm-up)") }
         return Text(parts.joined(separator: " "))
             .foregroundStyle(s.kind == .warmup ? .secondary : .primary)
@@ -198,12 +198,15 @@ struct CorrectSetView: View {
                 TextField(timed ? "Seconds" : "Reps", text: $number).keyboardType(.numberPad)
                     .accessibilityIdentifier("correctNumberField")
                 if !timed {
-                    Picker("RPE", selection: $rpe) {
-                        Text("None").tag(Int?.none)
-                        ForEach(6...10, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("More reps you could have done").font(.caption).foregroundStyle(.secondary)
+                        Picker("More reps you could have done", selection: $rpe) {
+                            Text("–").tag(Int?.none)
+                            ForEach(RepsLeft.choices, id: \.rpe) { Text($0.label).tag(Int?.some($0.rpe)) }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("correctRPEPicker")
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("correctRPEPicker")
                 }
             }
             .navigationTitle("Correct set")
