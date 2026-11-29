@@ -7,7 +7,7 @@ extension EnvironmentValues {
 }
 
 enum AppTab: Hashable {
-    case home, history, settings
+    case home, history, profile, settings
 }
 
 /// The app shell: three screens and a floating tab bar with a centre **+**
@@ -15,6 +15,7 @@ enum AppTab: Hashable {
 struct RootView: View {
     @Environment(ImportCoordinator.self) private var importer
     @Environment(EventStore.self) private var store
+    @Environment(AuthState.self) private var auth
     @State private var tab: AppTab = .home
     /// The "+" dialog's first item (glance pass §5).
     @State private var startLabel = "Start next day"
@@ -30,13 +31,14 @@ struct RootView: View {
                 switch tab {
                 case .home: HomeView(action: $homeAction, showTabBar: $showTabBar)
                 case .history: NavigationStack { HistoryView() }
+                case .profile: NavigationStack { ProfileView() }
                 case .settings: NavigationStack { SettingsView() }
                 }
             }
             .environment(\.floatingBarInset, showTabBar ? tabBarHeight + 12 : 0)
 
             if showTabBar {
-                FloatingTabBar(tab: $tab) {
+                FloatingTabBar(tab: $tab, showsProfile: auth.isSignedIn) {
                     startLabel = Self.startLabel(for: try? store.openSession())
                     showActions = true
                 }
@@ -48,6 +50,10 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: showTabBar)
         .onChange(of: tab) { showTabBar = true }
+        // Logging out from Profile leaves the hidden tab.
+        .onChange(of: auth.isSignedIn) { _, signedIn in
+            if !signedIn && tab == .profile { tab = .home }
+        }
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
         .confirmationDialog("Start", isPresented: $showActions, titleVisibility: .hidden) {
@@ -92,8 +98,11 @@ enum HomeAction: Equatable {
     case startNext, startFree, logActivity, importProgram
 }
 
+/// Home, History, +, Profile, Settings when signed in; Home, History, +,
+/// Settings when not (Profile is the signed-in account).
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
+    var showsProfile = false
     var onPlus: () -> Void
 
     var body: some View {
@@ -111,6 +120,9 @@ struct FloatingTabBar: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Start")
             .accessibilityIdentifier("plusButton")
+            if showsProfile {
+                item(.profile, "person.crop.circle.fill", "Profile")
+            }
             item(.settings, "gearshape.fill", "Settings")
         }
         .padding(.vertical, 8)

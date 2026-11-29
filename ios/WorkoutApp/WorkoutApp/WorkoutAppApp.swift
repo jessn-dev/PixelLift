@@ -14,6 +14,7 @@ struct WorkoutAppApp: App {
     @State private var store: EventStore
     @State private var importer = ImportCoordinator()
     @State private var diaryCheck = DiaryCheckStatus()
+    @State private var auth = AuthState()
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -22,6 +23,9 @@ struct WorkoutAppApp: App {
             // Also clear unfinished imports, so tests start clean.
             try? FileManager.default.removeItem(at: ImportDraftStore.standard.directory)
             try? FileManager.default.removeItem(at: ImportInbox.standard.directory)
+            // UI tests skip the sign-in screen with `-skip-sign-in` on every
+            // launch. Nothing is saved here: a saved "continued offline" flag
+            // would hide the screen from later Xcode runs on this simulator.
         }
         do {
             container = try StoreFactory.makeContainer(inMemory: args.contains("-in-memory-store"))
@@ -34,13 +38,17 @@ struct WorkoutAppApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(store)
-                .environment(importer)
-                .environment(diaryCheck)
-                .task {
-                    if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
-                }
+            // Epic 1b: the launch sign-in screen (author's mockup, 2026-11-24).
+            LaunchGate(gate: SignInGate(isSignedIn: auth.isSignedIn)) {
+                RootView()
+                    .environment(store)
+                    .environment(importer)
+                    .environment(diaryCheck)
+            }
+            .environment(auth)
+            .task {
+                if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
+            }
         }
         .modelContainer(container)
     }

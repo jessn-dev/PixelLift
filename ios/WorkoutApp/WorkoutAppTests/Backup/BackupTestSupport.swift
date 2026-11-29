@@ -1,0 +1,133 @@
+import Foundation
+@testable import WorkoutApp
+
+/// Reads a golden file from the repository's `contracts/` folder (Epic 1b D14).
+nonisolated func backupContract(_ name: String, file: String = #filePath) throws -> Data {
+    let root = URL(filePath: file)
+        .deletingLastPathComponent() // Backup
+        .deletingLastPathComponent() // WorkoutAppTests
+        .deletingLastPathComponent() // WorkoutApp
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // repository root
+    return try Data(contentsOf: root.appending(path: "contracts/\(name)"))
+}
+
+nonisolated struct FixedCredentials: BackupCredentialsProvider {
+    var id = "us-east-1:test-identity"
+    var signedOut = false
+
+    func identity() async throws -> String {
+        if signedOut { throw BackupCredentialsError.signedOut }
+        return id
+    }
+
+    func credentials() async throws -> AWSCredentials {
+        if signedOut { throw BackupCredentialsError.signedOut }
+        return AWSCredentials(accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret", sessionToken: "token", expiration: nil)
+    }
+}
+
+/// An in-memory backup server with the Lambda's rules (head, 409, 412, pages).
+nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var diaryId: String?
+    private(set) var highWaterSeq = 0
+    private(set) var stored: [Int: [String: Any]] = [:]
+    private(set) var uploads = 0
+    private(set) var heads = 0
+    /// Answer every call with this status instead (e.g. 429, 503).
+    var forcedStatus: Int?
+    /// Fail every call with this transport error.
+    var transportError: URLError?
+    var pageSize = 4
+
+    init(diaryId: String? = nil, highWaterSeq: Int = 0) {
+        self.diaryId = diaryId
+        self.highWaterSeq = highWaterSeq
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try lock.withLock {
+            if let e = transportError { throw e }
+            precondition(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("AWS4-HMAC-SHA256 ") == true,
+                         "unsigned request")
+            let url = request.url!
+            if let s = forcedStatus { return reply(url, s, ["error": "forced"]) }
+            switch (request.httpMethod, url.path()) {
+            case ("GET", "/v1/head"):
+                heads += 1
+                return reply(url, 200, ["diary_id": diaryId.map { $0 as Any } ?? NSNull(), "high_water_seq": highWaterSeq])
+            case ("POST", "/v1/events"):
+                uploads += 1
+                return upload(url, request.httpBody ?? Data())
+            case ("GET", "/v1/events"):
+                return page(url)
+            default:
+                return reply(url, 404, ["error": "not_found"])
+            }
+        }
+    }
+
+    private func upload(_ url: URL, _ body: Data) -> (Data, HTTPURLResponse) {
+        let json = try! JSONSerialization.jsonObject(with: body) as! [String: Any]
+        let diary = (json["diary_id"] as! String).lowercased()
+        let events = json["events"] as! [[String: Any]]
+        let first = events.first!["seq"] as! Int
+        let last = events.last!["seq"] as! Int
+        if let d = diaryId, d != diary { return reply(url, 409, ["error": "other_diary"]) }
+        if first != highWaterSeq + 1 { return reply(url, 412, ["error": "not_next", "high_water_seq": highWaterSeq]) }
+        for e in events { stored[e["seq"] as! Int] = e }
+        diaryId = diary
+        highWaterSeq = last
+        return reply(url, 200, ["stored": events.count, "high_water_seq": last, "stubs": 0])
+    }
+
+    private func page(_ url: URL) -> (Data, HTTPURLResponse) {
+        let after = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value.flatMap(Int.init) ?? 0
+        let seqs = stored.keys.filter { $0 > after && $0 <= highWaterSeq }.sorted().prefix(pageSize)
+        let events = seqs.map { seq -> [String: Any] in
+            var e = stored[seq]!
+            e["id"] = (e["id"] as! String).lowercased()
+            return e
+        }
+        let more = (seqs.last ?? highWaterSeq) < highWaterSeq
+        return reply(url, 200, ["format": "pixellift-backup", "format_version": 1, "diary_id": diaryId.map { $0 as Any } ?? NSNull(),
+                                "high_water_seq": highWaterSeq, "events": events,
+                                "next": more ? String(seqs.last!) : NSNull()])
+    }
+
+    private func reply(_ url: URL, _ status: Int, _ body: [String: Any]) -> (Data, HTTPURLResponse) {
+        let data = try! JSONSerialization.data(withJSONObject: body)
+        return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// A diary of `count` small events, `seq` 1...count.
+nonisolated struct FakeDiaryReader: BackupDiaryReader {
+    let all: [BackupEvent]
+
+    init(count: Int, firstId: UUID = UUID(uuidString: "0190A1B2-C3D4-7E5F-8A9B-000000000001")!) {
+        all = (1...max(count, 1)).prefix(count).map { seq in
+            BackupEvent(seq: seq, id: seq == 1 ? firstId : UUID(), type: "SyntheticTestEvent", schemaVersion: 1,
+                        createdAtUtc: Date(timeIntervalSince1970: 1_790_000_000 + Double(seq)), tzOffsetMinutes: 480,
+                        payload: Data(#"{"n":\#(seq)}"#.utf8))
+        }
+    }
+
+    func diaryId() async throws -> UUID? { all.first?.id }
+    func lastSeq() async throws -> Int { all.last?.seq ?? 0 }
+    func events(after seq: Int, limit: Int) async throws -> [BackupEvent] {
+        Array(all.filter { $0.seq > seq }.prefix(limit))
+    }
+}
+
+nonisolated func tempStateFile() -> BackupStateFile {
+    BackupStateFile(url: FileManager.default.temporaryDirectory
+        .appending(path: "backup-tests-\(UUID().uuidString)/state.json"))
+}
+
+nonisolated func testClient(_ server: FakeBackupServer, credentials: FixedCredentials = FixedCredentials()) -> BackupClient {
+    BackupClient(config: BackupConfig(endpoint: URL(string: "https://abc123.lambda-url.us-east-1.on.aws/")!,
+                                      region: "us-east-1"),
+                 credentials: credentials, transport: server)
+}

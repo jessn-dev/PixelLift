@@ -9,6 +9,12 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-29
+
+#### Changed
+
+* **Session screen:** the keyboard's Done bar is removed (author's decision). With a hardware keyboard it floated over Finish session. The number pad now closes on scroll, on a tap outside a field, or when a set is saved. The UI test helper closes it with a tap outside the fields. The UI suite passes 11 of 11.
+
 ### 2026-11-28
 
 #### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; not merged until the M5 gate)
@@ -125,7 +131,63 @@ All notable changes to this project are recorded here, newest first.
 * `backend/README.md`: notes that `core/` and `ffi/` adopt its documentation conventions after the gate, pointing to the plan above.
 * `backend/infra/{data,code}/terraform.tfvars.example`: `region = "us-east-2"` instead of a placeholder. The account's home region is the only one allowed.
 
+#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+
+* The launch sign-in screen didn't show in Xcode runs after UI tests had run on the same simulator. `-reset-store` saved `signIn.continuedOffline = true` so that test relaunches would open on Home, and that flag stayed for later normal launches. Now nothing is saved: UI tests pass `-skip-sign-in` on every launch, `SignInGate.isEnabled` honors it, and a unit test checks that skipping saves nothing. 111 unit tests pass. The UI suite wasn't re-run, because the author was testing on the simulator.
+* The author's Xcode run had also installed a stale build without the sign-in code. A fresh build showed "Log your first set".
+
+### 2026-11-26
+
+#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+
+* `DiaryCheckUITests.testLaunchCheckShowsMatchInSettings` scrolls Settings until `diaryCheckStatus` appears. The new Account section had pushed the diary check below the fold, and the list does not build rows that are off screen. The full UI suite (11 tests) passes on the CI simulator, iPhone 18 Pro Max with iOS 27.2.
+* In the first full run, `testCorrectFinishedSetSurvivesRelaunch` (the keyboard did not appear) and `testUndoRestoresSetAndKeepsOtherDraft` (killed) failed. Both passed unchanged in two later runs, so they are recorded as flaky, not as fixed.
+
 ### 2026-11-24 (TestFlight)
+
+#### Added (Epic 1b app sign-in through Cognito, on the unmerged branch `feat/epic1b-app-backup`)
+
+* The Sign in with Apple capability: `WorkoutApp.entitlements` (`com.apple.developer.applesignin`), set on the app target. The author enabled it on app ID `io.github.jessn-dev.WorkoutApp`.
+* `Backup/Auth/`:
+    * `CognitoAuthClient`: unsigned JSON calls for the public app client. `SignUp` with the Apple token and nonce (an existing user is fine), `CUSTOM_AUTH` and `RespondToAuthChallenge` with the Apple token as the answer, `REFRESH_TOKEN_AUTH`, then `GetId` and `GetCredentialsForIdentity`.
+    * `CognitoSession`: tokens in the Keychain (this device only, after first unlock). The ID token refreshes with less than 5 minutes left. A dead refresh token signs out. Identity-pool credentials are cached.
+    * `AppAuth`: the app's one session.
+* The launch sign-in screen now signs in for real. The Apple sheet's token creates the user the first time, then signs in through the pool's triggers. Errors offer "Try again" or "Continue offline".
+* Backup calls carry `X-Pixellift-Id-Token`, which is covered by the SigV4 signature. Backup itself stays off until the backup Lambda's `identity_mode` is `cognito` and `BackupConfig.current` is set.
+* 8 new tests against a scripted Cognito. All 108 unit tests pass.
+
+#### Added (Epic 1b launch sign-in screen, on the unmerged branch `feat/epic1b-app-backup`)
+
+* `Features/SignIn/`: the launch sign-in screen from the author's mockup.
+    * "Log your first set" with **Sign up with Apple** on a phone that never signed in. "Welcome back" with **Sign in with Apple** on one that did. A link switches between the two.
+    * The PixelLift wordmark is drawn in code (`PixelWordmark`). The bench art is the author's sprite with the old "PixelGrind" text cropped off (`SignInHero`).
+    * **Continue offline** shows during the beta only (`BetaFlags.showsContinueOffline`). The author plans to move it to Settings at public launch. Open question: App Store rule 5.1.1(v) forbids requiring an account for features that don't need one.
+    * Backup sign-in is a placeholder: a successful Apple sign-in explains that backup isn't on yet and opens the app.
+    * UI tests skip the screen (`-reset-store`). `-show-sign-in` forces it.
+* Decided (author, 2026-11-24): the sign-in screen appears at launch. This changes the design's "no sign-in screen the user did not ask for" rule.
+* Tests reorganized to mirror the app:
+    * Unit tests: `Core/`, `Domain/`, `Storage/`, `Features/SignIn/`, `Backup/`, `Support/`.
+    * UI tests: `App/`, `Features/Import/`, `Features/Session/`.
+    * `ImportTests.swift` split three ways.
+* All 99 unit tests and 11 UI tests pass.
+
+#### Added (Epic 1b app side, on the unmerged branch `feat/epic1b-app-backup`; merged only after the M5 gate passes)
+
+* `WorkoutApp/Backup/`, all new files. No protected or writer file is changed, and none of them calls `store.append(`, `store.restore(` or `store.rebuild(`.
+    * `SigV4Signer`: CryptoKit SigV4 (D12). It matches botocore's vectors, including AWS's published `get-vanilla` signature.
+    * `BackupBatchBuilder`: batches of at most 500 events and 1 MB. Payload bytes are spliced in unchanged. A payload over 350 KB, or one that is not JSON, goes as a stub (D10).
+    * `BackupClient`: the head, upload and restore-page calls.
+    * `BackupConfig` and `BackupCredentialsProvider` are placeholders: the endpoint comes after the first deploy, and Cognito after the M6.1 spike.
+    * `BackupEngine`: one sync at a time. It applies the diary guard and the identity binding (D7), follows 412s to the server's mark (D9), and applies the 200-calls-a-day ceiling (D11).
+    * `BackupStatus` and its pure reducer: "Paused by the app owner" only after 429s for at least 2 hours across at least 3 tries.
+    * `BackupStateFile`: `Application Support/Backup/state.json`.
+    * `RestorePlanner`: downloads every page, checks `seq` 1 to the mark, refuses stubs, dry-run decodes, and builds the `DiaryFile` that Restore from file uses.
+    * `Log.backup`: a new log category.
+* 26 Swift tests in `WorkoutAppTests/Backup/`. With them, all 93 unit tests pass.
+* Not done yet:
+    * Sync triggers in `WorkoutAppApp.swift`, the Settings row and the restore entry point. These touch app and writer files, so they wait for the M5 gate.
+    * The Cognito credentials provider waits for the M6.1 spike.
+    * `BackupConfig.current` waits for the first deploy.
 
 #### Changed (Epic 1b contracts)
 

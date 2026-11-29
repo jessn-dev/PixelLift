@@ -11,7 +11,7 @@ final class GuidedSessionUITests: XCTestCase {
     @MainActor
     func testLoggedSetsSurviveAForceQuit() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-reset-store"]
+        app.launchArguments = ["-skip-sign-in", "-reset-store"]
         app.launch()
 
         app.buttons["loadFixtureButton"].tap()
@@ -34,7 +34,7 @@ final class GuidedSessionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["3 of 20 sets logged"].waitForExistence(timeout: 5))
 
         app.terminate()
-        app.launchArguments = []
+        app.launchArguments = ["-skip-sign-in"]
         app.launch()
 
         let resume = app.buttons["resumeButton"]
