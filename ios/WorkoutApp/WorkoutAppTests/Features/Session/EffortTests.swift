@@ -34,9 +34,22 @@ struct EffortDraftTests {
         #expect(book.hasDraft(key: "set2"))
     }
 
-    @Test func targetRPEText() {
-        #expect(SessionScreen.targetRPEText(Qty(lo: 8, hi: 8)) == "Target RPE 8 · ≈ 2 reps left")
-        #expect(SessionScreen.targetRPEText(Qty(lo: 7, hi: 8)) == "Target RPE 7–8")
+    /// Reps-left wording (author, 2026-11-29): the lifter sees reps left, the
+    /// diary keeps RPE = 10 - reps left.
+    @Test func repsLeftWording() {
+        #expect(RepsLeft.choices.map(\.label) == ["0", "1", "2", "3", "4+"])
+        #expect(RepsLeft.choices.map(\.rpe) == [10, 9, 8, 7, 6])
+        #expect(RepsLeft.text(rpe: 10) == "0 reps left")
+        #expect(RepsLeft.text(rpe: 9) == "1 rep left")
+        #expect(RepsLeft.text(rpe: 8) == "2 reps left")
+        #expect(RepsLeft.text(rpe: 6) == "4+ reps left")
+        #expect(RepsLeft.identifier("4+") == "repsLeft4plus")
+    }
+
+    @Test func targetText() {
+        #expect(RepsLeft.target(Qty(lo: 8, hi: 8)) == "Aim: about 2 reps left")
+        #expect(RepsLeft.target(Qty(lo: 7, hi: 8)) == "Aim: 2–3 reps left")
+        #expect(RepsLeft.target(Qty(lo: 9, hi: 10)) == "Aim: 0–1 rep left")
     }
 }
 

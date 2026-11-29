@@ -4,6 +4,7 @@ import SwiftUI
 /// Tapping a pending set makes it the NOW set; Skip set drops it on purpose
 /// (glance pass §4).
 struct SessionListView: View {
+    @AppStorage(UnitSetting.key) private var unitRaw = UnitSetting.regionDefault.rawValue
     let plan: [PlannedSet]
     let logged: [SetView]
     let locked: Bool
@@ -38,7 +39,9 @@ struct SessionListView: View {
                 Section(group.title) {
                     ForEach(group.sets) { p in
                         let s = state(p)
-                        SetRow(set: p, state: s) { onSelect(p) }
+                        SetRow(set: p, state: s, values: SetSequence.loggedSet(p, in: logged).map {
+                            SetSequence.valuesText($0, unit: WeightUnit(rawValue: unitRaw) ?? .kg)
+                        }) { onSelect(p) }
                             .swipeActions {
                                 if s == .pending {
                                     Button("Skip set") { onSkip(p) }
@@ -65,6 +68,9 @@ private struct SetRow: View {
 
     let set: PlannedSet
     let state: State
+    /// What was logged ("135 lb × 5"), shown in place of the target for a
+    /// done set (TestFlight feedback: the weight should be shown here).
+    var values: String?
     var onTap: () -> Void
 
     var body: some View {
@@ -72,7 +78,7 @@ private struct SetRow: View {
             if state == .pending { onTap() }
         } label: {
             HStack {
-                Text("\(set.exerciseName) · set \(set.setIndex + 1) · \(set.targetText)")
+                Text("\(set.exerciseName) · set \(set.setIndex + 1) · \(state == .done ? (values ?? set.targetText) : set.targetText)")
                 Spacer()
                 switch state {
                 case .done: Image(systemName: "checkmark").foregroundStyle(.green)

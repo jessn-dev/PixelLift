@@ -129,9 +129,42 @@ enum SetSequence {
         return plan.first { !isLogged($0, in: logged) }
     }
 
-    /// The Next line: the first pending set in plan order other than NOW.
+    /// The Next line: the first pending set after NOW in plan order, else the
+    /// first pending set before it. For a set picked out of order this is the
+    /// continuation (its next set), not the skipped-over sets.
     static func next(plan: [PlannedSet], logged: [SetView], now: PlannedSet?) -> PlannedSet? {
-        plan.first { $0 != now && !isLogged($0, in: logged) }
+        if let now, let after = pendingAfter(now, plan: plan, logged: logged) { return after }
+        return plan.first { $0 != now && !isLogged($0, in: logged) }
+    }
+
+    /// The first pending set after `p` in plan order. After a picked set is
+    /// logged, NOW continues here instead of jumping back to a set the lifter
+    /// passed over (TestFlight feedback: logged incline dumbbell press, NOW
+    /// went back to barbell squat).
+    static func pendingAfter(_ p: PlannedSet, plan: [PlannedSet], logged: [SetView]) -> PlannedSet? {
+        guard let i = plan.firstIndex(of: p) else { return nil }
+        return plan[(i + 1)...].first { !isLogged($0, in: logged) }
+    }
+
+    /// The set logged for a planned set (not voided), if any.
+    static func loggedSet(_ p: PlannedSet, in logged: [SetView]) -> SetView? {
+        logged.last { s in
+            !s.voided && s.kind == .prescribed && s.slotRef == p.slotRef && s.setIndex == p.setIndex
+        }
+    }
+
+    /// "135 lb × 5", "45 sec", "8 reps" or "Skipped", in `unit` with the
+    /// original unit in brackets when it differs.
+    static func valuesText(_ s: SetView, unit: WeightUnit) -> String {
+        if s.status == SetStatus.skipped.rawValue { return "Skipped" }
+        if let d = s.durationSeconds { return "\(d) sec" }
+        let weight = s.load.flatMap { Weight(text: $0, unit: s.weightUnit) }?.display(in: unit)
+        switch (weight, s.reps) {
+        case let (w?, r?): return "\(w) × \(r)"
+        case let (w?, nil): return w
+        case let (nil, r?): return "\(r) reps"
+        case (nil, nil): return "—"
+        }
     }
 
     /// True when the reps suggestion is a reps target's low end (12 from

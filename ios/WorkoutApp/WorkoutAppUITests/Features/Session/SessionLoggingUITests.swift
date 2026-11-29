@@ -61,7 +61,7 @@ final class SessionLoggingUITests: XCTestCase {
     /// take their taps (the card's tap-to-close-keyboard gesture doesn't eat them).
     @MainActor
     func testRPEChipAndUnitSwitchTakeTaps() {
-        let chip = app.buttons["rpeChip8"]
+        let chip = app.buttons["repsLeft2"]
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         chip.tap()
         XCTAssertTrue(chip.isSelected)
@@ -72,6 +72,19 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(kg.waitForExistence(timeout: 5))
         kg.tap()
         XCTAssertTrue(kg.isSelected)
+    }
+
+    /// One Add button opens a menu with both entry types (author, 2026-11-29).
+    @MainActor
+    func testAddMenuOffersExerciseAndActivity() {
+        let add = app.buttons["addMenuButton"]
+        for _ in 0..<3 where !add.isHittable { app.swipeUp() }
+        add.tap()
+        let activity = app.buttons["addActivityMenuItem"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["addExerciseMenuItem"].exists)
+        activity.tap()
+        XCTAssertTrue(app.textFields["activityMinutesField"].waitForExistence(timeout: 5))
     }
 
     /// G1: a double tap saves exactly one set; the next prescribed set is pending.
