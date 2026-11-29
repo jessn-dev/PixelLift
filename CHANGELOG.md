@@ -11,13 +11,19 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Merged (before the M5 gate, by the author's decision)
+
+* PR #20 (Epic 1b app side: backup client, Sign in with Apple, launch sign-in), PR #21 (Universal Import phase 1) and PR #22 (RPE, per-set kg/lb, personal records) merged to `main`.
+* The gate freeze ends early. The 2-week clock may need to restart with the next TestFlight build.
+* On `main`: the app builds; 125 unit tests and 12 UI tests pass.
+
 #### Changed
 
 * **Session screen:** the keyboard's Done bar is removed (author's decision). With a hardware keyboard it floated over Finish session. The number pad now closes on scroll, on a tap outside a field, or when a set is saved. The UI test helper closes it with a tap outside the fields. The UI suite passes 11 of 11.
 
 ### 2026-11-28
 
-#### Added (built on the branch `feat/logging-v0`; merged to `main` on 2026-11-29, before the M5 gate, by the author's decision)
+#### Added (built on the branch `feat/logging-v0`; merged to `main` on 2026-11-29 (PR #22), before the M5 gate, by the author's decision)
 
 * **Effort-Aware v0** (`docs/designs/effort_aware_set_suggestions.md`):
     * Optional RPE choices 6-10 on the NOW card. Tapping the chosen one again clears it, and skipping costs no tap.
@@ -48,7 +54,7 @@ All notable changes to this project are recorded here, newest first.
     * 13 new unit tests: `EffortTests`, `PerSetUnitTests`, `PersonalRecordsTests`. All 125 iOS unit tests pass.
     * The UI suite passes 11 of 11 on this branch and on the base branch.
     * Two UI tests now scroll up to All sets or Undo when the taller card pushes them out of view.
-#### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; not merged until the M5 gate)
+#### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; merged to `main` on 2026-11-29 (PR #21), before the M5 gate, by the author's decision)
 
 * **`PackedDayRowRecognizer`** (`core/src/recognize/packed_day_rows.rs`): one row per day, with the day's exercises packed in one cell.
     * Cells are split on the raw text at the last spaced separator whose right side parses. "Push-ups" and "T-bar" stay whole.
@@ -82,7 +88,7 @@ All notable changes to this project are recorded here, newest first.
     * The grammar gains `N × M` and per-side phrases. It was checked on 2026-11-28 that today these fail, while "20 min" already parses.
     * Sheet ranking goes through the registry, and nothing is dropped.
     * Gated on a synthetic fixture, with no change to existing snapshots and no recognizer overlap.
-    * Built on a branch, and merged after the M5 gate.
+    * Built on a branch. Planned to merge after the M5 gate; merged early on 2026-11-29 (PR #21).
 
 #### Fixed (TestFlight feedback)
 
@@ -162,21 +168,21 @@ All notable changes to this project are recorded here, newest first.
 * `backend/README.md`: notes that `core/` and `ffi/` adopt its documentation conventions after the gate, pointing to the plan above.
 * `backend/infra/{data,code}/terraform.tfvars.example`: `region = "us-east-2"` instead of a placeholder. The account's home region is the only one allowed.
 
-#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
 
 * The launch sign-in screen didn't show in Xcode runs after UI tests had run on the same simulator. `-reset-store` saved `signIn.continuedOffline = true` so that test relaunches would open on Home, and that flag stayed for later normal launches. Now nothing is saved: UI tests pass `-skip-sign-in` on every launch, `SignInGate.isEnabled` honors it, and a unit test checks that skipping saves nothing. 111 unit tests pass. The UI suite wasn't re-run, because the author was testing on the simulator.
 * The author's Xcode run had also installed a stale build without the sign-in code. A fresh build showed "Log your first set".
 
 ### 2026-11-26
 
-#### Fixed (on the unmerged branch `feat/epic1b-app-backup`)
+#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
 
 * `DiaryCheckUITests.testLaunchCheckShowsMatchInSettings` scrolls Settings until `diaryCheckStatus` appears. The new Account section had pushed the diary check below the fold, and the list does not build rows that are off screen. The full UI suite (11 tests) passes on the CI simulator, iPhone 18 Pro Max with iOS 27.2.
 * In the first full run, `testCorrectFinishedSetSurvivesRelaunch` (the keyboard did not appear) and `testUndoRestoresSetAndKeepsOtherDraft` (killed) failed. Both passed unchanged in two later runs, so they are recorded as flaky, not as fixed.
 
 ### 2026-11-24 (TestFlight)
 
-#### Added (Epic 1b app sign-in through Cognito, on the unmerged branch `feat/epic1b-app-backup`)
+#### Added (Epic 1b app sign-in through Cognito, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
 
 * The Sign in with Apple capability: `WorkoutApp.entitlements` (`com.apple.developer.applesignin`), set on the app target. The author enabled it on app ID `io.github.jessn-dev.WorkoutApp`.
 * `Backup/Auth/`:
@@ -187,7 +193,7 @@ All notable changes to this project are recorded here, newest first.
 * Backup calls carry `X-Pixellift-Id-Token`, which is covered by the SigV4 signature. Backup itself stays off until the backup Lambda's `identity_mode` is `cognito` and `BackupConfig.current` is set.
 * 8 new tests against a scripted Cognito. All 108 unit tests pass.
 
-#### Added (Epic 1b launch sign-in screen, on the unmerged branch `feat/epic1b-app-backup`)
+#### Added (Epic 1b launch sign-in screen, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
 
 * `Features/SignIn/`: the launch sign-in screen from the author's mockup.
     * "Log your first set" with **Sign up with Apple** on a phone that never signed in. "Welcome back" with **Sign in with Apple** on one that did. A link switches between the two.
@@ -202,7 +208,7 @@ All notable changes to this project are recorded here, newest first.
     * `ImportTests.swift` split three ways.
 * All 99 unit tests and 11 UI tests pass.
 
-#### Added (Epic 1b app side, on the unmerged branch `feat/epic1b-app-backup`; merged only after the M5 gate passes)
+#### Added (Epic 1b app side, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
 
 * `WorkoutApp/Backup/`, all new files. No protected or writer file is changed, and none of them calls `store.append(`, `store.restore(` or `store.rebuild(`.
     * `SigV4Signer`: CryptoKit SigV4 (D12). It matches botocore's vectors, including AWS's published `get-vanilla` signature.
