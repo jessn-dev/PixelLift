@@ -2,7 +2,7 @@
 //! `3sets 5-8 reps`, `2sets 60sec` (design entry #17, round 2 amendment A9).
 
 use winnow::ascii::{digit1, space0};
-use winnow::combinator::{alt, delimited, eof, not, opt, preceded, separated, terminated};
+use winnow::combinator::{alt, delimited, eof, not, opt, peek, preceded, separated, terminated};
 use winnow::prelude::*;
 use winnow::token::one_of;
 
@@ -41,6 +41,8 @@ enum Body {
 struct Raw {
     sets: Option<u32>,
     body: Option<(Body, Option<TargetUnit>)>,
+    /// `each leg`, `per side` and similar after the target (import phase 1).
+    per_side: bool,
     drop: Option<(u32, Option<u32>)>,
 }
 
@@ -49,7 +51,29 @@ fn uint(i: &mut &str) -> ModalResult<u32> {
 }
 
 fn sets_part(i: &mut &str) -> ModalResult<u32> {
-    terminated(uint, (space0, alt(("sets", "set")))).parse_next(i)
+    alt((
+        terminated(uint, (space0, alt(("sets", "set")))),
+        // `3 × 12`, `3 x 12`, `3x12` (import phase 1): a digit must follow, so
+        // a name like `Box jump` is never read as a set count.
+        terminated(uint, (space0, alt(('\u{00D7}', 'x')), space0, peek(digit1))),
+    ))
+    .parse_next(i)
+}
+
+/// `each leg`, `each side`, `each arm`, `per side`, `per leg`, `per arm`.
+fn per_side_part(i: &mut &str) -> ModalResult<()> {
+    preceded(
+        space0,
+        (
+            alt(("each", "per")),
+            space0,
+            alt(("side", "leg", "arm")),
+            opt('s'),
+            not_letter,
+        ),
+    )
+    .void()
+    .parse_next(i)
 }
 
 fn not_letter(i: &mut &str) -> ModalResult<()> {
@@ -107,17 +131,23 @@ fn drop_tail(i: &mut &str) -> ModalResult<(u32, Option<u32>)> {
 }
 
 fn whole(i: &mut &str) -> ModalResult<Raw> {
-    let (_, sets, _, body, drop, _, _) = (
+    let (_, sets, _, body, per_side, drop, _, _) = (
         space0,
         opt(sets_part),
         space0,
         opt((body, opt(preceded(space0, unit)))),
+        opt(per_side_part),
         opt(drop_tail),
         space0,
         eof,
     )
         .parse_next(i)?;
-    Ok(Raw { sets, body, drop })
+    Ok(Raw {
+        sets,
+        body,
+        per_side: per_side.is_some(),
+        drop,
+    })
 }
 
 /// Parses one prescription cell into set groups.
@@ -180,6 +210,12 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
                     }
                 }
             }
+        }
+    }
+
+    if raw.per_side {
+        for g in &mut groups {
+            g.per_side = true;
         }
     }
 
@@ -293,5 +329,54 @@ mod tests {
         assert!(matches!(e, CoreError::InvalidText { .. }));
         assert!(parse_prescription("").is_err());
         assert!(parse_prescription("3sets 8-5").is_err());
+    }
+
+    /// Import phase 1: the `N × M` form, in every spelling the packed-cell
+    /// layout uses.
+    #[test]
+    fn times_form_reads_sets_and_target() {
+        for text in ["3 \u{00D7} 12", "3 x 12", "3x12", "3 X 12", "3\u{00D7}12"] {
+            let p = parse_prescription(text).unwrap();
+            assert_eq!(p.groups.len(), 1, "{text}");
+            assert_eq!(p.groups[0].count, Count::Exact { n: 3 }, "{text}");
+            assert_eq!(p.groups[0].target, Target::Reps(Qty::exact(12)), "{text}");
+            assert!(!p.groups[0].per_side, "{text}");
+        }
+        let p = parse_prescription("3 \u{00D7} 30 sec").unwrap();
+        assert_eq!(p.groups[0].target, Target::Seconds(Qty::exact(30)));
+        let p = parse_prescription("4 \u{00D7} 6\u{2013}8").unwrap();
+        assert_eq!(p.groups[0].count, Count::Exact { n: 4 });
+        assert_eq!(p.groups[0].target, Target::Reps(Qty::range(6, 8)));
+    }
+
+    #[test]
+    fn times_form_needs_a_number_after_the_x() {
+        assert!(parse_prescription("3 x").is_err());
+        assert!(parse_prescription("3x").is_err());
+        assert!(parse_prescription("3 \u{00D7} sec").is_err());
+    }
+
+    #[test]
+    fn per_side_phrases_set_the_flag() {
+        for text in [
+            "3 \u{00D7} 10 each leg",
+            "3 \u{00D7} 8 each side",
+            "3sets 10 per side",
+            "3 x 12 each arm",
+            "3 x 12 per leg",
+            "3 x 30 sec each side",
+        ] {
+            let p = parse_prescription(text).unwrap();
+            assert!(p.groups.iter().all(|g| g.per_side), "{text}");
+        }
+        assert!(parse_prescription("3 x 10 each").is_err());
+        assert!(parse_prescription("3 x 10 per sidewalk").is_err());
+    }
+
+    #[test]
+    fn minutes_are_an_open_timed_target() {
+        let p = parse_prescription("20 min").unwrap();
+        assert_eq!(p.groups[0].count, Count::Open);
+        assert_eq!(p.groups[0].target, Target::Seconds(Qty::exact(1200)));
     }
 }

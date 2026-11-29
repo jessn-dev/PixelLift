@@ -44,7 +44,9 @@ final class SessionLoggingUITests: XCTestCase {
             field.doubleTap() // selects the number, so typing replaces it
         }
         field.typeText(text)
-        app.buttons["keyboardDoneButton"].tap()
+        // Close the number pad by tapping outside the fields (no Done bar).
+        app.staticTexts["nowExercise"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, text)
     }
 
@@ -54,6 +56,23 @@ final class SessionLoggingUITests: XCTestCase {
     }
 
     // MARK: Tests
+
+    /// Effort-Aware v0 and per-set unit: the RPE chips and the kg/lb switch
+    /// take their taps (the card's tap-to-close-keyboard gesture doesn't eat them).
+    @MainActor
+    func testRPEChipAndUnitSwitchTakeTaps() {
+        let chip = app.buttons["rpeChip8"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        XCTAssertTrue(chip.isSelected)
+        chip.tap()
+        XCTAssertFalse(chip.isSelected, "tapping the chosen chip clears it")
+
+        let kg = app.segmentedControls["unitSwitch"].buttons["kg"]
+        XCTAssertTrue(kg.waitForExistence(timeout: 5))
+        kg.tap()
+        XCTAssertTrue(kg.isSelected)
+    }
 
     /// G1: a double tap saves exactly one set; the next prescribed set is pending.
     @MainActor

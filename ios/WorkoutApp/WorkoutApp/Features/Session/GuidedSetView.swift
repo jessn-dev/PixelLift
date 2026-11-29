@@ -189,6 +189,10 @@ struct SessionScreen: View {
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Theme.gutter)
+            // Tapping anywhere outside a field closes the number pad. Buttons
+            // and fields inside still take their own taps.
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField = nil }
         }
         .scrollDismissesKeyboard(.interactively)
         // After a set is saved, show the Last logged line (glance pass: the
@@ -201,12 +205,9 @@ struct SessionScreen: View {
         .background(Theme.screenBackground)
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focusedField = nil }.accessibilityIdentifier("keyboardDoneButton")
-            }
-        }
+        // No keyboard Done bar (author, 2026-11-29: with a hardware keyboard it
+        // floats over Finish session). The pad closes on scroll, on a tap
+        // outside a field, and when a set is saved.
         .sensoryFeedback(.success, trigger: successCount)
         .sensoryFeedback(.error, trigger: errorCount)
         .task(id: store.revision) { reload() }
