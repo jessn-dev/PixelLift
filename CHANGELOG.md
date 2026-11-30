@@ -11,6 +11,12 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-30
 
+#### Fixed (sharing from any browser)
+
+* The share extension isn't tied to Safari. It appears in the share sheet of any app that shares a link or text: Chrome, Firefox, Edge, Brave, Messages, Notes.
+* Some browsers share a page as text: just its link, or a title and the link. A short shared text (at most 3 lines and 500 characters) holding exactly one web link is now imported as that link, not as text with no exercises (`SharedInbox.resolve`). A longer text, such as a pasted program, stays text.
+* **Tests:** `SharedInboxTests` covers a bare link, a title with a link, text around a link, a program (stays text), two links (stays text) and a non-web link. 150 iOS unit tests pass.
+
 #### Added (Safari share extension, Universal Import phase 6)
 
 * **`PixelLiftShare`**, a share extension embedded in the app and shown as "PixelLift" in the share sheet. It's offered for a page link or selected text.

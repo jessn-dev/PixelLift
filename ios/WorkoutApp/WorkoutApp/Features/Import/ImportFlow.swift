@@ -93,7 +93,8 @@ final class ImportCoordinator {
     /// Imports what was shared from Safari or another app while PixelLift was
     /// closed (phase 6). One item at a time: each opens its own review.
     func importShared(from inbox: SharedInbox? = .standard) async {
-        guard !busy, let inbox, let item = inbox.takeAll().first else { return }
+        guard !busy, let inbox, let shared = inbox.takeAll().first else { return }
+        let item = SharedInbox.resolve(shared)
         switch item.kind {
         case .url:
             if let url = URL(string: item.value) { await importWebPage(url) }

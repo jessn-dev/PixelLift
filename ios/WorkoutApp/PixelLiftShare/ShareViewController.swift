@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The "PixelLift" share extension (Universal Import phase 6). From Safari it
-/// takes the page's link, or the selected text, and saves it to the App
+/// The "PixelLift" share extension (Universal Import phase 6). It appears in
+/// the share sheet of any app that shares a link or text: Safari, Chrome,
+/// Firefox, Edge, Messages, Notes. It takes the page's link, or the text, and saves it to the App
 /// Group inbox the app reads (`SharedInbox` in the app). An extension can't
 /// open its app, so it says to open PixelLift; the app imports the item when
 /// it becomes active.
