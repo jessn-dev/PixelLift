@@ -152,11 +152,28 @@ fn liftvault_files_import_through_the_fallback_with_nothing_lost() {
         }
     }
 
+    // Import phase 3: RPE lists, week headings and `x N sets` after the target.
     let name = "Barbell Medicine Free Strongman Program _ LiftVault.com.xlsx";
-    let r = parse_spreadsheet(&read_fixture(&format!("liftvault/{name}")), name, None);
-    assert!(
-        matches!(r, Err(CoreError::UnsupportedLayout { ref detected }) if detected == "xlsx"),
-        "{name}: prescriptions like '6 reps @ RPE 6, 7, 8 (1 set each)' aren't read yet: {r:?}"
+    let draft = parse_spreadsheet(&read_fixture(&format!("liftvault/{name}")), name, None)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    assert_eq!(draft.recognizer, "fallback");
+    let labels: Vec<&str> = draft
+        .rows
+        .iter()
+        .filter(|r| r.kind == workout_core::RowKind::DayHeading)
+        .map(|r| r.exercise_text.as_str())
+        .collect();
+    assert_eq!(labels.first(), Some(&"Week 1 \u{00B7} Day 1"));
+    assert!(labels.contains(&"Week 2 \u{00B7} Day 1"), "{labels:?}");
+    let deadlift = draft
+        .rows
+        .iter()
+        .find(|r| r.exercise_text == "Deadlift")
+        .expect("deadlift");
+    assert_eq!(deadlift.status, workout_core::RowStatus::Ok);
+    assert_eq!(
+        deadlift.prescription_text,
+        "6 reps @ RPE 6, 7, 8 (1 set each)"
     );
 }
 

@@ -8,7 +8,7 @@ use winnow::token::one_of;
 
 use crate::error::{CoreError, CoreResult};
 use crate::grid::normalize_text;
-use crate::model::{AppliesTo, Count, Qty, SetGroup, Target, Technique, TechniqueKind};
+use crate::model::{AppliesTo, Count, Intensity, Qty, SetGroup, Target, Technique, TechniqueKind};
 
 /// A problem that doesn't stop parsing, for example a rep list whose length
 /// doesn't match the set count. `position` is a byte offset.
@@ -186,8 +186,173 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
     if lower.is_empty() {
         return Err(CoreError::invalid(0, "the prescription is empty"));
     }
+    let extras = split_extras(&normalized, &lower)?;
+    let mut parsed = parse_core(&extras.base)?;
+    extras.apply(&mut parsed)?;
+    Ok(parsed)
+}
+
+/// What can follow the sets and the target (import phase 3): an RPE after
+/// `@`, and a trailing note in brackets.
+#[derive(Debug, Default)]
+struct Extras {
+    /// The text left for the core grammar, lowercased.
+    base: String,
+    /// `@ rpe 8` or `@ rpe 7-8`: the effort for every group.
+    rpe_all: Option<Qty>,
+    /// `@ rpe 6, 7, then rpe 8 x 2 sets`: one group per value, with its count.
+    rpe_list: Vec<(Qty, u32)>,
+    /// `(hold at the top)`: kept as the groups' label.
+    label: Option<String>,
+    /// `(1 set each)`: each listed RPE is one set.
+    each: bool,
+}
+
+/// A number or a range: `8`, `7-8`.
+fn qty_of(t: &str) -> Option<Qty> {
+    let t = t.trim();
+    match t.split_once('-') {
+        Some((lo, hi)) => {
+            let (lo, hi) = (lo.trim().parse().ok()?, hi.trim().parse().ok()?);
+            (lo <= hi).then_some(Qty::range(lo, hi))
+        }
+        None => t.parse().ok().map(Qty::exact),
+    }
+}
+
+/// `x 2 sets` or `× 2 sets` at the end of `t`: the rest and the count.
+fn trailing_sets(t: &str) -> Option<(&str, u32)> {
+    let t = t.trim_end();
+    let t = t
+        .strip_suffix("sets")
+        .or_else(|| t.strip_suffix("set"))?
+        .trim_end();
+    let digits = t.len() - t.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 {
+        return None;
+    }
+    let n: u32 = t[t.len() - digits..].parse().ok()?;
+    let rest = t[..t.len() - digits].trim_end();
+    let rest = rest
+        .strip_suffix('x')
+        .or_else(|| rest.strip_suffix('\u{00D7}'))?;
+    Some((rest.trim_end(), n))
+}
+
+fn split_extras(normalized: &str, lower: &str) -> CoreResult<Extras> {
+    let mut ex = Extras::default();
+    let mut s = lower.trim_end();
+    // A trailing note in brackets. `lower` is ASCII-lowercased, so byte
+    // offsets match `normalized`.
+    // `(15reps)` belongs to the drop-set tail, so a bracket holding only a
+    // rep count is left for the core grammar.
+    let reps_only = |t: &str| {
+        let t = t
+            .trim()
+            .trim_end_matches("reps")
+            .trim_end_matches("rep")
+            .trim();
+        !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
+    };
+    if s.ends_with(')')
+        && let Some(open) = s.rfind('(')
+        && !reps_only(&s[open + 1..s.len() - 1])
+    {
+        let inner = normalized[open + 1..s.len() - 1].trim();
+        if matches!(
+            inner.to_ascii_lowercase().as_str(),
+            "1 set each" | "one set each"
+        ) {
+            ex.each = true;
+        } else if !inner.is_empty() {
+            ex.label = Some(inner.to_string());
+        }
+        s = s[..open].trim_end();
+    }
+    // `@ rpe ...`.
+    if let Some(at) = s.find('@') {
+        let rpe = s[at + 1..].trim();
+        s = s[..at].trim_end();
+        let Some(rest) = rpe.strip_prefix("rpe") else {
+            return Err(CoreError::invalid(at, "only an RPE can follow @"));
+        };
+        let items: Vec<&str> = rest.split(',').map(str::trim).collect();
+        for item in &items {
+            let item = item.strip_prefix("then").unwrap_or(item).trim();
+            let item = item.strip_prefix("rpe").unwrap_or(item).trim();
+            let (value, count) = match trailing_sets(item) {
+                Some((v, n)) => (v, Some(n)),
+                None => (item, None),
+            };
+            let q = qty_of(value).ok_or_else(|| CoreError::invalid(at, "couldn't read the RPE"))?;
+            if q.hi > 10 {
+                return Err(CoreError::invalid(at, "an RPE is at most 10"));
+            }
+            ex.rpe_list.push((q, count.unwrap_or(1)));
+        }
+        if ex.rpe_list.len() == 1 && !ex.each && trailing_sets(rest).is_none() {
+            ex.rpe_all = ex.rpe_list.pop().map(|(q, _)| q);
+        }
+    }
+    // `20-30 secs x 4 sets`: the set count written after the target. Used
+    // only when the rewritten text reads.
+    ex.base = match trailing_sets(s) {
+        Some((body, n)) if !body.is_empty() && parse_core(&format!("{n} sets {body}")).is_ok() => {
+            format!("{n} sets {body}")
+        }
+        _ => s.to_string(),
+    };
+    Ok(ex)
+}
+
+impl Extras {
+    fn apply(self, parsed: &mut ParsedPrescription) -> CoreResult<()> {
+        if let Some(q) = self.rpe_all {
+            for g in &mut parsed.groups {
+                g.intensity = Some(Intensity::Rpe(q));
+            }
+        }
+        if !self.rpe_list.is_empty() {
+            let [base] = parsed.groups.as_slice() else {
+                return Err(CoreError::invalid(
+                    0,
+                    "an RPE list needs one set group before it",
+                ));
+            };
+            let total: u32 = self.rpe_list.iter().map(|(_, n)| n).sum();
+            if let Count::Exact { n } = base.count
+                && n != total
+            {
+                parsed.warnings.push(Warning {
+                    position: 0,
+                    message: format!("{n} sets, but the RPE list makes {total}; using the list"),
+                });
+            }
+            let base = base.clone();
+            parsed.groups = self
+                .rpe_list
+                .iter()
+                .map(|&(q, n)| {
+                    let mut g = base.clone();
+                    g.count = Count::Exact { n };
+                    g.intensity = Some(Intensity::Rpe(q));
+                    g
+                })
+                .collect();
+        }
+        if let Some(label) = self.label {
+            for g in parsed.groups.iter_mut().filter(|g| !g.is_drop_set()) {
+                g.label = Some(label.clone());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The core grammar on text without extras.
+fn parse_core(lower: &str) -> CoreResult<ParsedPrescription> {
     let raw = whole
-        .parse(lower.as_str())
+        .parse(lower)
         .map_err(|e| CoreError::invalid(e.offset(), "could not read the prescription here"))?;
     if raw.sets.is_none() && raw.body.is_none() {
         return Err(CoreError::invalid(0, "no set count or reps found"));
@@ -276,6 +441,56 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rpe_lists_one_set_each() {
+        let p = parse_prescription("6 reps @ RPE 6, 7, 8 (1 set each)").unwrap();
+        let rpes: Vec<_> = p.groups.iter().map(|g| (g.count, g.intensity)).collect();
+        assert_eq!(
+            rpes,
+            [6, 7, 8].map(|r| (Count::Exact { n: 1 }, Some(Intensity::Rpe(Qty::exact(r)))))
+        );
+        assert!(
+            p.groups
+                .iter()
+                .all(|g| g.target == Target::Reps(Qty::exact(6)))
+        );
+    }
+
+    #[test]
+    fn rpe_list_then_several_sets() {
+        let p = parse_prescription("10 reps @ RPE 6, 7, then RPE 8 x 2 sets").unwrap();
+        let counts: Vec<_> = p.groups.iter().map(|g| g.count).collect();
+        assert_eq!(counts, [1, 1, 2].map(|n| Count::Exact { n }));
+        assert_eq!(p.groups[2].intensity, Some(Intensity::Rpe(Qty::exact(8))));
+    }
+
+    #[test]
+    fn one_rpe_applies_to_every_set() {
+        let p = parse_prescription("3x5 @ RPE 7-8").unwrap();
+        assert_eq!(p.groups[0].count, Count::Exact { n: 3 });
+        assert_eq!(
+            p.groups[0].intensity,
+            Some(Intensity::Rpe(Qty::range(7, 8)))
+        );
+        assert!(
+            parse_prescription("3x5 @ 80%").is_err(),
+            "only an RPE follows @"
+        );
+        assert!(parse_prescription("3x5 @ RPE 12").is_err());
+    }
+
+    #[test]
+    fn sets_after_the_target_and_a_bracket_note() {
+        let p = parse_prescription("20-30 secs x 4 sets (hold at the top)").unwrap();
+        assert_eq!(p.groups[0].count, Count::Exact { n: 4 });
+        assert_eq!(p.groups[0].target, Target::Seconds(Qty::range(20, 30)));
+        assert_eq!(p.groups[0].label.as_deref(), Some("hold at the top"));
+        assert!(
+            parse_prescription("120 ft x 4 sets (light weight)").is_err(),
+            "distances aren't read yet"
+        );
+    }
+
     #[test]
     fn a_set_range_reads_and_round_trips() {
         let p = parse_prescription("2-4sets 3-5 reps").unwrap();

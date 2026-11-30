@@ -3,7 +3,7 @@
 //! same value.
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Count, Qty, SetGroup, Target};
+use crate::model::{Count, Intensity, Qty, SetGroup, Target};
 
 fn qty_text(q: Qty) -> String {
     if q.lo == q.hi {
@@ -33,6 +33,29 @@ fn target_text(t: &Target) -> CoreResult<String> {
 /// [`CoreError::Internal`] if a group has a
 /// target or count that has no canonical text.
 pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
+    // Import phase 3: one group with an RPE writes `... @ rpe 8`. Labels and
+    // RPE lists have no canonical form; callers keep the original text, which
+    // parses again to the same groups.
+    if groups.iter().any(|g| g.label.is_some() && !g.is_drop_set()) {
+        return Err(CoreError::internal("a label keeps the original text"));
+    }
+    if groups.iter().any(|g| g.intensity.is_some()) {
+        return match groups {
+            [g] if matches!(g.intensity, Some(Intensity::Rpe(_))) => {
+                let Some(Intensity::Rpe(q)) = g.intensity else {
+                    unreachable!("checked by the match guard")
+                };
+                let mut plain = g.clone();
+                plain.intensity = None;
+                Ok(format!(
+                    "{} @ rpe {}",
+                    write_prescription(&[plain])?,
+                    qty_text(q)
+                ))
+            }
+            _ => Err(CoreError::internal("an RPE list keeps the original text")),
+        };
+    }
     let (drops, main): (Vec<&SetGroup>, Vec<&SetGroup>) =
         groups.iter().partition(|g| g.is_drop_set());
 
@@ -107,6 +130,22 @@ pub fn write_exercise(members: &[String], each_target: Option<&Target>) -> Strin
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_rpe_round_trips() {
+        let groups = parse_prescription("3x5 @ RPE 7-8").unwrap().groups;
+        let text = write_prescription(&groups).unwrap();
+        assert_eq!(text, "3sets 5 reps @ rpe 7-8");
+        assert_eq!(parse_prescription(&text).unwrap().groups, groups);
+        assert!(
+            write_prescription(
+                &parse_prescription("6 reps @ RPE 6, 7, 8 (1 set each)")
+                    .unwrap()
+                    .groups
+            )
+            .is_err()
+        );
+    }
+
     use super::*;
     use crate::grammar::prescription::parse_prescription;
 

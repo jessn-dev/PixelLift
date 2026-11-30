@@ -27,6 +27,10 @@ final class ImportCoordinator {
     static let pickerTypes: [UTType] = [
         UTType("org.openxmlformats.spreadsheetml.sheet") ?? .spreadsheet,
         UTType("org.oasis-open.opendocument.spreadsheet") ?? .spreadsheet,
+        // Import phase 3: legacy Excel and CSV.
+        UTType("com.microsoft.excel.xls") ?? .spreadsheet,
+        .commaSeparatedText,
+        .tabSeparatedText,
         .pdf,
     ]
 
