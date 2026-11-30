@@ -11,6 +11,12 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-30
 
+#### Fixed (release signing)
+
+* **Entitlements kept on TestFlight builds:** the release archive is unsigned, so the export signed the app without Sign in with Apple or the App Group. A dry run on 2026-11-30 showed it. That would have broken sign-in and sharing on TestFlight.
+* **The fix:** `release.yml` now signs the extension and the app ad hoc with their entitlements files before export, with no keychain needed, and fails if either entitlement is missing. The export keeps them when it signs with the distribution certificate.
+* **Checked:** a second dry run shows the exported app (Apple Distribution) with `applesignin` and the App Group, and the extension with the App Group. Build 9 was uploaded from this branch.
+
 #### Fixed (sharing from any browser)
 
 * The share extension isn't tied to Safari. It appears in the share sheet of any app that shares a link or text: Chrome, Firefox, Edge, Brave, Messages, Notes.
