@@ -11,6 +11,20 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Added (Universal Import phase 3, part one; Effort measuring tool)
+
+* **CSV files:** comma, semicolon or tab separated, with quoted fields, `""` for a quote, and line breaks inside quotes. A CSV goes through the same recognizers and fallback as a spreadsheet. The import picker offers CSV and TSV.
+* **Legacy `.xls`:** detected by its file signature and read by `calamine`. The picker offers it. There's no `.xls` fixture yet; a real file is needed to check it.
+* **Grammar:**
+    * `3x5 @ RPE 8` (or `7-8`) sets the RPE target for every set.
+    * `6 reps @ RPE 6, 7, 8 (1 set each)` and `6 reps @ RPE 6, 7, then RPE 8 x 2 sets` become one group per RPE value.
+    * `20-30 secs x 4 sets` reads with the set count after the target.
+    * A trailing note in brackets (`(hold at the top)`) becomes the group's label. `(15reps)` stays part of a drop set.
+    * The canonical writer keeps `@ rpe N`. RPE lists and labels keep their original text, which parses again to the same groups.
+* **Fallback:** `Week N` headings name the days that follow ("Week 2 · Day 1").
+* **Gate:** the Barbell Medicine Strongman fixture, refused before, now imports with its weeks and RPE sets. Distance carries (`120 ft x 4 sets`), "reps in 60 secs" and AMRAP lines stay marked for review.
+* **`scripts/effort-report.py`** (Effort-Aware §8): from a diary export, prints per week the working sets, the share with reps left, pain per 100 sets, readiness answers, and recomputed heavier suggestions (as suggested, edited, restored). It also says whether the v1 data gate is met. Standard library only.
+* **Tests:** 87 Rust tests pass (new: RPE lists, trailing sets, bracket notes, the RPE canonical round trip, week headings, CSV reading, `.xls` detection, CSV import end to end).
 #### Fixed (flaky UI tests)
 
 * **Relaunch tests:** after `app.terminate()`, the tests wait for the app to stop before launching again. Launching too early could kill the test run ("signal kill").

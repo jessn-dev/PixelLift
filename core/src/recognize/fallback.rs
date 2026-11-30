@@ -25,6 +25,15 @@ pub struct FallbackRecognizer;
 /// The day label used until the sheet names one.
 const FIRST_DAY: &str = "Day 1";
 
+/// `Week 1`, `week 12: deload`.
+fn is_week_heading(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    lower
+        .strip_prefix("week")
+        .map(str::trim_start)
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// True for text the grammar reads as a prescription with a set count and a
 /// real target: `3x12`, `4 × 8-10`, `3 sets 60sec`. A bare `12` doesn't count.
 fn is_prescription(text: &str) -> bool {
@@ -156,6 +165,9 @@ impl Recognizer for FallbackRecognizer {
         // heading with no exercise under it (a rest day such as "Day 4 - OFF")
         // is kept as a note, as in phase 1, instead of disappearing.
         let mut unused_heading: Option<(u32, String)> = None;
+        // `Week 2`: names the days that follow ("Week 2 · Day 1"), so a
+        // multi-week program keeps its weeks in order (import phase 3).
+        let mut week: Option<String> = None;
         let mut understood = 0usize;
         let rows_in_sheet = sheet.row_numbers();
 
@@ -177,11 +189,23 @@ impl Recognizer for FallbackRecognizer {
 
             // A row that starts with a day heading starts a new day; the rest
             // of the row is read as usual (`Day 1 | Squat | 3 | 12`).
+            if is_week_heading(&cells[0].text) && cells.len() == 1 {
+                if let Some((r, raw)) = unused_heading.take() {
+                    rows.push(note_row(r, raw, day.clone()));
+                }
+                week = Some(cells[0].text.clone());
+                day = cells[0].text.clone();
+                understood += 1;
+                continue;
+            }
             if is_day_heading(&cells[0].text) {
                 if let Some((r, raw)) = unused_heading.take() {
                     rows.push(note_row(r, raw, day.clone()));
                 }
-                day = cells[0].text.clone();
+                day = match &week {
+                    Some(w) => format!("{w} \u{00B7} {}", cells[0].text),
+                    None => cells[0].text.clone(),
+                };
                 unused_heading = Some((row, raw.clone()));
                 body = &cells[1..];
                 if body.is_empty() {
@@ -377,6 +401,25 @@ mod tests {
                 "note: Day 2 - OFF",
                 "Day 3 | Row | 3x8",
                 "note: Day 4"
+            ]
+        );
+    }
+
+    #[test]
+    fn week_headings_name_the_days() {
+        let s = sheet(&[
+            &["Week 1"],
+            &["Day 1"],
+            &["Squat", "3x5"],
+            &["Week 2"],
+            &["Day 1"],
+            &["Squat", "5x5"],
+        ]);
+        assert_eq!(
+            summary(&FallbackRecognizer.recognize(&s)),
+            [
+                "Week 1 \u{00B7} Day 1 | Squat | 3x5",
+                "Week 2 \u{00B7} Day 1 | Squat | 5x5"
             ]
         );
     }
