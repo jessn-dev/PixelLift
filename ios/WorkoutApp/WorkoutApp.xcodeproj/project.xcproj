@@ -20,6 +20,21 @@
     { "kind": "folder", "path": "WorkoutApp", "target-membership": [ "WorkoutApp" ] },
     { "kind": "folder", "path": "WorkoutAppTests", "target-membership": [ "WorkoutAppTests" ] },
     { "kind": "folder", "path": "WorkoutAppUITests", "target-membership": [ "WorkoutAppUITests" ] },
+    {
+      "kind": "folder",
+      "path": "PixelLiftShare",
+      "target-membership": [
+        "PixelLiftShare",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "PixelLiftShare",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    },
     { "kind": "group", "name": "Frameworks" },
     {
       "kind": "group",
@@ -28,6 +43,7 @@
         { "path": "<PRODUCTS>/WorkoutApp.app", "id": "C2DD2B9530AE412700778396", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/WorkoutAppTests.xctest", "id": "C2DD2BA230AE412800778396", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/WorkoutAppUITests.xctest", "id": "C2DD2BAC30AE412800778396", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/PixelLiftShare.appex", "id": "C2A3B71430BD507500149619", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "WorkoutApp/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
@@ -37,10 +53,18 @@
       "id": "C2DD2B9430AE412700778396",
       "product": "Products/WorkoutApp.app",
       "product-type": "application",
+      "dependencies": [
+        "PixelLiftShare",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "copy",
+          "name": "Embed Foundation Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
       ],
       "package-product-members": [
         {
@@ -73,6 +97,7 @@
         "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "io.github.jessn-dev.WorkoutApp",
         "PRODUCT_NAME": "$(TARGET_NAME)",
+        "REGISTER_APP_GROUPS": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SUPPORTS_MACCATALYST": "NO",
@@ -144,6 +169,43 @@
         "SWIFT_VERSION": "6.0",
         "TARGETED_DEVICE_FAMILY": "1",
         "TEST_TARGET_NAME": "WorkoutApp",
+      },
+    }, {
+      "name": "PixelLiftShare",
+      "id": "C2A3B71330BD507500149619",
+      "product": "Products/PixelLiftShare.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "PixelLiftShare/PixelLiftShare.entitlements",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "YV77HKFXAP",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "PixelLiftShare/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "PixelLift",
+        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "IPHONEOS_DEPLOYMENT_TARGET": "27.2",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "io.github.jessn-dev.WorkoutApp.PixelLiftShare",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "REGISTER_APP_GROUPS": "YES",
+        "SKIP_INSTALL": "YES",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1,2",
       },
     },
   ],

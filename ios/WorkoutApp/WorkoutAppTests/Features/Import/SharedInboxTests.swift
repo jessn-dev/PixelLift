@@ -8,6 +8,12 @@ struct SharedInboxTests {
         SharedInbox(directory: FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)"))
     }
 
+    /// Both targets carry the App Group, so the app can reach the folder
+    /// the share extension writes to.
+    @Test func theAppGroupFolderIsAvailable() {
+        #expect(SharedInbox.standard != nil)
+    }
+
     @Test func itemsComeOutOldestFirstAndOnce() throws {
         let box = inbox()
         try box.save(.init(kind: .text, value: "Squat 3x5", sharedAt: Date(timeIntervalSince1970: 200)))
