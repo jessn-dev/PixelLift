@@ -73,6 +73,8 @@ final class ImportReviewUITests: XCTestCase {
         app.buttons["saveProgramButton"].tap()
         XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 10))
         app.terminate()
+        // Launching again before the old process is gone can kill the test run.
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
         app = XCUIApplication()
         app.launchArguments = ["-skip-sign-in", "-debug-import", "personal_program"]
