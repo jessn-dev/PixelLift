@@ -18,6 +18,22 @@ nonisolated struct SharedInbox: Sendable {
 
     let directory: URL
 
+    /// What to import for a shared item. Some browsers (Chrome, Firefox,
+    /// Edge and others) share a page as text: just its link, or a title and
+    /// the link. A short text holding exactly one web link is imported as
+    /// that link; longer text, such as a pasted program, stays text.
+    static func resolve(_ item: Item) -> Item {
+        guard item.kind == .text else { return item }
+        let lines = item.value.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        let links = lines.flatMap { $0.split(separator: " ") }.map(String.init).filter {
+            guard let url = URL(string: $0), let scheme = url.scheme?.lowercased() else { return false }
+            return ["http", "https"].contains(scheme) && url.host() != nil
+        }
+        guard links.count == 1, lines.count <= 3, item.value.count <= 500 else { return item }
+        return Item(kind: .url, value: links[0], sharedAt: item.sharedAt)
+    }
+
     /// The inbox in the App Group container, or nil when the entitlement is
     /// missing (for example in unit tests).
     static var standard: SharedInbox? {

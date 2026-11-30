@@ -14,6 +14,21 @@ struct SharedInboxTests {
         #expect(SharedInbox.standard != nil)
     }
 
+    /// Chrome, Firefox and others may share a page as text: its link, or a
+    /// title and its link.
+    @Test func aSharedTextThatIsALinkImportsAsALink() {
+        let at = Date()
+        func resolved(_ text: String) -> SharedInbox.Item {
+            SharedInbox.resolve(.init(kind: .text, value: text, sharedAt: at))
+        }
+        #expect(resolved("https://example.com/plan") == .init(kind: .url, value: "https://example.com/plan", sharedAt: at))
+        #expect(resolved("12-Week Plan\nhttps://example.com/plan").kind == .url)
+        #expect(resolved("Check this: https://example.com/plan").value == "https://example.com/plan")
+        #expect(resolved("Day 1\nSquat 3x5\nBench 3x8\nRow 3x10").kind == .text, "a program stays text")
+        #expect(resolved("https://a.com and https://b.com").kind == .text, "two links: keep the text")
+        #expect(resolved("ftp://example.com/plan").kind == .text)
+    }
+
     @Test func itemsComeOutOldestFirstAndOnce() throws {
         let box = inbox()
         try box.save(.init(kind: .text, value: "Squat 3x5", sharedAt: Date(timeIntervalSince1970: 200)))
