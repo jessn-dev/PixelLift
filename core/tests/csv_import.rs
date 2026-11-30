@@ -65,3 +65,42 @@ fn pasted_text_imports_like_a_sheet() {
         "nothing lost"
     );
 }
+
+/// Phase 5: misread digits in a photo are fixed and flagged; odd numbers too.
+#[test]
+fn photo_text_fixes_misreads_and_flags_odd_numbers() {
+    use workout_core::{TextSource, parse_text};
+    let text = "Day 1\nBack squat   3xl2\nLeg press   4 x 68\nRow   3x10\n";
+    let draft = parse_text(text, text.as_bytes(), "board.jpg", TextSource::Photo).unwrap();
+    let row = |name: &str| draft.rows.iter().find(|r| r.exercise_text == name).unwrap();
+    assert_eq!(row("Back squat").status, RowStatus::Unsure);
+    assert!(
+        row("Back squat").prescription_text.contains("12"),
+        "{}",
+        row("Back squat").prescription_text
+    );
+    assert_eq!(row("Leg press").status, RowStatus::Unsure);
+    assert_eq!(row("Row").status, RowStatus::Ok);
+    assert!(
+        draft
+            .report
+            .items
+            .iter()
+            .any(|i| i.message.contains("read '3xl2' as '3x12'"))
+    );
+    assert!(
+        draft
+            .report
+            .items
+            .iter()
+            .any(|i| i.message.contains("more reps than usual"))
+    );
+    // Pasted text isn't changed: the lifter typed it.
+    let pasted = parse_text(text, text.as_bytes(), "pasted", TextSource::Text).unwrap();
+    assert!(
+        pasted
+            .rows
+            .iter()
+            .all(|r| r.status != RowStatus::Unsure || r.exercise_text == "Back squat")
+    );
+}

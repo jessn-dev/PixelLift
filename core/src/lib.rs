@@ -90,14 +90,25 @@ pub fn parse_text(
     file_name: &str,
     source: TextSource,
 ) -> CoreResult<ImportDraft> {
-    let workbook = reader::text::workbook(text)?;
-    parse_workbook(
+    // Phase 5: fix digits that text recognition often misreads, and flag
+    // what to check against the photo.
+    let (text, fixes) = if source == TextSource::Photo {
+        reader::ocr::fix_misreads(text)
+    } else {
+        (text.to_string(), Vec::new())
+    };
+    let workbook = reader::text::workbook(&text)?;
+    let mut draft = parse_workbook(
         source.file_kind(),
         &workbook,
         diagnostics::sha256_hex(source_bytes),
         file_name,
         None,
-    )
+    )?;
+    if source == TextSource::Photo {
+        reader::ocr::flag_rows(&mut draft, &fixes);
+    }
+    Ok(draft)
 }
 
 /// Where imported text came from (import phases 4-6).

@@ -11,6 +11,13 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Added (photo checks; the share inbox)
+
+* **Misread digits in photos** (`core/src/reader/ocr.rs`): in text recognized from a photo or scan, letters inside number words are read as the digits they're often mistaken for (`O`→0, `l`/`I`/`|`→1, `S`→5, `B`→8): "3xl2" becomes "3x12", and "1O" becomes "10". Words like "Sets" or "3sets" are left alone. The row is marked to check, with "read '3xl2' as '3x12'; check it against the photo."
+* **Odd numbers flagged:** a photo row with more than 10 sets, more than 50 reps, or a timed set over an hour is marked to check, for example "4 × 68". Pasted text and PDFs aren't changed.
+* **Share inbox** (`Features/Import/SharedInbox.swift`): links and text shared from Safari are saved by the share extension in the App Group container, and the app imports them when it becomes active. The extension target itself is still to come: adding it needs Xcode, which is waiting for the author's approval.
+* **Tests:** 96 Rust tests pass (misread fixes, odd numbers, photo text end to end). 148 iOS unit tests pass (`SharedInboxTests`).
+
 #### Added (Universal Import phases 4-6: PDFs, photos, text and links; author's decision: the iPhone extracts, the core reads)
 
 * **Core `parse_text`:** text becomes a one-sheet grid (one row per line, with columns split on tabs, ` | ` or wide gaps) and goes through the same recognizers and fallback. It's exported through the FFI with `TextSource` (`pdf`, `photo`, `text`, `web`).
