@@ -11,6 +11,17 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Added (Universal Import phases 4-6: PDFs, photos, text and links; author's decision: the iPhone extracts, the core reads)
+
+* **Core `parse_text`:** text becomes a one-sheet grid (one row per line, with columns split on tabs, ` | ` or wide gaps) and goes through the same recognizers and fallback. It's exported through the FFI with `TextSource` (`pdf`, `photo`, `text`, `web`).
+* **PDFs:** a text PDF is read through PDFKit's text layer. A scanned PDF goes through Vision text recognition, up to 20 pages.
+* **Photos:** **Photo** on the import card (photo library), or an image file from the picker. Vision reads it on the device, offline, and the pieces are put back into lines and columns.
+* **Text or link:** a new screen, from the import card or the **+** menu.
+    * **Text:** paste a program.
+    * **Link:** fetches a public page once, with no cookies, a 15-second limit and at most 2 MB, HTML or plain text only, then reads its visible text. Pages behind a login get a message to paste the text instead.
+* **Docs:** the limits and the not-yet list are in `docs/designs/universal_import_direction.md`. Not built yet: a Safari share extension, and plausibility flags for recognized numbers.
+* **Tests:** Rust `parse_text` (a doctest, column splitting, limits, pasted text end to end). iOS `TextExtractorTests`: routing, HTML to text, line grouping, a generated PDF, Vision on a rendered image, refusing non-web addresses, and pasted text through the core. 146 iOS unit tests pass.
+
 #### Added (Universal Import phase 3, part one; Effort measuring tool)
 
 * **CSV files:** comma, semicolon or tab separated, with quoted fields, `""` for a quote, and line breaks inside quotes. A CSV goes through the same recognizers and fallback as a spreadsheet. The import picker offers CSV and TSV.

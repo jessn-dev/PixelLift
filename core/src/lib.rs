@@ -26,6 +26,7 @@ pub use model::{Program, SlotRef};
 pub use preview::{ExercisePreview, PrescriptionPreview};
 pub use rewrite::QuickAction;
 
+use reader::FileKind;
 use report::{ParseReport, Severity};
 
 /// Returns the core library's name and version, for example "core 0.1.0".
@@ -51,7 +52,88 @@ pub fn parse_spreadsheet(
     sheet_names: Option<Vec<String>>,
 ) -> CoreResult<ImportDraft> {
     let (kind, workbook) = reader::read(bytes)?;
-    let ranking = sheet_score::rank_sheets(&workbook);
+    parse_workbook(
+        kind,
+        &workbook,
+        diagnostics::sha256_hex(bytes),
+        file_name,
+        sheet_names,
+    )
+}
+
+/// Import from text pulled out of a PDF, a photo, a web page or pasted by
+/// the lifter (import phases 4-6; the app extracts the text on the device).
+/// Each line becomes a row, with columns split on tabs, ` | ` or wide gaps,
+/// and goes through the same recognizers and line-by-line fallback as a
+/// spreadsheet. `source_bytes` is the original file (or the text itself),
+/// kept only as its SHA-256 fingerprint.
+///
+/// # Errors
+///
+/// * [`CoreError::TooLarge`] if the text is over [`reader::text::MAX_TEXT_BYTES`].
+/// * [`CoreError::NoProgramFound`] if the text is empty.
+/// * [`CoreError::UnsupportedLayout`] if no exercise can be read from it.
+///
+/// # Examples
+///
+/// ```
+/// use workout_core::{TextSource, parse_text};
+///
+/// let text = "Monday\nBack squat  3x5\nBench press  3x8 @ RPE 8\n";
+/// let draft = parse_text(text, text.as_bytes(), "plan.pdf", TextSource::Pdf).unwrap();
+/// assert_eq!(draft.program.weeks[0].days[0].label, "Monday");
+/// assert_eq!(draft.file_kind.as_str(), "pdf");
+/// ```
+pub fn parse_text(
+    text: &str,
+    source_bytes: &[u8],
+    file_name: &str,
+    source: TextSource,
+) -> CoreResult<ImportDraft> {
+    let workbook = reader::text::workbook(text)?;
+    parse_workbook(
+        source.file_kind(),
+        &workbook,
+        diagnostics::sha256_hex(source_bytes),
+        file_name,
+        None,
+    )
+}
+
+/// Where imported text came from (import phases 4-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextSource {
+    /// A PDF with a text layer, read by PDFKit.
+    Pdf,
+    /// A photo or a scanned PDF, read by on-device text recognition (Vision).
+    Photo,
+    /// Text the lifter pasted or shared to the app.
+    Text,
+    /// A web page the app fetched, reduced to its visible text.
+    Web,
+}
+
+impl TextSource {
+    fn file_kind(self) -> FileKind {
+        match self {
+            TextSource::Pdf => FileKind::Pdf,
+            TextSource::Photo => FileKind::Photo,
+            TextSource::Text => FileKind::Text,
+            TextSource::Web => FileKind::Web,
+        }
+    }
+}
+
+/// The shared import steps after reading: rank the sheets, recognize, and
+/// build the draft.
+fn parse_workbook(
+    kind: FileKind,
+    workbook: &grid::Workbook,
+    sha256: String,
+    file_name: &str,
+    sheet_names: Option<Vec<String>>,
+) -> CoreResult<ImportDraft> {
+    let ranking = sheet_score::rank_sheets(workbook);
     let selected = match sheet_names {
         Some(names) if !names.is_empty() => names,
         _ => ranking
@@ -139,7 +221,7 @@ pub fn parse_spreadsheet(
 
     Ok(ImportDraft {
         source_file_name: file_name.to_string(),
-        source_sha256: diagnostics::sha256_hex(bytes),
+        source_sha256: sha256,
         file_kind: kind,
         sheet_ranking: ranking,
         selected_sheets: selected,

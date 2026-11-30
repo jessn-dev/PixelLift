@@ -1,6 +1,7 @@
 //! File reading: type detection, size limits, and conversion to a [`Workbook`]
 //! (design entry #13, round 2 amendment A1).
 
+pub mod text;
 use std::io::Cursor;
 
 use calamine::{Data, Reader};
@@ -28,6 +29,14 @@ pub enum FileKind {
     Xls,
     /// Comma-, semicolon- or tab-separated text (import phase 3).
     Csv,
+    /// Text from a PDF (import phase 4, extracted by the app).
+    Pdf,
+    /// Text recognized in a photo or scanned PDF (import phase 5).
+    Photo,
+    /// Text pasted or shared by the lifter (import phase 6).
+    Text,
+    /// Visible text of a fetched web page (import phase 6).
+    Web,
 }
 
 impl FileKind {
@@ -46,6 +55,10 @@ impl FileKind {
             FileKind::Xlsx => "xlsx",
             FileKind::Xls => "xls",
             FileKind::Csv => "csv",
+            FileKind::Pdf => "pdf",
+            FileKind::Photo => "photo",
+            FileKind::Text => "text",
+            FileKind::Web => "web",
         }
     }
 }

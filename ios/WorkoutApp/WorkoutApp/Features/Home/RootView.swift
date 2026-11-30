@@ -61,6 +61,8 @@ struct RootView: View {
             Button("Start free session") { go(.startFree) }
             Button("Log activity") { go(.logActivity) }
             Button("Import program") { go(.importProgram) }
+            Button("Import text or link") { go(.importText) }
+            Button("Import from photo") { go(.importPhoto) }
         }
         // "Open in" from Mail, Messages or Files.
         .onOpenURL { url in
@@ -95,7 +97,7 @@ struct RootView: View {
 }
 
 enum HomeAction: Equatable {
-    case startNext, startFree, logActivity, importProgram
+    case startNext, startFree, logActivity, importProgram, importText, importPhoto
 }
 
 /// Home, History, +, Profile, Settings when signed in; Home, History, +,

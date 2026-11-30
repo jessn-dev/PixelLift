@@ -925,3 +925,27 @@ impl From<SlotRef> for core::SlotRef {
         }
     }
 }
+
+/// Where imported text came from (mirrors [`workout_core::TextSource`]).
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum TextSource {
+    /// A PDF with a text layer, read by PDFKit.
+    Pdf,
+    /// A photo or a scanned PDF, read by on-device text recognition.
+    Photo,
+    /// Text the lifter pasted or shared to the app.
+    Text,
+    /// A web page the app fetched, reduced to its visible text.
+    Web,
+}
+
+impl From<TextSource> for core::TextSource {
+    fn from(s: TextSource) -> Self {
+        match s {
+            TextSource::Pdf => core::TextSource::Pdf,
+            TextSource::Photo => core::TextSource::Photo,
+            TextSource::Text => core::TextSource::Text,
+            TextSource::Web => core::TextSource::Web,
+        }
+    }
+}

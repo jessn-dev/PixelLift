@@ -30,3 +30,38 @@ fn an_unknown_csv_layout_goes_through_the_fallback() {
         .collect();
     assert_eq!(days, ["Week 1 \u{00B7} Monday"]);
 }
+
+/// Import phases 4-6: text from a PDF, photo, web page or paste.
+#[test]
+fn pasted_text_imports_like_a_sheet() {
+    use workout_core::{TextSource, parse_text};
+    let text = "Week 1\nDay 1 - Legs\nBack squat – 3 × 5\nLeg press   3   10-12\nDay 2 - Push\nBench press: 4x6 @ RPE 8\nStretch for 10 minutes\n";
+    let draft = parse_text(text, text.as_bytes(), "pasted", TextSource::Text).unwrap();
+    assert_eq!(draft.file_kind.as_str(), "text");
+    let days: Vec<&str> = draft.program.weeks[0]
+        .days
+        .iter()
+        .map(|d| d.label.as_str())
+        .collect();
+    assert_eq!(
+        days,
+        [
+            "Week 1 \u{00B7} Day 1 - Legs",
+            "Week 1 \u{00B7} Day 2 - Push"
+        ]
+    );
+    let exercises: Vec<&str> = draft
+        .rows
+        .iter()
+        .filter(|r| r.kind == RowKind::Exercise)
+        .map(|r| r.exercise_text.as_str())
+        .collect();
+    assert_eq!(exercises, ["Back squat", "Leg press", "Bench press"]);
+    assert!(
+        draft
+            .rows
+            .iter()
+            .any(|r| r.exercise_text.contains("Stretch")),
+        "nothing lost"
+    );
+}

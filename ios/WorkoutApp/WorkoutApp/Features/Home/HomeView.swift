@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftData
 import SwiftUI
 import WorkoutCore
@@ -24,6 +25,9 @@ struct HomeView: View {
     @Environment(\.floatingBarInset) private var barInset
     @State private var drafts: [ImportDraftFile] = []
     @State private var showPicker = false
+    @State private var showTextImport = false
+    @State private var showPhotoPicker = false
+    @State private var photoItem: PhotosPickerItem?
     @State private var version: VersionView?
     @State private var rotation = Rotation()
     @State private var openSession: SessionView?
@@ -81,6 +85,15 @@ struct HomeView: View {
                 if let id = importer.openDraftId {
                     importer.openDraftId = nil
                     path = [.review(id)]
+                }
+            }
+            .sheet(isPresented: $showTextImport) { ImportTextView() }
+            .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
+            .onChange(of: photoItem) {
+                guard let item = photoItem else { return }
+                photoItem = nil
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) { await importer.importPhoto(data) }
                 }
             }
             .sheet(item: Binding(get: { importer.failure }, set: { importer.failure = $0 })) { f in
@@ -223,12 +236,21 @@ struct HomeView: View {
     private var noProgramCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardHeader(title: "No program yet")
-            Text("Import your program from a spreadsheet (.xlsx). You can also open one from Mail or Files with \"Open in\".")
+            Text("Import your program from a spreadsheet, CSV, PDF or photo, or paste its text or a link. You can also open a file from Mail or Files with \"Open in\".")
                 .foregroundStyle(Theme.textSecondary)
             Button(importer.busy ? "Reading…" : "Import program") { showPicker = true }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(importer.busy)
                 .accessibilityIdentifier("importButton")
+            HStack(spacing: 10) {
+                Button("Text or link") { showTextImport = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("importTextButton")
+                Button("Photo") { showPhotoPicker = true }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("importPhotoButton")
+            }
+            .disabled(importer.busy)
             #if DEBUG
             Button(loading ? "Loading…" : "Load my program (debug)") { loadFixture() }
                 .buttonStyle(SecondaryButtonStyle())
@@ -371,6 +393,10 @@ struct HomeView: View {
             showActivity = true
         case .importProgram:
             showPicker = true
+        case .importText:
+            showTextImport = true
+        case .importPhoto:
+            showPhotoPicker = true
         }
     }
 
