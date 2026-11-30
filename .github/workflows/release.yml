@@ -77,6 +77,24 @@ jobs:
             echo "::error::Archive contains .xlsx fixtures"; exit 1
           fi
 
+      # The archive is unsigned, so it carries no entitlements, and the export
+      # would sign without Sign in with Apple or the App Group (found in the
+      # 2026-11-30 dry run). Sign each bundle ad hoc with its entitlements
+      # file (no keychain needed); the export keeps them when it re-signs.
+      - name: Embed entitlements (ad hoc), extensions first
+        run: |
+          set -euo pipefail
+          APP="$BUILD_DIR/WorkoutApp.xcarchive/Products/Applications/WorkoutApp.app"
+          codesign --force --sign - --entitlements ios/WorkoutApp/PixelLiftShare/PixelLiftShare.entitlements \
+            "$APP/PlugIns/PixelLiftShare.appex"
+          codesign --force --sign - --entitlements ios/WorkoutApp/WorkoutApp/WorkoutApp.entitlements "$APP"
+          for b in "$APP" "$APP/PlugIns/PixelLiftShare.appex"; do
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -q "group.io.github.jessn-dev.WorkoutApp" \
+              || { echo "::error::$b has no App Group entitlement"; exit 1; }
+          done
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q "com.apple.developer.applesignin" \
+            || { echo "::error::the app has no Sign in with Apple entitlement"; exit 1; }
+
       - name: Sign with the cloud certificate, then export (and upload)
         env:
           UPLOAD: ${{ inputs.upload }}
@@ -96,6 +114,10 @@ jobs:
             test -n "$IPA" || { echo "::error::No .ipa exported"; exit 1; }
             rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa" && unzip -q "$IPA" -d "$RUNNER_TEMP/ipa"
             codesign -dvv "$RUNNER_TEMP/ipa/Payload/WorkoutApp.app" 2>&1 | grep -E 'Authority|TeamIdentifier'
+            for b in "$RUNNER_TEMP/ipa/Payload/WorkoutApp.app" "$RUNNER_TEMP/ipa/Payload/WorkoutApp.app/PlugIns/PixelLiftShare.appex"; do
+              echo "Entitlements of $(basename "$b"):"
+              codesign -d --entitlements :- "$b" 2>/dev/null | grep -E "group\.|applesignin|Default" || true
+            done
             echo "Signed and exported locally; nothing uploaded."
           fi
 
