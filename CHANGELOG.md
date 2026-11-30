@@ -9,6 +9,18 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-11-30
+
+#### Added (Safari share extension, Universal Import phase 6)
+
+* **`PixelLiftShare`**, a share extension embedded in the app and shown as "PixelLift" in the share sheet. It's offered for a page link or selected text.
+    * It saves the item to the App Group inbox (`group.io.github.jessn-dev.WorkoutApp`, on both targets) and says "Sent the link to PixelLift · Open PixelLift to review the import." An extension can't open its app.
+    * When the app becomes active, it imports the item: a link is fetched with the web-page limits, and text is read line by line.
+* The target was added through Xcode (the project uses the `project.xcproj` format). The template's storyboard is replaced by a SwiftUI view.
+* **Checked end to end in the simulator:** Safari › page menu › Share › PixelLift saved the link. Opening PixelLift fetched it, and showed the expected message for a page with no workout (example.com). The one-off UI test isn't committed: it drives Safari and depends on the network.
+* **App Group:** it's registered on the developer team the first time a device or TestFlight build is signed with automatic signing.
+* **Tests:** `SharedInboxTests` checks that the App Group folder is reachable. iOS unit tests pass.
+
 ### 2026-11-29
 
 #### Added (photo checks; the share inbox)

@@ -63,7 +63,9 @@ A trainer might send an Excel spreadsheet, a PDF or a photo of a handwritten wor
 | Pasted text | As typed, through **Import text or link** › Text. |
 | Web link | Fetched once: GET only, `http`/`https` only, an ephemeral session with no cookies, a 15-second timeout, at most 2 MB, HTML or plain text only. No JavaScript runs. Scripts, styles and comments are dropped, block ends become line breaks, table cells become columns, entities are decoded. Pages behind a login or built by scripts give little or nothing, and the message says to paste the text instead. The fetch is one request the lifter starts, like opening the page in a browser; nothing is crawled or stored beyond the draft. |
 
-**Not yet:** a Safari share extension (needs a new app-extension target), plausibility flags for recognized numbers (phase 5's "4 × 68"), and multi-column PDF reading order beyond what PDFKit gives.
+**Since 2026-11-30:** the `PixelLiftShare` share extension saves a Safari link or selected text to the App Group inbox, and the app imports it when it becomes active. Photo text gets misread digits fixed and odd numbers flagged (`core/src/reader/ocr.rs`).
+
+**Not yet:** plausibility flags beyond sets, reps and seconds for recognized numbers (phase 5's "4 × 68"), and multi-column PDF reading order beyond what PDFKit gives.
 
 ## Not part of import
 
