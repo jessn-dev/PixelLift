@@ -56,7 +56,11 @@ struct WorkoutAppApp: App {
             // the app becomes active, and a few seconds after the diary changes.
             .task(id: auth.isSignedIn) { backup.update(store: store, signedIn: auth.isSignedIn) }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await backup.syncNow() } }
+                if phase == .active {
+                    Task { await backup.syncNow() }
+                    // Links and text shared from Safari (import phase 6).
+                    Task { await importer.importShared() }
+                }
             }
             .onChange(of: store.revision) { backup.diaryChanged() }
         }

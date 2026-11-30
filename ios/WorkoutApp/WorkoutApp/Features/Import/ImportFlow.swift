@@ -90,6 +90,18 @@ final class ImportCoordinator {
         }
     }
 
+    /// Imports what was shared from Safari or another app while PixelLift was
+    /// closed (phase 6). One item at a time: each opens its own review.
+    func importShared(from inbox: SharedInbox? = .standard) async {
+        guard !busy, let inbox, let item = inbox.takeAll().first else { return }
+        switch item.kind {
+        case .url:
+            if let url = URL(string: item.value) { await importWebPage(url) }
+        case .text:
+            await importText(item.value)
+        }
+    }
+
     /// A photo picked from the library (phase 5).
     func importPhoto(_ data: Data) async {
         let url = FileManager.default.temporaryDirectory.appending(path: "Photo \(Int(Date().timeIntervalSince1970)).jpg")

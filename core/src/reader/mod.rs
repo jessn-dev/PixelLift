@@ -1,6 +1,7 @@
 //! File reading: type detection, size limits, and conversion to a [`Workbook`]
 //! (design entry #13, round 2 amendment A1).
 
+pub mod ocr;
 pub mod text;
 use std::io::Cursor;
 
