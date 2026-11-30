@@ -38,12 +38,13 @@ final class SessionLoggingUITests: XCTestCase {
     /// types over it.
     private func replace(_ field: XCUIElement, with text: String) {
         field.tap()
+        // The keyboard sometimes misses the first tap on a busy simulator.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // Clear with delete keys: a double tap doesn't always select the text.
         let current = (field.value as? String) ?? ""
-        if !current.isEmpty, current != "–" {
-            field.doubleTap() // selects the number, so typing replaces it
-        }
-        field.typeText(text)
+        let clear = current == "–" ? 0 : current.count + 2
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: clear) + text)
         // Close the number pad by tapping outside the fields (no Done bar).
         app.staticTexts["nowExercise"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
@@ -188,6 +189,10 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["allSetsButton"].waitForHittable())
 
         app.terminate()
+
+        // Launching again before the old process is gone can kill the test run.
+
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         app.buttons["resumeButton"].tap()
@@ -226,6 +231,8 @@ final class SessionLoggingUITests: XCTestCase {
 
         // Relaunch without -reset-store (the unit is pinned so values read the same).
         app.terminate()
+        // Launching again before the old process is gone can kill the test run.
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         XCTAssertTrue(app.staticTexts["focusCard"].waitForExistence(timeout: 10))
@@ -260,6 +267,10 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["restoredBanner"].waitForExistence(timeout: 5))
 
         app.terminate()
+
+        // Launching again before the old process is gone can kill the test run.
+
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
         app.launch()
         let resume = app.buttons["resumeButton"]
