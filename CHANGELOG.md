@@ -25,6 +25,11 @@ All notable changes to this project are recorded here, newest first.
 * **Gate:** the Barbell Medicine Strongman fixture, refused before, now imports with its weeks and RPE sets. Distance carries (`120 ft x 4 sets`), "reps in 60 secs" and AMRAP lines stay marked for review.
 * **`scripts/effort-report.py`** (Effort-Aware §8): from a diary export, prints per week the working sets, the share with reps left, pain per 100 sets, readiness answers, and recomputed heavier suggestions (as suggested, edited, restored). It also says whether the v1 data gate is met. Standard library only.
 * **Tests:** 87 Rust tests pass (new: RPE lists, trailing sets, bracket notes, the RPE canonical round trip, week headings, CSV reading, `.xls` detection, CSV import end to end).
+#### Fixed (flaky UI tests)
+
+* **Relaunch tests:** after `app.terminate()`, the tests wait for the app to stop before launching again. Launching too early could kill the test run ("signal kill").
+* **Typing helper:** if the keyboard misses the first tap, the helper taps again. It clears a field with delete keys instead of a double tap, which didn't always select the text.
+* **Checked:** two full UI runs, both 13 of 13.
 
 #### Checked
 

@@ -34,6 +34,10 @@ final class GuidedSessionUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["3 of 20 sets logged"].waitForExistence(timeout: 5))
 
         app.terminate()
+
+        // Launching again before the old process is gone can kill the test run.
+
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         app.launchArguments = ["-skip-sign-in"]
         app.launch()
 
