@@ -11,6 +11,12 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-29
 
+#### Fixed (flaky UI tests)
+
+* **Relaunch tests:** after `app.terminate()`, the tests wait for the app to stop before launching again. Launching too early could kill the test run ("signal kill").
+* **Typing helper:** if the keyboard misses the first tap, the helper taps again. It clears a field with delete keys instead of a double tap, which didn't always select the text.
+* **Checked:** two full UI runs, both 13 of 13.
+
 #### Checked
 
 * **D15 cost check:** Cost Explorer, 2026-11-01 to 2026-11-29, grouped by Service, with Charge type excluding Credit. Refund isn't offered because the account has none. The total is $0.00 across all 10 services, so D15 ($0.00 per service, credits excluded) is met. Recorded in `docs/designs/epic1b_aws_backup.md`.
