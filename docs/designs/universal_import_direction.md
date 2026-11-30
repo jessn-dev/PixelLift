@@ -46,11 +46,24 @@ A trainer might send an Excel spreadsheet, a PDF or a photo of a handwritten wor
 | **1** | One row per day with exercises packed in a cell (the TestFlight tester's file); `N × M` notation; sheet ranking through the recognizer list | [Phase 1 design](./import_phase1_packed_day_rows.md) | Designed 2026-11-28; built on a branch, merged after the M5 gate |
 | **2** | Fallback for unknown layouts: the draft as editable program text (day headings, one line per exercise), seeded from the file's cells; a partial import keeps unreadable parts as raw rows | A refused fixture imports through the text with nothing lost | **Built 2026-11-29** (`core/src/recognize/fallback.rs`): two LiftVault files that were refused now import with nothing lost (the gate test in `core/tests/personal_xlsx.rs`); a sheet with no readable exercise is still refused. The grammar also reads set ranges (`2-4sets 3-5 reps`) |
 | **3** | More spreadsheet layouts (`.xlsx`, `.ods`), one recognizer and fixture at a time; legacy `.xls` (`calamine` already reads it; needs file-type detection); CSV through a small grid adapter | One fixture and gate per layout | **Partly built 2026-11-29:** CSV (`,` `;` tab, quotes) and `.xls` detection; the grammar reads `@ RPE` (one value, or a list with `(1 set each)` / `then RPE 8 x 2 sets`), `x N sets` after the target, and a trailing note in brackets; the fallback reads `Week N` headings. The Strongman fixture now imports. Not yet: distances (`120 ft`), "reps in 60 secs", AMRAP lines |
-| **4** | PDFs with a text layer. Decide here whether the PDF reader produces the same cell grid, or needs a richer located-text form | Gated on fixtures | Direction only |
-| **5** | Scanned PDFs and photos, through on-device text recognition (Apple Vision, offline). Confidence and plausibility signals live here (for example "4 × 68" flagged) | Gated on fixtures | Direction only |
-| **6** | Website URLs. Needs its own design: a network, fetch limits, content extraction, login walls and the legal position | Its own design | Direction only |
+| **4** | PDFs with a text layer. Decide here whether the PDF reader produces the same cell grid, or needs a richer located-text form | Gated on fixtures | **Built 2026-11-29** (see below) |
+| **5** | Scanned PDFs and photos, through on-device text recognition (Apple Vision, offline). Confidence and plausibility signals live here (for example "4 × 68" flagged) | Gated on fixtures | **Built 2026-11-29** (see below); plausibility flags not yet |
+| **6** | Website URLs. Needs its own design: a network, fetch limits, content extraction, login walls and the legal position | Its own design | **Built 2026-11-29** (see below): paste/share text and URL fetch |
 
 **Since phase 2 (2026-11-29):** unknown layouts are read line by line, and the review screen says so. Only a sheet with no readable exercise is refused, with the message that explains the layouts PixelLift reads best.
+
+## Phases 4-6 as built (2026-11-29)
+
+**Decision (author):** the iPhone extracts the text, the core reads it. One core entry, `parse_text` (`core/src/lib.rs`), turns text into a one-sheet grid (`core/src/reader/text.rs`: one row per line, columns split on tabs, ` | ` or gaps of two or more spaces) and runs the same recognizers and line-by-line fallback as a spreadsheet. The draft's `file_kind` says where the text came from: `pdf`, `photo`, `text` or `web`. The original file is kept only as its SHA-256, as before.
+
+| Source | How the text is extracted (`Features/Import/TextExtractor.swift`) |
+| :--- | :--- |
+| Text PDF | PDFKit's text layer, page by page. A PDF with under 20 visible characters counts as a scan. |
+| Scanned PDF, photo | Vision text recognition on the device (accurate, no language correction, offline), at most 20 pages. Pieces are put back into lines by their vertical position, left to right, with a wide gap between them so the core reads columns. |
+| Pasted text | As typed, through **Import text or link** › Text. |
+| Web link | Fetched once: GET only, `http`/`https` only, an ephemeral session with no cookies, a 15-second timeout, at most 2 MB, HTML or plain text only. No JavaScript runs. Scripts, styles and comments are dropped, block ends become line breaks, table cells become columns, entities are decoded. Pages behind a login or built by scripts give little or nothing, and the message says to paste the text instead. The fetch is one request the lifter starts, like opening the page in a browser; nothing is crawled or stored beyond the draft. |
+
+**Not yet:** a Safari share extension (needs a new app-extension target), plausibility flags for recognized numbers (phase 5's "4 × 68"), and multi-column PDF reading order beyond what PDFKit gives.
 
 ## Not part of import
 

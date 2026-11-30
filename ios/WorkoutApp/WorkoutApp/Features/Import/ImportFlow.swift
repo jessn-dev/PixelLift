@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import UIKit
 import UniformTypeIdentifiers
 import WorkoutCore
 
@@ -32,6 +33,8 @@ final class ImportCoordinator {
         .commaSeparatedText,
         .tabSeparatedText,
         .pdf,
+        // Phase 5: photos of a written plan or a whiteboard.
+        .image,
     ]
 
     func importFile(at url: URL) async {
@@ -44,8 +47,85 @@ final class ImportCoordinator {
             failure = Failure(error: UserFacingError(message: "This file couldn't be opened."), fileName: url.lastPathComponent, bytes: Data())
             return
         }
+        await finish(received) {
+            switch TextExtractor.kind(ofFileNamed: received.fileName) {
+            case .spreadsheet:
+                return try await CoreBridge.parse(received.bytes, fileName: received.fileName)
+            case .pdf:
+                // A text PDF reads directly; a scan goes through recognition.
+                if let text = TextExtractor.pdfText(received.bytes) {
+                    return try await CoreBridge.parseText(text, sourceBytes: received.bytes,
+                                                          fileName: received.fileName, source: .pdf)
+                }
+                let text = try await TextExtractor.recognize(TextExtractor.pdfPageImages(received.bytes))
+                return try await CoreBridge.parseText(text, sourceBytes: received.bytes,
+                                                      fileName: received.fileName, source: .photo)
+            case .image:
+                guard let image = UIImage(data: received.bytes)?.cgImage else {
+                    throw TextExtractor.ExtractError.noText
+                }
+                let text = try await TextExtractor.recognize([image])
+                return try await CoreBridge.parseText(text, sourceBytes: received.bytes,
+                                                      fileName: received.fileName, source: .photo)
+            }
+        }
+    }
+
+    /// Phase 6: text the lifter pasted.
+    func importText(_ text: String) async {
+        await importExtracted(text, fileName: "Pasted text.txt", source: .text)
+    }
+
+    /// Phase 6: a web page the lifter linked, fetched once and reduced to
+    /// its visible text.
+    func importWebPage(_ url: URL) async {
+        busy = true
+        defer { busy = false }
         do {
-            let draft = try await CoreBridge.parse(received.bytes, fileName: received.fileName)
+            let text = try await TextExtractor.webText(url)
+            await importExtracted(text, fileName: "\(url.host() ?? "web page").txt", source: .web)
+        } catch {
+            failure = Failure(error: UserFacingError(message: error.localizedDescription),
+                              fileName: url.absoluteString, bytes: Data())
+        }
+    }
+
+    /// A photo picked from the library (phase 5).
+    func importPhoto(_ data: Data) async {
+        let url = FileManager.default.temporaryDirectory.appending(path: "Photo \(Int(Date().timeIntervalSince1970)).jpg")
+        do {
+            try data.write(to: url, options: .atomic)
+            await importFile(at: url)
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            failure = Failure(error: UserFacingError(message: "This photo couldn't be opened."), fileName: "Photo", bytes: Data())
+        }
+    }
+
+    /// Keeps the text as the draft's cached file, then parses it.
+    private func importExtracted(_ text: String, fileName: String, source: TextSource) async {
+        busy = true
+        defer { busy = false }
+        let url = FileManager.default.temporaryDirectory.appending(path: fileName)
+        let received: ImportInbox.Received
+        do {
+            try Data(text.utf8).write(to: url, options: .atomic)
+            defer { try? FileManager.default.removeItem(at: url) }
+            received = try inbox.receive(url: url)
+        } catch {
+            failure = Failure(error: UserFacingError(message: "This text couldn't be saved for import."),
+                              fileName: fileName, bytes: Data())
+            return
+        }
+        await finish(received) {
+            try await CoreBridge.parseText(text, sourceBytes: received.bytes, fileName: received.fileName, source: source)
+        }
+    }
+
+    /// Saves the draft and opens the review screen, or reports the failure.
+    private func finish(_ received: ImportInbox.Received, parse: () async throws -> ImportDraft) async {
+        do {
+            let draft = try await parse()
             let file = ImportDraftFile(draftId: received.draftId, fileName: received.fileName, sha256: received.sha256,
                                        cachedFileName: received.cachedFileName, selectedSheets: draft.selectedSheets,
                                        draftJson: draft.draftJson, editedRows: nil, updatedAt: Date())
@@ -54,7 +134,9 @@ final class ImportCoordinator {
             openDraftId = file.draftId
         } catch {
             inbox.delete(cachedFileName: received.cachedFileName)
-            let e = (error as? UserFacingError) ?? UserFacingError(error)
+            let e = (error as? UserFacingError)
+                ?? (error as? TextExtractor.ExtractError).map { UserFacingError(message: $0.localizedDescription) }
+                ?? UserFacingError(error)
             failure = Failure(error: e, fileName: received.fileName, bytes: received.bytes)
         }
     }

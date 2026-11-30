@@ -60,6 +60,27 @@ pub fn parse_spreadsheet(
     })
 }
 
+/// Import from text the app pulled out of a PDF (PDFKit), a photo or scan
+/// (Vision), a web page, or pasted text: see [`workout_core::parse_text`].
+///
+/// # Errors
+///
+/// [`FfiError::TooLarge`], [`FfiError::NoProgramFound`] or
+/// [`FfiError::UnsupportedLayout`], as in the core. A panic inside the core is
+/// caught and returned as [`FfiError::Internal`].
+#[uniffi::export]
+pub fn parse_text(
+    text: String,
+    source_bytes: Vec<u8>,
+    file_name: String,
+    source: TextSource,
+) -> Result<ImportDraft, FfiError> {
+    guard(|| {
+        let draft = workout_core::parse_text(&text, &source_bytes, &file_name, source.into())?;
+        ImportDraft::from_core(draft)
+    })
+}
+
 /// Restores a draft the app saved: see
 /// [`workout_core::import_draft_from_json`].
 ///

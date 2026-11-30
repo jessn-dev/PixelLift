@@ -67,6 +67,14 @@ nonisolated enum CoreBridge {
         try await run("parseSpreadsheet") { try parseSpreadsheet(bytes: bytes, fileName: fileName, sheetNames: sheets) }
     }
 
+    /// Import phases 4-6: text the app pulled out of a PDF, photo, web page or paste.
+    static func parseText(_ text: String, sourceBytes: Data, fileName: String,
+                          source: TextSource) async throws -> ImportDraft {
+        try await run("parseText") {
+            try WorkoutCore.parseText(text: text, sourceBytes: sourceBytes, fileName: fileName, source: source)
+        }
+    }
+
     static func build(draftJson: String, rows: [RowText]) async throws -> BuiltProgram {
         try await run("buildProgram") { try buildProgram(draftJson: draftJson, rows: rows) }
     }
