@@ -37,7 +37,7 @@ final class ImportCoordinator {
         .image,
     ]
 
-    func importFile(at url: URL) async {
+    func importFile(at url: URL, asNewProgram: Bool = false) async {
         busy = true
         defer { busy = false }
         let received: ImportInbox.Received
@@ -47,7 +47,7 @@ final class ImportCoordinator {
             failure = Failure(error: UserFacingError(message: "This file couldn't be opened."), fileName: url.lastPathComponent, bytes: Data())
             return
         }
-        await finish(received) {
+        await finish(received, asNewProgram: asNewProgram) {
             switch TextExtractor.kind(ofFileNamed: received.fileName) {
             case .spreadsheet:
                 return try await CoreBridge.parse(received.bytes, fileName: received.fileName)
@@ -72,8 +72,13 @@ final class ImportCoordinator {
     }
 
     /// Phase 6: text the lifter pasted.
-    func importText(_ text: String) async {
-        await importExtracted(text, fileName: "Pasted text.txt", source: .text)
+    func importText(_ text: String, fileName: String = "Pasted text.txt", asNewProgram: Bool = false) async {
+        await importExtracted(text, fileName: fileName, source: .text, asNewProgram: asNewProgram)
+    }
+
+    /// Opens a starter template in the review screen as a new program.
+    func importTemplate(_ template: ProgramTemplates.Template) async {
+        await importText(template.text, fileName: "\(template.name).txt", asNewProgram: true)
     }
 
     /// Phase 6: a web page the lifter linked, fetched once and reduced to
@@ -116,10 +121,12 @@ final class ImportCoordinator {
     }
 
     /// Keeps the text as the draft's cached file, then parses it.
-    private func importExtracted(_ text: String, fileName: String, source: TextSource) async {
+    private func importExtracted(_ text: String, fileName: String, source: TextSource, asNewProgram: Bool = false) async {
         busy = true
         defer { busy = false }
-        let url = FileManager.default.temporaryDirectory.appending(path: fileName)
+        // A name like "Upper/Lower 4-day" must not become a folder path.
+        let safeName = fileName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let url = FileManager.default.temporaryDirectory.appending(path: safeName)
         let received: ImportInbox.Received
         do {
             try Data(text.utf8).write(to: url, options: .atomic)
@@ -130,18 +137,20 @@ final class ImportCoordinator {
                               fileName: fileName, bytes: Data())
             return
         }
-        await finish(received) {
+        await finish(received, asNewProgram: asNewProgram) {
             try await CoreBridge.parseText(text, sourceBytes: received.bytes, fileName: received.fileName, source: source)
         }
     }
 
     /// Saves the draft and opens the review screen, or reports the failure.
-    private func finish(_ received: ImportInbox.Received, parse: () async throws -> ImportDraft) async {
+    private func finish(_ received: ImportInbox.Received, asNewProgram: Bool = false,
+                        parse: () async throws -> ImportDraft) async {
         do {
             let draft = try await parse()
             let file = ImportDraftFile(draftId: received.draftId, fileName: received.fileName, sha256: received.sha256,
                                        cachedFileName: received.cachedFileName, selectedSheets: draft.selectedSheets,
-                                       draftJson: draft.draftJson, editedRows: nil, updatedAt: Date())
+                                       draftJson: draft.draftJson, editedRows: nil, updatedAt: Date(),
+                                       asNewProgram: asNewProgram ? true : nil)
             try drafts.save(file)
             Log.importing.info("draft created")
             openDraftId = file.draftId

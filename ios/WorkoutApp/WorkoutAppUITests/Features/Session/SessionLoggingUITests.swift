@@ -315,7 +315,7 @@ final class DiaryCheckUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-skip-sign-in", "-reset-store", "-enable-diary-check"]
         app.launch()
-        app.buttons["Settings"].tap()
+        app.buttons["More"].tap()
         let status = app.staticTexts["diaryCheckStatus"]
         // The Account section pushes the diary check below the fold, and the
         // list only builds rows on screen: scroll until it appears.

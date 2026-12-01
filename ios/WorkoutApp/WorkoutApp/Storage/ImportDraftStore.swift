@@ -65,6 +65,9 @@ nonisolated struct ImportDraftFile: Codable, Equatable, Sendable, Identifiable {
     var draftJson: String
     var editedRows: [RowTextDTO]?
     var updatedAt: Date
+    /// Saves as a new program instead of a new version of the active one
+    /// (templates, "Write your own", Programs › Import; 2026-12-01).
+    var asNewProgram: Bool? = nil
 
     var id: UUID { draftId }
 }

@@ -62,12 +62,18 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Group {
             if let message { Section { Text(message) } }
             if hasUnknown {
                 Section { Text("Some entries come from a newer version of the app.").foregroundStyle(.orange) }
             }
             Section("Account") {
                 if auth.isSignedIn {
+                    // More (2026-12-01): Profile and backup are reached here.
+                    NavigationLink { ProfileView() } label: {
+                        Label("Profile and backup", systemImage: "person.crop.circle.fill")
+                    }
+                    .accessibilityIdentifier("profileLink")
                     LabeledContent("Signed in with Apple", value: auth.email.map(ProfileView.displayEmail) ?? "Email hidden")
                     LogOutButton()
                 } else {
@@ -88,9 +94,6 @@ struct SettingsView: View {
                 Text("Activity")
             } footer: {
                 Text("Cardio and recovery minutes per week. Default 60, which matches two recovery walks.")
-            }
-            Section("Program") {
-                NavigationLink("Program and versions") { ProgramDetailView() }
             }
             Section("My data") {
                 if let exportURL {
@@ -130,6 +133,9 @@ struct SettingsView: View {
             } footer: {
                 Text("Compares your diary with the screens. Rebuild repairs the screens from the diary; the diary is not changed.")
             }
+                    }
+            // Athletic Blue: rows on the theme's card surface.
+            .listRowBackground(Theme.card)
         }
         .confirmationDialog("Rebuild projections", isPresented: $confirmRebuild, titleVisibility: .visible) {
             Button("Rebuild") {
@@ -145,7 +151,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, barInset, for: .scrollContent)
         .background(Theme.screenBackground)
-        .navigationTitle("Settings")
+        .navigationTitle("More")
         .fullScreenCover(isPresented: $showSignIn) {
             SignInScreen(variant: SignInGate().initialVariant) {
                 SignInGate().recordSignedIn()

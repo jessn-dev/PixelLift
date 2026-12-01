@@ -10,6 +10,7 @@ struct ProfileView: View {
 
     var body: some View {
         Form {
+            Group {
             Section {
                 HStack(spacing: 16) {
                     Image(systemName: "person.crop.circle.fill")
@@ -54,6 +55,9 @@ struct ProfileView: View {
             } footer: {
                 Text("Logging out keeps every entry on this iPhone.")
             }
+                    }
+            // Athletic Blue: rows on the theme's card surface.
+            .listRowBackground(Theme.card)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.screenBackground)

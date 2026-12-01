@@ -11,6 +11,40 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Added (My Programs, navigation, calendar, strength; author's decisions in `docs/recomendationsv1.docx`)
+
+* **My Programs** (`Features/Program/ProgramsView.swift`):
+    * Every saved program is listed, and one is active at a time. **Make active** starts it at Day 1. Switching never erases history, because each session keeps the version it was logged against (the diary already keys programs and versions; only the screens are new).
+    * **New program:** start from a template, write your own (typed text), or import a file. These save as a new program.
+    * **Saving an import while a program is active** asks "New version of <program>" or "New program".
+    * Each program has its own detail screen.
+* **Templates** (`Domain/ProgramTemplates.swift`): Full Body 3-day, Upper/Lower 4-day, Push/Pull/Legs 6-day, and 5×5 Strength. They're original and generic, open in the review screen as editable copies, and save as new programs. A test checks that each one imports with every row clean.
+* **Tab bar:** Home / History / **+** / Programs / More.
+    * More is the former Settings screen: account, units, data and the diary check. Profile and backup are its first row ("Profile and backup").
+    * The **+** actions are unchanged. An import started from Programs opens its review on Home, and failures show there too.
+* **Calendar in History** (`TrainingCalendar`):
+    * A month grid built from the completed-workout records. Days you trained have a dot.
+    * Tapping a day lists that day's sessions (several per day are supported).
+    * It shows "N training days this month". There are no rest-day or future-workout markers, because programs have no dates.
+* **Estimated 1RM** (`Domain/Strength.swift`):
+    * Epley formula, weight × (1 + reps ÷ 30), from each session's best qualifying set: done, not a warm-up, not voided, with a weight and 1-12 reps.
+    * History is kept per session.
+    * An exercise's page (History › session › Records) shows the latest value, the 3-month change, a chart, and the estimated-1RM record, kept apart from the weight and rep records.
+* **Home:**
+    * A Strength card with three featured lifts: estimated 1RM, 3-month change, and a tap through to the history. **Edit** picks up to 3 lifts; the default is the three most-used lifts.
+    * This week also shows training days this month.
+* **Smaller changes:**
+    * Typed text and templates don't show the "layout wasn't recognized" notice.
+    * More and Profile rows use the theme's card surface.
+    * The Program link in Settings moved to the Programs tab.
+* **Not done yet (decisions to confirm):**
+    * Renaming programs: the title is still the file or template name.
+    * Editing a program's text in place: edits still come in as a new version.
+    * Keeping the original imported file: only its name and SHA-256 are kept, per the earlier import decision.
+* **Tests:**
+    * New unit tests: `StrengthTests` (Epley, qualifying sets, per-session history and change, featured lifts, templates import cleanly, switching programs keeps history). 167 unit tests pass.
+    * UI tests: the second-import test now answers "New version". The UI suite passes.
+
 #### Changed (redesign: Athletic Blue; author's decisions)
 
 * **Palette** (`Support/Theme.swift`, `Palette`): the gecdesigns "Athletic Blue" colors turned around for the dark interface.

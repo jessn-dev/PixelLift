@@ -82,6 +82,11 @@ final class ImportReviewUITests: XCTestCase {
         let save = app.buttons["saveProgramButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 15))
         save.tap()
+        // My Programs (2026-12-01): first choose a new version or a new program.
+        let newVersion = app.buttons["saveAsNewVersionButton"].firstMatch
+        XCTAssertTrue(newVersion.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["saveAsNewProgramButton"].firstMatch.exists)
+        newVersion.tap()
         let switchSave = app.buttons["switchSaveButton"]
         XCTAssertTrue(switchSave.waitForExistence(timeout: 5))
         XCTAssertFalse(switchSave.isEnabled) // nothing preselected

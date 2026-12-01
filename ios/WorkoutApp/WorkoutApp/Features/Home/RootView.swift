@@ -6,8 +6,9 @@ extension EnvironmentValues {
     @Entry var floatingBarInset: CGFloat = 0
 }
 
+/// Home / History / + / Programs / More (author's decision, 2026-12-01).
 enum AppTab: Hashable {
-    case home, history, profile, settings
+    case home, history, programs, more
 }
 
 /// The app shell: three screens and a floating tab bar with a centre **+**
@@ -31,14 +32,14 @@ struct RootView: View {
                 switch tab {
                 case .home: HomeView(action: $homeAction, showTabBar: $showTabBar)
                 case .history: NavigationStack { HistoryView() }
-                case .profile: NavigationStack { ProfileView() }
-                case .settings: NavigationStack { SettingsView() }
+                case .programs: NavigationStack { ProgramsView() }
+                case .more: NavigationStack { SettingsView() }
                 }
             }
             .environment(\.floatingBarInset, showTabBar ? tabBarHeight + 12 : 0)
 
             if showTabBar {
-                FloatingTabBar(tab: $tab, showsProfile: auth.isSignedIn) {
+                FloatingTabBar(tab: $tab) {
                     startLabel = Self.startLabel(for: try? store.openSession())
                     showActions = true
                 }
@@ -50,10 +51,10 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: showTabBar)
         .onChange(of: tab) { showTabBar = true }
-        // Logging out from Profile leaves the hidden tab.
-        .onChange(of: auth.isSignedIn) { _, signedIn in
-            if !signedIn && tab == .profile { tab = .home }
-        }
+        // An import started elsewhere (Programs) opens its review on Home.
+        .onChange(of: importer.openDraftId) { _, id in if id != nil { tab = .home } }
+        // Import failures are shown on Home too.
+        .onChange(of: importer.failure?.id) { _, id in if id != nil { tab = .home } }
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
         .confirmationDialog("Start", isPresented: $showActions, titleVisibility: .hidden) {
@@ -100,11 +101,10 @@ enum HomeAction: Equatable {
     case startNext, startFree, logActivity, importProgram, importText, importPhoto
 }
 
-/// Home, History, +, Profile, Settings when signed in; Home, History, +,
-/// Settings when not (Profile is the signed-in account).
+/// Home, History, +, Programs, More. Profile, backup and settings live in
+/// More (author's decision, 2026-12-01).
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
-    var showsProfile = false
     var onPlus: () -> Void
 
     var body: some View {
@@ -122,10 +122,8 @@ struct FloatingTabBar: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Start")
             .accessibilityIdentifier("plusButton")
-            if showsProfile {
-                item(.profile, "person.crop.circle.fill", "Profile")
-            }
-            item(.settings, "gearshape.fill", "Settings")
+            item(.programs, "list.bullet.rectangle.fill", "Programs")
+            item(.more, "ellipsis.circle.fill", "More")
         }
         .padding(.vertical, 8)
         .glassCard(padding: 6)

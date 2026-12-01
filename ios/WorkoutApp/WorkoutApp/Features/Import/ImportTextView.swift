@@ -5,6 +5,8 @@ import SwiftUI
 /// line-by-line reading; a link is fetched once and reduced to its visible
 /// text (`TextExtractor.webText`).
 struct ImportTextView: View {
+    /// "Write your own" from Programs: saves as a new program.
+    var newProgram = false
     @Environment(ImportCoordinator.self) private var importer
     @Environment(\.dismiss) private var dismiss
     @State private var mode = Mode.text
@@ -54,7 +56,7 @@ struct ImportTextView: View {
                     }
                 }
             }
-            .navigationTitle("Import text or link")
+            .navigationTitle(newProgram ? "Write a program" : "Import text or link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -64,7 +66,12 @@ struct ImportTextView: View {
                         dismiss()
                         Task {
                             switch mode {
-                            case .text: await importer.importText(pasted)
+                            case .text:
+                                if newProgram {
+                                    await importer.importText(pasted, fileName: "My program.txt", asNewProgram: true)
+                                } else {
+                                    await importer.importText(pasted)
+                                }
                             case .link: if let link { await importer.importWebPage(link) }
                             }
                         }
