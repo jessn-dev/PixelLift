@@ -85,7 +85,7 @@ struct ReviewView: View {
                     Image(systemName: "chevron.up.chevron.down").font(.caption)
                 }
                 .padding(12)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
             }
             .accessibilityIdentifier("sheetPicker")
             HStack(spacing: 8) {

@@ -52,6 +52,8 @@ final class GuidedSessionUITests: XCTestCase {
 
         app.buttons["finishButton"].tap()
         app.buttons["confirmFinishButton"].firstMatch.tap()
+        // Workout Complete (redesign 2026-12-01).
+        if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
         let after = app.staticTexts["nextDayLabel"]
         XCTAssertTrue(after.waitForExistence(timeout: 5))
         XCTAssertTrue(after.label.contains("Wednesday"), after.label)

@@ -34,9 +34,10 @@ struct PixelWordmark: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    static let white = Color.white
-    static let blue = Color(red: 0.12, green: 0.55, blue: 1.0)
-    static let outline = Color(red: 0.02, green: 0.03, blue: 0.08)
+    static let white = Palette.paleCyan.color
+    // Athletic Blue (2026-12-01): "LIFT" in Vibrant Cyan.
+    static let blue = Palette.vibrantCyan.color
+    static let outline = Palette.deepBlue.color
 
     // MARK: - Layout
 
@@ -98,5 +99,5 @@ struct PixelWordmark: View {
 #Preview {
     PixelWordmark()
         .padding()
-        .background(Color(red: 0.03, green: 0.05, blue: 0.12))
+        .background(Palette.deepBlue.color)
 }

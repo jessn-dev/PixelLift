@@ -114,7 +114,7 @@ struct FloatingTabBar: View {
             Button(action: onPlus) {
                 Image(systemName: "plus")
                     .font(.title2.bold())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onFill)
                     .frame(width: 58, height: 58)
                     .background(Theme.accent, in: Circle())
                     .shadow(color: Theme.accent.opacity(0.5), radius: 10)

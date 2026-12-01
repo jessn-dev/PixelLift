@@ -170,6 +170,8 @@ final class SessionLoggingUITests: XCTestCase {
     private func finish() {
         app.buttons["finishButton"].tap()
         app.buttons["confirmFinishButton"].firstMatch.tap()
+        // Workout Complete (redesign 2026-12-01).
+        if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
         XCTAssertTrue(app.descendants(matching: .any)["setsTodayRing"].waitForExistence(timeout: 5))
     }
 

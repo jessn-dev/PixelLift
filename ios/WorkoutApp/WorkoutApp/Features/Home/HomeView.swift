@@ -36,6 +36,8 @@ struct HomeView: View {
     @State private var stats = WeekStats()
     @State private var xp = XPPreview.level(for: 0)
     @State private var recent: [SessionView] = []
+    /// Working sets per day this week, Monday first (the This Week bars).
+    @State private var weekBars: [WeekBar] = []
     @State private var path: [HomeRoute] = []
     @State private var error: String?
     @State private var showActivity = false
@@ -169,9 +171,12 @@ struct HomeView: View {
         case let .active(title, cycle, dayNumber, done, total):
             let parts = [title, cycle.map { "Cycle \($0)" }, dayNumber.map { "Day \($0)" },
                          "\(done) of \(total) sets logged"].compactMap { $0 }
-            resumeCard(parts.joined(separator: " · "))
+            resumeCard(parts.joined(separator: " · "), title: title,
+                       detail: [cycle.map { "Cycle \($0)" }, dayNumber.map { "Day \($0)" }].compactMap { $0 }
+                           .joined(separator: " · "),
+                       done: done, total: total)
         case .activeFree:
-            resumeCard("Free session")
+            resumeCard("Free session", title: "Free session", detail: nil, done: nil, total: nil)
         case let .completedToday(title, done, total, skipped):
             VStack(alignment: .leading, spacing: 8) {
                 Text("Today's completed workout").font(.headline)
@@ -186,11 +191,27 @@ struct HomeView: View {
         }
     }
 
-    private func resumeCard(_ line: String) -> some View {
+    /// The Today card (redesign 2026-12-01): the open workout, its progress,
+    /// and the one obvious next action.
+    private func resumeCard(_ line: String, title: String, detail: String?, done: Int?, total: Int?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(line).font(.title3.bold()).accessibilityIdentifier("focusCard")
-            Button("Resume") { if let id = openSessionId { path.append(.session(id)) } }
-                .buttonStyle(PrimaryButtonStyle(color: Theme.orange))
+            VStack(alignment: .leading, spacing: 4) {
+                // VoiceOver reads the whole line once, from the title.
+                Text(title).font(.title3.bold())
+                    .accessibilityLabel(line)
+                    .accessibilityIdentifier("focusCard")
+                if let detail, !detail.isEmpty {
+                    Text(detail).foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
+                }
+            }
+            if let done, let total, total > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(done) of \(total) sets").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                    ProgressView(value: Double(min(done, total)), total: Double(total)).tint(Theme.accent)
+                }
+            }
+            Button("Resume workout") { if let id = openSessionId { path.append(.session(id)) } }
+                .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("resumeButton")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,7 +247,7 @@ struct HomeView: View {
                     Text("Pick another day")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
         }
@@ -297,6 +318,7 @@ struct HomeView: View {
             }
             ProgressView(value: Double(min(stats.gymSessions, goal)), total: Double(goal))
                 .tint(Theme.accent)
+            WeekBarsView(bars: weekBars)
             Text(stats.plannedGymDays == 0 ? "Load a program to set your week."
                  : left == 0 ? "Week done. Nice work." : "\(left) more to reach this week's plan.")
                 .font(.footnote)
@@ -319,7 +341,7 @@ struct HomeView: View {
                         Image(systemName: s.isFree ? "figure.mixed.cardio" : "flame.fill")
                             .foregroundStyle(s.isFree ? Theme.blue : Theme.red)
                             .frame(width: 40, height: 40)
-                            .background(Color.white.opacity(0.08), in: Circle())
+                            .background(Theme.raised, in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.dayLabel ?? "Free session").lineLimit(1)
                             Text(s.startedAt, format: .dateTime.day().month(.abbreviated).hour().minute())
@@ -330,7 +352,7 @@ struct HomeView: View {
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.textPrimary)
             }
         }
         .glassCard()
@@ -346,6 +368,7 @@ struct HomeView: View {
             stats = try WeekStats.compute(store: store, nextDay: nextDay)
             focus = try computeFocus()
             xp = try XPPreview.compute(store: store)
+            weekBars = try WeekBar.thisWeek(store: store)
             var d = FetchDescriptor<SessionView>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
             d.fetchLimit = 3
             recent = try store.context.fetch(d)
@@ -517,5 +540,58 @@ struct ImportFailureView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+/// One day of the This Week bars.
+struct WeekBar: Identifiable, Equatable {
+    let id: Int
+    let label: String
+    let sets: Int
+    let isToday: Bool
+
+    /// Working sets (not warm-ups, not voided) per day of the current week,
+    /// Monday first.
+    static func thisWeek(store: EventStore, now: Date = Date()) throws -> [WeekBar] {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .current
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return [] }
+        let start = week.start
+        let sets = try store.context.fetch(FetchDescriptor<SetView>(predicate: #Predicate { $0.loggedAt >= start }))
+            .filter { !$0.voided && $0.kind != .warmup && $0.loggedAt < week.end }
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("EEE")
+        return (0..<7).compactMap { i in
+            guard let day = calendar.date(byAdding: .day, value: i, to: start) else { return nil }
+            let count = sets.filter { calendar.isDate($0.loggedAt, inSameDayAs: day) }.count
+            return WeekBar(id: i, label: formatter.string(from: day), sets: count,
+                           isToday: calendar.isDate(day, inSameDayAs: now))
+        }
+    }
+}
+
+/// Bars for sets per day this week; today's label is highlighted.
+struct WeekBarsView: View {
+    let bars: [WeekBar]
+
+    var body: some View {
+        let top = max(bars.map(\.sets).max() ?? 0, 1)
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(bars) { bar in
+                VStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(bar.sets > 0 ? Theme.accent : Theme.raised)
+                        .frame(height: max(6, 72 * CGFloat(bar.sets) / CGFloat(top)))
+                    Text(bar.label)
+                        .font(.caption2.weight(bar.isToday ? .bold : .regular))
+                        .foregroundStyle(bar.isToday ? Theme.textPrimary : Theme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(bar.label): \(bar.sets) sets")
+            }
+        }
+        .frame(height: 96, alignment: .bottom)
+        .accessibilityIdentifier("weekBars")
     }
 }

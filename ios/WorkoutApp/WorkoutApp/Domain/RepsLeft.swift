@@ -26,6 +26,18 @@ nonisolated enum RepsLeft {
         return "Aim: \(fewest)–" + text(rpe: Int(q.lo))
     }
 
+    /// What a choice means, shown under the buttons once one is chosen
+    /// (redesign 2026-12-01): "2 = Challenging, could have done 2 more reps".
+    static func meaning(rpe: Int) -> String {
+        switch 10 - rpe {
+        case ...0: "0 = Max effort, no more reps left"
+        case 1: "1 = Very hard, could have done 1 more rep"
+        case 2: "2 = Challenging, could have done 2 more reps"
+        case 3: "3 = Moderate, could have done 3 more reps"
+        default: "4+ = Easy, 4 or more reps left"
+        }
+    }
+
     /// The accessibility identifier of a choice: "repsLeft2", "repsLeft4plus".
     static func identifier(_ label: String) -> String {
         "repsLeft" + label.replacingOccurrences(of: "+", with: "plus")

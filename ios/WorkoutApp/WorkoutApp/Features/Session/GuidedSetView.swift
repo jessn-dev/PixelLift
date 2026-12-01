@@ -113,6 +113,8 @@ struct SessionScreen: View {
     @State private var showAddExercise = false
     @State private var showAddActivity = false
     @State private var confirmFinish = false
+    /// Set after Finish: the Workout Complete sheet (redesign 2026-12-01).
+    @State private var completion: WorkoutSummary?
     @FocusState private var focusedField: String?
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
@@ -250,6 +252,12 @@ struct SessionScreen: View {
                                                     kind: kind, durationMinutes: minutes, note: note)))
             }
         }
+        .sheet(item: $completion) { summary in
+            WorkoutCompleteView(summary: summary) {
+                completion = nil
+                dismiss()
+            }
+        }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
             Button("Finish") { startWrite(.finish(sessionId: sessionId)) }
                 .accessibilityIdentifier("confirmFinishButton")
@@ -374,7 +382,7 @@ struct SessionScreen: View {
                     Text("+ Warm-up or extra set")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(locked)
                 if case .adHoc = item {
@@ -489,8 +497,8 @@ struct SessionScreen: View {
             Label("Pain", systemImage: "bandage")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .foregroundStyle(on ? Color.black : Color.white)
-                .background(on ? Theme.orange : Color.white.opacity(0.08),
+                .foregroundStyle(on ? Theme.onFill : Theme.textPrimary)
+                .background(on ? Theme.orange : Theme.raised,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -514,8 +522,8 @@ struct SessionScreen: View {
                         Text(choice.label)
                             .font(.title3.weight(.bold).monospacedDigit())
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(chosen ? Color.black : Color.white)
-                            .background(chosen ? Theme.accent : Color.white.opacity(0.08),
+                            .foregroundStyle(chosen ? Theme.onFill : Theme.textPrimary)
+                            .background(chosen ? Theme.accent : Theme.raised,
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -523,6 +531,12 @@ struct SessionScreen: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                     .accessibilityIdentifier(RepsLeft.identifier(choice.label))
                 }
+            }
+            if let chosen = drafts.rpe(for: key) {
+                Text(RepsLeft.meaning(rpe: chosen))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("repsLeftMeaning")
             }
         }
     }
@@ -550,8 +564,8 @@ struct SessionScreen: View {
             Label("Add", systemImage: "plus")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundStyle(.white)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(Theme.textPrimary)
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .accessibilityIdentifier("addMenuButton")
     }
@@ -572,7 +586,7 @@ struct SessionScreen: View {
                 .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
                 .padding(.horizontal, 12)
                 .frame(minHeight: 60)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .focused($focusedField, equals: id)
                 .accessibilityIdentifier(id)
             if let caption {
@@ -894,11 +908,16 @@ struct SessionScreen: View {
 
             case .finish:
                 // An empty free session was never written: just leave.
-                if try Projector.session(sessionId, in: store.context) != nil {
-                    try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
+                guard let started = try Projector.session(sessionId, in: store.context) else {
+                    succeeded()
+                    dismiss()
+                    return
                 }
+                try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
                 succeeded()
-                dismiss()
+                completion = WorkoutSummary.compute(sessionId: sessionId, sets: try store.sets(in: sessionId),
+                                                    startedAt: started.startedAt, finishedAt: Date(),
+                                                    unit: unit, store: store)
             }
         } catch {
             failed(action, error)

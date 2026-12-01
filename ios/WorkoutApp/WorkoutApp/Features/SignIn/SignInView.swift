@@ -49,7 +49,7 @@ struct SignInView: View {
                     Spacer(minLength: 12).frame(maxHeight: 48)
                     Text(title)
                         .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.textPrimary)
                         .multilineTextAlignment(.center)
                         .padding(.top, 20)
                         .accessibilityAddTraits(.isHeader)
@@ -65,7 +65,7 @@ struct SignInView: View {
                     .frame(height: 56)
                     .frame(maxWidth: 380)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.raised))
                     .padding(.horizontal, 32)
                     .padding(.top, 28)
                     .accessibilityIdentifier("signInWithApple")
@@ -147,7 +147,7 @@ struct SignInView: View {
 
     /// Deep navy, lighter at the top, as in the mockup.
     static let background = LinearGradient(
-        colors: [Color(red: 0.05, green: 0.09, blue: 0.20), Color(red: 0.02, green: 0.04, blue: 0.10)],
+        colors: [Palette.darkCyan.color, Palette.deepBlue.color],
         startPoint: .top, endPoint: .bottom)
 }
 
