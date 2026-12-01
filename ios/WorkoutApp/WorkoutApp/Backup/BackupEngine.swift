@@ -173,8 +173,35 @@ actor BackupEngine {
         } catch let e as URLError where Self.isOffline(e) {
             return .offline(waiting: await waiting(state))
         } catch {
-            Log.backup.error("sync failed: \(String(describing: type(of: error)), privacy: .public)")
-            return .failed(code: "client_error")
+            let result = Self.result(forThrown: error)
+            Log.backup.error("sync failed: \(String(describing: error), privacy: .public)")
+            return result
+        }
+    }
+
+    /// What an error thrown on this phone means (2026-12-01: build 9 showed
+    /// only "client_error", which hid the step that failed).
+    /// * The identity pool refuses credentials (`NotAuthorizedException`) to
+    ///   anyone outside the `invited` group: "Not on the family list".
+    /// * A lost session: "Sign in again".
+    /// * Anything else keeps a short code naming the cause, shown in the
+    ///   status ("Backup problem (cognito_ResourceNotFoundException)").
+    static func result(forThrown error: Error) -> SyncResult {
+        switch error {
+        case CognitoError.service(let type, _) where type == "NotAuthorizedException":
+            return .forbidden(code: "not_invited")
+        case CognitoError.service(let type, _):
+            return .failed(code: "cognito_\(type)")
+        case CognitoError.unexpectedResponse:
+            return .failed(code: "cognito_unexpected")
+        case CognitoError.signedOut, BackupCredentialsError.signedOut:
+            return .unauthorized
+        case is DecodingError:
+            return .failed(code: "bad_reply")
+        case let e as URLError:
+            return .failed(code: "network_\(e.code.rawValue)")
+        default:
+            return .failed(code: "client_\(String(describing: type(of: error)))")
         }
     }
 

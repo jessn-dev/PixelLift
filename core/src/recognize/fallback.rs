@@ -5,7 +5,15 @@
 //! file's cells: day headings start days, an exercise is a name beside a
 //! prescription (`3x12`), beside two whole numbers read as sets and reps
 //! (`Squat | 3 | 12`), or a packed cell (`Squats – 3 × 12`), and every other
-//! row is kept as a note. Nothing is dropped, and nothing is guessed beyond
+//! row is kept as a note.
+//!
+//! Text from web pages and photos is one cell per line, often with single
+//! spaces, so a one-cell line is also searched for the exercise inside it
+//! (2026-12-01): `Squat 4 x 6-8`, `1. Bench press 3x10`, `Bench Press: 3 sets
+//! of 8-12 reps`, `Bench Press - Sets: 3, Reps: 10`, `Bench Press (3 x 10)`,
+//! and `Bench Press 3 10` (sets and reps, as text recognition reads a table).
+//! A name alone on a line followed by its prescription on the next line, or
+//! by sets and then reps on two lines, is one exercise. Nothing is dropped, and nothing is guessed beyond
 //! what the grammar reads: the review screen says the layout wasn't
 //! recognized, so the lifter checks every row.
 //!
@@ -47,6 +55,114 @@ fn is_prescription(text: &str) -> bool {
 }
 
 /// A whole number of sets or reps, from a number cell or plain digits.
+/// Rewrites common wordings the grammar doesn't read into one it does:
+/// `3 sets of 8-12 reps`, `3 sets x 10 reps` and `3 sets, 5 reps` become
+/// `3 sets 8-12 reps`; `Sets: 3, Reps: 10` becomes `3 sets 10 reps`;
+/// `(3 x 10)` becomes `3 x 10`.
+fn plain_prescription(text: &str) -> String {
+    let mut t = text.trim().trim_end_matches(['.', ',', ';']).trim();
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        if let Some(inner) = t.strip_prefix(open).and_then(|r| r.strip_suffix(close)) {
+            t = inner.trim();
+        }
+    }
+    let lower = t.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower
+        .split([' ', ',', ':'])
+        .filter(|w| !w.is_empty())
+        .collect();
+    if let [sets_word, sets, reps_word, reps] = tokens.as_slice()
+        && sets_word.starts_with("set")
+        && reps_word.starts_with("rep")
+        && sets_text_str(sets).is_some()
+        && let Some(reps) = reps_text_str(reps)
+    {
+        return format!("{sets} sets {reps} reps");
+    }
+    let mut out = lower;
+    for (from, to) in [
+        (" sets of ", " sets "),
+        (" set of ", " set "),
+        (" sets x ", " sets "),
+        (" sets \u{00D7} ", " sets "),
+        (" sets, ", " sets "),
+        (" sets / ", " sets "),
+    ] {
+        out = out.replace(from, to);
+    }
+    out
+}
+
+/// The prescription `text` reads as, as written when the grammar reads it,
+/// else in its plain form (see [`plain_prescription`]).
+fn reads_as_prescription(text: &str) -> Option<String> {
+    let t = text.trim().trim_start_matches(['-', ':', '|']).trim();
+    if is_prescription(t) {
+        return Some(t.to_string());
+    }
+    let plain = plain_prescription(t);
+    is_prescription(&plain).then_some(plain)
+}
+
+/// `1.`, `2)`, `\u{2022}`, `-` or `*` before a list item.
+fn strip_list_marker(line: &str) -> &str {
+    let t = line.trim_start();
+    let t = t
+        .trim_start_matches(['\u{2022}', '*', '-', '\u{00B7}'])
+        .trim_start();
+    let digits = t.chars().take_while(char::is_ascii_digit).count();
+    if digits > 0 && digits <= 2 {
+        let rest = &t[digits..];
+        if let Some(after) = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) {
+            return after.trim_start();
+        }
+    }
+    t
+}
+
+/// An exercise inside one line of text: the name, then a prescription after
+/// a space or a separator (`Squat 4 x 6-8`, `Row: 3 sets of 10`), or two
+/// numbers read as sets and reps (`Squat 3 10`). The longest prescription
+/// wins, so a word of the name is never taken as part of it.
+fn exercise_in_line(text: &str) -> Option<(String, String)> {
+    let line = strip_list_marker(text);
+    let clean_name = |name: &str| {
+        name.trim()
+            .trim_end_matches(['-', ':', ',', '|', '('])
+            .trim()
+            .to_string()
+    };
+    for (i, _) in line.match_indices(' ') {
+        let name = clean_name(&line[..i]);
+        if !name.chars().any(char::is_alphabetic) {
+            continue;
+        }
+        if let Some(p) = reads_as_prescription(&line[i + 1..]) {
+            return Some((name, p));
+        }
+    }
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if let [name @ .., sets, reps] = words.as_slice()
+        && !name.is_empty()
+        && let (Some(sets), Some(reps)) = (sets_text_str(sets), reps_text_str(reps))
+    {
+        let name = clean_name(&name.join(" "));
+        if name.chars().any(char::is_alphabetic) {
+            return Some((name, format!("{sets}sets {reps} reps")));
+        }
+    }
+    None
+}
+
+/// A short line that could be an exercise name on its own (`Bench Press`):
+/// letters, no digits, at most 6 words.
+fn could_be_name(text: &str) -> bool {
+    let t = strip_list_marker(text);
+    t.chars().any(char::is_alphabetic)
+        && !t.chars().any(|c| c.is_ascii_digit())
+        && t.split_whitespace().count() <= 6
+}
+
 fn whole_number(cell: &Cell) -> Option<u32> {
     let t = cell.text.trim();
     let t = t.strip_suffix(".0").unwrap_or(t);
@@ -61,7 +177,15 @@ fn reps_text(cell: &Cell) -> Option<String> {
     if let Some(n) = whole_number(cell) {
         return Some(n.to_string());
     }
-    let t = cell.text.trim();
+    reps_text_str(&cell.text)
+}
+
+/// `12` or `8-12` (1 to 100), as text.
+fn reps_text_str(text: &str) -> Option<String> {
+    let t = text.trim();
+    if let Ok(n) = t.parse::<u32>() {
+        return (n > 0 && n <= 100).then(|| n.to_string());
+    }
     let (lo, hi) = t.split_once('-')?;
     let (lo, hi) = (
         lo.trim().parse::<u32>().ok()?,
@@ -119,10 +243,27 @@ fn exercise_in(cells: &[&Cell]) -> Option<Found> {
 
 /// A set count or range, as text: `3`, `2-4` (at most 20 sets).
 fn sets_text(cell: &Cell) -> Option<String> {
-    reps_text(cell).filter(|t| {
-        t.split('-')
-            .all(|n| n.parse::<u32>().is_ok_and(|n| n <= 20))
-    })
+    reps_text(cell).filter(|t| at_most_20(t))
+}
+
+/// `3` or `2-4` (1 to 20), as text.
+fn sets_text_str(text: &str) -> Option<String> {
+    reps_text_str(text).filter(|t| at_most_20(t))
+}
+
+fn at_most_20(t: &str) -> bool {
+    t.split('-')
+        .all(|n| n.parse::<u32>().is_ok_and(|n| n <= 20))
+}
+
+/// A name line waiting for its prescription on the next line(s).
+struct Pending {
+    /// Index in `rows` of the name's note row; rows after it belong to it.
+    index: usize,
+    row: u32,
+    raw: String,
+    name: String,
+    sets: Option<String>,
 }
 
 fn note_row(row: u32, raw: String, text: String) -> RecognizedRow {
@@ -170,6 +311,7 @@ impl Recognizer for FallbackRecognizer {
         let mut week: Option<String> = None;
         let mut understood = 0usize;
         let rows_in_sheet = sheet.row_numbers();
+        let mut pending: Option<Pending> = None;
 
         for row in rows_in_sheet.iter().copied() {
             let cells: Vec<&Cell> = sheet
@@ -186,6 +328,44 @@ impl Recognizer for FallbackRecognizer {
                 .collect::<Vec<_>>()
                 .join(" | ");
             let mut body: &[&Cell] = &cells;
+
+            // The next line of a name alone on its line: its prescription,
+            // or sets and then reps.
+            if let (Some(p), [only]) = (pending.as_mut(), body)
+                && !only.raw.contains('\n')
+            {
+                let text = only.text.as_str();
+                let done = match (&p.sets, reads_as_prescription(text)) {
+                    (None, Some(prescription)) => Some(prescription),
+                    (Some(sets), _) => {
+                        reps_text_str(text).map(|reps| format!("{sets}sets {reps} reps"))
+                    }
+                    (None, None) => None,
+                };
+                if let Some(prescription) = done {
+                    let p = pending.take().expect("pending");
+                    rows.truncate(p.index);
+                    rows.push(exercise_row(
+                        p.row,
+                        format!("{} | {raw}", p.raw),
+                        &day,
+                        p.name,
+                        prescription,
+                    ));
+                    unused_heading = None;
+                    understood += 1;
+                    continue;
+                }
+                if p.sets.is_none()
+                    && let Some(sets) = sets_text_str(text)
+                {
+                    p.sets = Some(sets);
+                    p.raw = format!("{} | {raw}", p.raw);
+                    rows.push(note_row(row, raw, text.to_string()));
+                    continue;
+                }
+            }
+            pending = None;
 
             // A row that starts with a day heading starts a new day; the rest
             // of the row is read as usual (`Day 1 | Squat | 3 | 12`).
@@ -217,12 +397,26 @@ impl Recognizer for FallbackRecognizer {
             // A packed cell: one exercise per line, as in phase 1.
             if let [only] = body
                 && (only.raw.contains('\n')
-                    || matches!(split_line(&only.text), PackedLine::Exercise { .. }))
+                    || matches!(split_line(&only.text), PackedLine::Exercise { .. })
+                    || exercise_in_line(&only.text).is_some())
             {
                 let mut any = false;
                 for line in only.raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                    match split_line(line) {
-                        PackedLine::Exercise { name, prescription } => {
+                    // A full prescription after a separator first; then one
+                    // found inside the line; then the separator split as
+                    // before (`Brisk walking – 20 min`).
+                    let split = match split_line(line) {
+                        PackedLine::Exercise { name, prescription } => Some((name, prescription)),
+                        _ => None,
+                    };
+                    let found = match split {
+                        Some((name, prescription)) if is_prescription(&prescription) => {
+                            Some((name, prescription))
+                        }
+                        other => exercise_in_line(&crate::grid::normalize_text(line)).or(other),
+                    };
+                    match found {
+                        Some((name, prescription)) => {
                             rows.push(exercise_row(
                                 row,
                                 line.to_string(),
@@ -233,7 +427,7 @@ impl Recognizer for FallbackRecognizer {
                             unused_heading = None;
                             any = true;
                         }
-                        PackedLine::Unsure { .. } | PackedLine::Note(_) => rows.push(note_row(
+                        None => rows.push(note_row(
                             row,
                             line.to_string(),
                             format!("{day} \u{00B7} {line}"),
@@ -258,6 +452,18 @@ impl Recognizer for FallbackRecognizer {
                     .map(|c| c.text.as_str())
                     .collect::<Vec<_>>()
                     .join(" \u{00B7} ");
+                if let [only] = body
+                    && body.len() == cells.len()
+                    && could_be_name(&only.text)
+                {
+                    pending = Some(Pending {
+                        index: rows.len(),
+                        row,
+                        raw: raw.clone(),
+                        name: strip_list_marker(&only.text).to_string(),
+                        sets: None,
+                    });
+                }
                 rows.push(note_row(row, raw, text));
             }
         }

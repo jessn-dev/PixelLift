@@ -353,3 +353,20 @@ struct BackupEngineTests {
         #expect(server.heads == 0 && server.uploads == 0)
     }
 }
+
+/// Errors thrown on the phone name their cause (2026-12-01: build 9 showed
+/// only "client_error").
+struct BackupThrownErrorTests {
+    @Test func eachThrownErrorHasAClearResult() {
+        #expect(BackupEngine.result(forThrown: CognitoError.service(type: "NotAuthorizedException", message: ""))
+                == .forbidden(code: "not_invited"))
+        #expect(BackupEngine.result(forThrown: CognitoError.service(type: "ResourceNotFoundException", message: ""))
+                == .failed(code: "cognito_ResourceNotFoundException"))
+        #expect(BackupEngine.result(forThrown: CognitoError.unexpectedResponse) == .failed(code: "cognito_unexpected"))
+        #expect(BackupEngine.result(forThrown: CognitoError.signedOut) == .unauthorized)
+        #expect(BackupEngine.result(forThrown: BackupCredentialsError.signedOut) == .unauthorized)
+        #expect(BackupEngine.result(forThrown: URLError(.badServerResponse)) == .failed(code: "network_-1011"))
+        let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: ""))
+        #expect(BackupEngine.result(forThrown: decoding) == .failed(code: "bad_reply"))
+    }
+}
