@@ -510,7 +510,7 @@ struct HomeView: View {
     }
 
     /// A free session is written to the diary only when its first set or
-    /// activity is logged, so an empty one is never saved (author,
+    /// activity is logged, so an empty one is never saved (JBN-decision,
     /// 2026-11-30). The session screen writes `SessionStarted` then.
     private func startFree() {
         path.append(.session(UUIDv7.make()))

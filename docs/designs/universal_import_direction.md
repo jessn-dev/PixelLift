@@ -54,7 +54,7 @@ A trainer might send an Excel spreadsheet, a PDF or a photo of a handwritten wor
 
 ## Phases 4-6 as built (2026-11-29)
 
-**Decision (author):** the iPhone extracts the text, the core reads it. One core entry, `parse_text` (`core/src/lib.rs`), turns text into a one-sheet grid (`core/src/reader/text.rs`: one row per line, columns split on tabs, ` | ` or gaps of two or more spaces) and runs the same recognizers and line-by-line fallback as a spreadsheet. The draft's `file_kind` says where the text came from: `pdf`, `photo`, `text` or `web`. The original file is kept only as its SHA-256, as before.
+**JBN-decision:** the iPhone extracts the text, the core reads it. One core entry, `parse_text` (`core/src/lib.rs`), turns text into a one-sheet grid (`core/src/reader/text.rs`: one row per line, columns split on tabs, ` | ` or gaps of two or more spaces) and runs the same recognizers and line-by-line fallback as a spreadsheet. The draft's `file_kind` says where the text came from: `pdf`, `photo`, `text` or `web`. The original file is kept only as its SHA-256, as before.
 
 | Source | How the text is extracted (`Features/Import/TextExtractor.swift`) |
 | :--- | :--- |
