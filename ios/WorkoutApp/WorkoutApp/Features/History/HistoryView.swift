@@ -5,7 +5,10 @@ import WorkoutCore
 /// Sessions by date (design entry #66).
 struct HistoryView: View {
     @Environment(\.floatingBarInset) private var barInset
+    @Environment(EventStore.self) private var store
     @Query(sort: \SessionView.startedAt, order: .reverse) private var allSessions: [SessionView]
+    /// Planned set count per session (program day), for the rings.
+    @State private var plannedTotals: [UUID: Int] = [:]
     @Query private var allSets: [SetView]
     @Query private var allActivities: [ActivityView]
 
@@ -23,23 +26,62 @@ struct HistoryView: View {
             NavigationLink {
                 SessionDetailView(sessionId: s.sessionId)
             } label: {
-                VStack(alignment: .leading) {
-                    Text(s.dayLabel ?? "Free session").font(.headline)
-                    HStack {
-                        Text(s.startedAt, style: .date)
-                        if let w = s.week { Text("· cycle \(w)") }
-                        if s.finishedAt == nil { Text("· open").foregroundStyle(.orange) }
+                let planned = plannedTotals[s.sessionId]
+                let done = loggedCount(s.sessionId, planned: planned != nil)
+                HStack(spacing: 14) {
+                    ProgressRing(fraction: planned.map { $0 > 0 ? Double(done) / Double($0) : 1 } ?? 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(s.dayLabel ?? "Free session").font(.headline)
+                        Text(planned.map { "\(done) / \($0) sets" } ?? "\(done) sets")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text(s.startedAt, format: .dateTime.month(.abbreviated).day())
+                        if s.finishedAt == nil { Text("open").foregroundStyle(Theme.orange) }
                     }
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                 }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
             }
+            .listRowBackground(Theme.card)
         }
+        .task(id: allSessions.count) { loadPlannedTotals() }
         .overlay { if sessions.isEmpty { ContentUnavailableView("No sessions yet", systemImage: "list.bullet") } }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, barInset, for: .scrollContent)
         .background(Theme.screenBackground)
         .navigationTitle("History")
+    }
+
+    /// Sets logged, not voided: planned sets for a program day (to compare
+    /// with the plan), every working set for a free session. Warm-ups never
+    /// count.
+    private func loggedCount(_ session: UUID, planned: Bool) -> Int {
+        allSets.filter {
+            $0.sessionId == session && !$0.voided && (planned ? $0.kind == .prescribed : $0.kind != .warmup)
+        }.count
+    }
+
+    /// Each planned session's set count, from its program day (one parse per
+    /// version and day).
+    private func loadPlannedTotals() {
+        var cache: [String: Int] = [:]
+        var totals: [UUID: Int] = [:]
+        for s in allSessions {
+            guard let vid = s.versionId, let day = s.dayIndex else { continue }
+            let key = "\(vid)-\(day)"
+            if cache[key] == nil,
+               let json = (try? Projector.version(vid, in: store.context))?.programJson,
+               let program = try? CoreBridge.program(json: json) {
+                cache[key] = SetSequence.plan(program: program, dayIndex: day).count
+            }
+            if let n = cache[key] { totals[s.sessionId] = n }
+        }
+        plannedTotals = totals
     }
 }
 

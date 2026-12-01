@@ -9,6 +9,29 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-01
+
+#### Changed (redesign: Athletic Blue; author's decisions)
+
+* **Palette** (`Support/Theme.swift`, `Palette`): the gecdesigns "Athletic Blue" colors turned around for the dark interface.
+    * Deep Blue `#061826` is the background, and Pale Cyan `#F0FDFF` and Soft Cyan `#A7E8F2` are the text colors.
+    * Vibrant Cyan `#01BAEF` is for actions, selection and progress.
+    * Dark Cyan `#0B4F6C` is for borders and raised or selected elements.
+    * Status colors: green `#30D158`, orange `#FF9F0A`, red `#FF6961`.
+* **The two contrast risks are fixed:**
+    * Cards use a darker surface (`#083449`), so cyan labels on cards are 5.8:1 instead of 3.95:1. Dark Cyan stays for borders and selected elements, with Pale or Soft Cyan text on it.
+    * Bright buttons and chips use Deep Blue text: 7.95:1 on cyan, where white was 2.27:1. A disabled button is Dark Cyan with Soft Cyan text (6.6:1).
+* **`ThemeTests`** checks every text-on-background pair against WCAG AA (4.5:1 for text, 3:1 for large text and controls), and keeps the two known failing pairs out of use.
+* **Components:** cards are solid with a thin Dark Cyan border instead of frosted glass, so contrast is the same everywhere. Primary and secondary buttons, chips, steppers and the plate panel use the theme colors; no white or black is hard-coded. The pixel wordmark is Pale Cyan and Vibrant Cyan.
+* **The reps-left meaning** shows under the buttons once one is chosen: "2 = Challenging, could have done 2 more reps".
+* **History rows** have a progress ring and "20 / 21 sets" (planned sets for a program day, working sets for a free session). The ring is green with a check when complete.
+* **Home:**
+    * The Today card shows the workout, cycle and day, an "N of M sets" progress bar, and **Resume workout**.
+    * This week shows bars of working sets per day, Monday first, with today highlighted.
+* **Workout Complete:** after Finish, a screen shows sets, volume (in your unit, kg sets converted exactly), minutes, and any records set today, with a small pixel trophy. **Done** returns home. An empty free session still just leaves.
+* **Not built (needs decisions first):** a strength trend, Programs › Discover, a past-workouts calendar, and the navigation change.
+* **Tests:** 161 iOS unit tests (`ThemeTests`, `WorkoutSummaryTests`) and the UI suite pass. The UI tests tap **Done** on Workout Complete.
+
 ### 2026-11-30
 
 #### Added (plate entry for barbell lifts; author's design)

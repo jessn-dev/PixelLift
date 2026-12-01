@@ -75,7 +75,7 @@ struct PlatePanel: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .confirmationDialog("Use one side for both?", isPresented: $askCopySide, titleVisibility: .visible) {
             Button("Copy left to both sides") { load.setIndependent(false, keepRight: false) }
             Button("Copy right to both sides") { load.setIndependent(false, keepRight: true) }
@@ -107,7 +107,7 @@ struct PlatePanel: View {
             }
         }
         .buttonStyle(.plain)
-        .background(Color.white.opacity(0.08), in: Capsule())
+        .background(Theme.raised, in: Capsule())
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
