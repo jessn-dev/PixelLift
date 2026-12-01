@@ -140,7 +140,7 @@ final class SessionLoggingUITests: XCTestCase {
 
         // History: one active set 2 at 100 × 11 and one voided row.
         openSessionInHistory()
-        let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "set 2 100 lb × 11")).firstMatch
+        let corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "set 2 · 100 lb × 11")).firstMatch
         XCTAssertTrue(corrected.waitForExistence(timeout: 5))
         XCTAssertGreaterThanOrEqual(app.buttons.matching(NSPredicate(format: "value == %@", "voided")).count, 1)
     }

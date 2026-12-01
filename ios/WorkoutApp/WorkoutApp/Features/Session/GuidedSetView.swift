@@ -55,7 +55,8 @@ struct Suggestion: Equatable {
 
 /// A write captured at the tap, replayed exactly by Retry (glance pass §1).
 enum PendingRetry {
-    case log(NowItem, SetKind, weight: String, unit: WeightUnit, reps: String, rpe: Int?, pain: Bool, sessionId: UUID)
+    case log(NowItem, SetKind, weight: String, unit: WeightUnit, reps: String, rpe: Int?, pain: Bool,
+             plates: PlateLoad?, sessionId: UUID)
     case undo(eventId: UUID, sessionId: UUID)
     case skip(PlannedSet, sessionId: UUID)
     case activity(ActivityLogged)
@@ -91,6 +92,11 @@ struct SessionScreen: View {
     @State private var readinessDone = false
     /// Exercises with a pain flag in this session (v1 §6).
     @State private var painToday: Set<String> = []
+    /// Plate entry for each set, while it's being entered (in memory).
+    @State private var plateLoads: [String: PlateLoad] = [:]
+    /// Plate entry shown or hidden per exercise; remembered across sessions.
+    @State private var platesShown: [String: Bool] = [:]
+    private let plateSettings = PlateSettings()
     @State private var drafts = DraftBook()
     /// The kg/lb switch, per exercise, for the rest of this session
     /// (per-set unit, decision 2). Held in memory like drafts.
@@ -320,6 +326,11 @@ struct SessionScreen: View {
                     bigField(title: "Weight", text: binding(.weight, key: key, suggestion: suggestion.weight),
                              keyboard: .decimalPad, id: "weightField", caption: weightCaption(key),
                              accessory: AnyView(unitSwitch(item)))
+                    if !item.isTimed {
+                        Button(isPlatesShown(item) ? "Hide plates" : "Plates") { togglePlates(item) }
+                            .font(.caption.weight(.semibold))
+                            .accessibilityIdentifier("platesButton")
+                    }
                     if case .heavier = suggestion.weightSource, !drafts.isTouched(key: key, field: .weight),
                        let last = suggestion.lastWeight {
                         Button("Use \(last.storageString)") {
@@ -335,6 +346,11 @@ struct SessionScreen: View {
                 }
                 bigField(title: item.isTimed ? "Seconds" : "Reps", text: binding(.reps, key: key, suggestion: suggestion.reps),
                          keyboard: .numberPad, id: "repsField", caption: repsCaption(key))
+            }
+            if !item.isTimed, isPlatesShown(item) {
+                PlatePanel(load: plateBinding(item)) { bar in
+                    plateSettings.setBar(bar, for: item.exerciseName, unit: entryUnit(item))
+                }
             }
             if !item.isTimed {
                 rpeChips(key: key)
@@ -400,6 +416,43 @@ struct SessionScreen: View {
               let w = Weight(text: drafts.value(for: item.draftKey, field: .weight, suggestion: suggestion.weight), unit: entry)
         else { return nil }
         return "≈ \(w.converted(to: unit).display)"
+    }
+
+    // MARK: Plates (author's design, 2026-11-30)
+
+    private func isPlatesShown(_ item: NowItem) -> Bool {
+        platesShown[item.exerciseName] ?? plateSettings.isShown(for: item.exerciseName)
+    }
+
+    private func togglePlates(_ item: NowItem) {
+        let on = !isPlatesShown(item)
+        platesShown[item.exerciseName] = on
+        plateSettings.setShown(on, for: item.exerciseName)
+    }
+
+    /// The set's plate load: started empty on this exercise's bar, in the
+    /// unit being typed in. Changing it writes the total into the weight
+    /// field, which stays editable.
+    private func plateBinding(_ item: NowItem) -> Binding<PlateLoad> {
+        let key = item.draftKey
+        let unit = entryUnit(item)
+        return Binding(
+            get: {
+                if let load = plateLoads[key], load.unit == unit { return load }
+                return PlateLoad.empty(bar: plateSettings.bar(for: item.exerciseName, unit: unit), unit: unit)
+            },
+            set: { load in
+                plateLoads[key] = load
+                drafts.edit(key: key, field: .weight, text: Weight(value: load.total, unit: load.unit).storageString)
+            })
+    }
+
+    /// The plates to save with a set: only when they still add up to the
+    /// weight being logged (typing a different total drops them).
+    private func platesForLog(_ item: NowItem, weightText: String) -> PlateLoad? {
+        guard isPlatesShown(item), let load = plateLoads[item.draftKey], load.unit == entryUnit(item),
+              let typed = Weight(text: weightText, unit: entryUnit(item)), typed.value == load.total else { return nil }
+        return load
     }
 
     /// Effort-Aware v1 §4: shown when a planned session starts, until the
@@ -743,6 +796,7 @@ struct SessionScreen: View {
                         reps: drafts.value(for: key, field: .reps, suggestion: suggestion.reps),
                         rpe: item.isTimed ? nil : drafts.rpe(for: key),
                         pain: drafts.hasPain(key),
+                        plates: platesForLog(item, weightText: weightText),
                         sessionId: sessionId))
     }
 
@@ -790,7 +844,8 @@ struct SessionScreen: View {
     private func perform(_ action: PendingRetry) {
         do {
             switch action {
-            case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, let pain, _):
+            case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, let pain, let plates, _):
+                try startIfNeeded()
                 let fresh = try store.sets(in: sessionId)
                 if case .planned(let p) = item, !SetProgress.shouldWrite(p, kind: kind, logged: fresh) {
                     Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
@@ -803,7 +858,9 @@ struct SessionScreen: View {
                 signpostPreviousId = lastLogged?.eventId
                 signpostState = Log.signposter.beginInterval("logSet", id: Log.signposter.makeSignpostID())
                 try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
-                                                      repsText: repsText, rpe: rpe, pain: pain, fresh: fresh)))
+                                                      repsText: repsText, rpe: rpe, pain: pain, plates: plates,
+                                                      fresh: fresh)))
+                if kind == .prescribed { plateLoads[item.draftKey] = nil }
                 drafts.commit(key: item.draftKey, kind: kind == .prescribed ? .prescribed : kind)
                 succeeded()
 
@@ -831,11 +888,15 @@ struct SessionScreen: View {
                 succeeded()
 
             case .activity(let a):
+                try startIfNeeded()
                 try store.append(.activityLogged(a))
                 succeeded()
 
             case .finish:
-                try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
+                // An empty free session was never written: just leave.
+                if try Projector.session(sessionId, in: store.context) != nil {
+                    try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
+                }
                 succeeded()
                 dismiss()
             }
@@ -844,11 +905,19 @@ struct SessionScreen: View {
         }
     }
 
+    /// A free session starts in the diary with its first entry (see
+    /// `HomeView.startFree`), so leaving an empty one saves nothing.
+    private func startIfNeeded() throws {
+        guard try Projector.session(sessionId, in: store.context) == nil else { return }
+        try store.append(.sessionStarted(SessionStarted(sessionId: sessionId, versionId: nil, dayIndex: nil, week: nil)))
+    }
+
     private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, weightUnit: WeightUnit, repsText: String,
-                           rpe: Int?, pain: Bool, fresh: [SetView]) -> SetLogged {
+                           rpe: Int?, pain: Bool, plates: PlateLoad?, fresh: [SetView]) -> SetLogged {
         var event = baseSetLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
                                   repsText: repsText, rpe: rpe, fresh: fresh)
         if pain { event.performed.pain = true }
+        event.performed.plates = plates
         // v1 §4: the readiness choice rides on the session's first set.
         if fresh.allSatisfy(\.voided) { event.readiness = readiness?.rawValue }
         return event

@@ -5,7 +5,18 @@ import WorkoutCore
 /// Sessions by date (design entry #66).
 struct HistoryView: View {
     @Environment(\.floatingBarInset) private var barInset
-    @Query(sort: \SessionView.startedAt, order: .reverse) private var sessions: [SessionView]
+    @Query(sort: \SessionView.startedAt, order: .reverse) private var allSessions: [SessionView]
+    @Query private var allSets: [SetView]
+    @Query private var allActivities: [ActivityView]
+
+    /// Sessions with at least one entry left (author, 2026-11-30: an empty
+    /// session isn't kept). Older builds wrote a free session as soon as it
+    /// started; those empty ones are hidden here.
+    private var sessions: [SessionView] {
+        let used = Set(allSets.filter { !$0.voided }.map(\.sessionId))
+            .union(allActivities.filter { !$0.voided }.map(\.sessionId))
+        return allSessions.filter { used.contains($0.sessionId) }
+    }
 
     var body: some View {
         List(sessions) { s in
@@ -45,6 +56,7 @@ struct SessionDetailView: View {
     /// Each set's current RPE, read from the diary (Effort-Aware v0).
     @State private var rpeBySet: [UUID: Int] = [:]
     @State private var painSets: Set<UUID> = []
+    @State private var platesBySet: [UUID: PlateLoad] = [:]
 
     private var unit: WeightUnit { WeightUnit(rawValue: unitRaw) ?? .kg }
 
@@ -113,7 +125,8 @@ struct SessionDetailView: View {
         .navigationTitle("Session")
         .task(id: store.revision) { reload() }
         .sheet(item: $editing) { s in
-            CorrectSetView(original: s, originalRPE: rpeBySet[s.eventId], originalPain: painSets.contains(s.eventId), unit: unit, timed: timed(s) ?? false) { performed in
+            CorrectSetView(original: s, originalRPE: rpeBySet[s.eventId], originalPain: painSets.contains(s.eventId),
+                           originalPlates: platesBySet[s.eventId], unit: unit, timed: timed(s) ?? false) { performed in
                 append(.setCorrected(SetCorrected(targetEventId: s.eventId, performed: performed)))
             }
         }
@@ -128,14 +141,23 @@ struct SessionDetailView: View {
     }
 
     private func row(_ s: SetView) -> some View {
-        var parts = ["\(s.exerciseName) · set \(s.setIndex + 1)"]
+        // A warm-up says so instead of "set 1" (TestFlight feedback: a warm-up
+        // read as the first set).
+        let position: String
+        if s.kind == .warmup {
+            let warmups = sets.filter { $0.kind == .warmup && $0.exerciseName == s.exerciseName }
+            position = "warm-up \((warmups.firstIndex { $0.eventId == s.eventId } ?? 0) + 1)"
+        } else {
+            position = "set \(s.setIndex + 1)"
+        }
+        var parts = ["\(s.exerciseName) · \(position) ·"]
         if s.status == SetStatus.skipped.rawValue { parts.append("· skipped") }
         if let load = s.load, let w = Weight(text: load, unit: s.weightUnit) { parts.append(w.display(in: unit)) }
         if let r = s.reps { parts.append("× \(r)") }
         if let d = s.durationSeconds { parts.append("\(d) sec") }
         if let rpe = rpeBySet[s.eventId] { parts.append("· " + RepsLeft.text(rpe: rpe)) }
         if painSets.contains(s.eventId) { parts.append("· pain") }
-        if s.kind == .warmup { parts.append("(warm-up)") }
+        if let plates = platesBySet[s.eventId] { parts.append("· \(plates.summary)") }
         return Text(parts.joined(separator: " "))
             .foregroundStyle(s.kind == .warmup ? .secondary : .primary)
             .strikethrough(s.voided)
@@ -145,6 +167,7 @@ struct SessionDetailView: View {
         sets = (try? store.sets(in: sessionId)) ?? []
         rpeBySet = (try? store.rpe(for: sets.map(\.eventId))) ?? [:]
         painSets = (try? store.painful(sets.map(\.eventId))) ?? []
+        platesBySet = ((try? store.currentPerformed(for: sets.map(\.eventId))) ?? [:]).compactMapValues(\.plates)
         activities = (try? store.activities(in: sessionId)) ?? []
         if plan.isEmpty, let session = try? Projector.session(sessionId, in: store.context) {
             var cache: [UUID: Program] = [:]
@@ -166,6 +189,8 @@ struct CorrectSetView: View {
     var originalRPE: Int? = nil
     /// The set's pain flag before this correction (Effort-Aware v1 §6: kept).
     var originalPain = false
+    /// Kept when the weight isn't changed; a new weight drops them.
+    var originalPlates: PlateLoad? = nil
     let unit: WeightUnit
     /// Reps or seconds; decided by the caller (E3 for skipped sets).
     let timed: Bool
@@ -174,6 +199,12 @@ struct CorrectSetView: View {
     @State private var weight = ""
     @State private var number = ""
     @State private var rpe: Int?
+    /// The original plates, if the weight and unit are unchanged.
+    private var keptPlates: PlateLoad? {
+        guard let p = originalPlates, entryUnit == p.unit,
+              let w = Weight(text: weight, unit: entryUnit), w.value == p.total else { return nil }
+        return p
+    }
     @State private var pain = false
     /// The unit the weight is typed in: the set's own unit, switchable
     /// (per-set unit, G5).
@@ -225,7 +256,8 @@ struct CorrectSetView: View {
                         onSave(Performed(reps: timed ? nil : n, load: Weight(text: weight, unit: entryUnit)?.storageString,
                                          unit: entryUnit, durationSeconds: timed ? n : nil, distance: nil,
                                          rpe: timed ? nil : rpe.map(String.init), status: .done, note: original.note,
-                                         pain: pain ? true : nil))
+                                         pain: pain ? true : nil,
+                                         plates: keptPlates))
                         dismiss()
                     }
                     .disabled(!canSave)
