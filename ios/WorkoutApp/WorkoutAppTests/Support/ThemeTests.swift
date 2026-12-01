@@ -24,6 +24,9 @@ struct ThemeTests {
         (P.orange, P.card, 4.5, "orange warnings on cards"),
         (P.red, P.card, 4.5, "red errors on cards"),
         (P.darkCyan, P.deepBlue, 1.5, "card border against the background (visible edge)"),
+        (P.softCyan, P.deepBlue, 4.5, "segmented picker: unselected label on the track"),
+        (P.paleCyan, P.darkCyan, 4.5, "segmented picker: selected label"),
+        (P.darkCyan, P.card, 1.2, "segmented picker: selected segment against a card row"),
     ]
 
     @Test func everyPairMeetsItsMinimum() {

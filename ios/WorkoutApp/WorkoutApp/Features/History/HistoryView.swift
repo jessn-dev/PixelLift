@@ -134,12 +134,12 @@ struct SessionDetailView: View {
                                 row(s)
                                 if !s.voided, timed(s) == nil {
                                     Text("Can't correct: the original target is no longer available.")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption).foregroundStyle(Theme.textSecondary)
                                 }
                             }
                             Spacer()
                             if canCorrect {
-                                Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("Edit")
+                                Image(systemName: "pencil").foregroundStyle(Theme.textSecondary).accessibilityLabel("Edit")
                             }
                         }
                     }
@@ -286,29 +286,34 @@ struct CorrectSetView: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Weight (\(entryUnit.rawValue))", text: $weight).keyboardType(.decimalPad)
-                    .accessibilityIdentifier("correctWeightField")
-                Picker("Unit", selection: $entryUnit) {
-                    Text("kg").tag(WeightUnit.kg)
-                    Text("lb").tag(WeightUnit.lb)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("correctUnitSwitch")
-                TextField(timed ? "Seconds" : "Reps", text: $number).keyboardType(.numberPad)
-                    .accessibilityIdentifier("correctNumberField")
-                if !timed {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("More reps you could have done").font(.caption).foregroundStyle(.secondary)
-                        Picker("More reps you could have done", selection: $rpe) {
-                            Text("–").tag(Int?.none)
-                            ForEach(RepsLeft.choices, id: \.rpe) { Text($0.label).tag(Int?.some($0.rpe)) }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("correctRPEPicker")
+                Group {
+                    TextField("Weight (\(entryUnit.rawValue))", text: $weight).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("correctWeightField")
+                    Picker("Unit", selection: $entryUnit) {
+                        Text("kg").tag(WeightUnit.kg)
+                        Text("lb").tag(WeightUnit.lb)
                     }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("correctUnitSwitch")
+                    TextField(timed ? "Seconds" : "Reps", text: $number).keyboardType(.numberPad)
+                        .accessibilityIdentifier("correctNumberField")
+                    if !timed {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("More reps you could have done").font(.caption).foregroundStyle(Theme.textSecondary)
+                            Picker("More reps you could have done", selection: $rpe) {
+                                Text("–").tag(Int?.none)
+                                ForEach(RepsLeft.choices, id: \.rpe) { Text($0.label).tag(Int?.some($0.rpe)) }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("correctRPEPicker")
+                        }
+                    }
+                    Toggle("Pain", isOn: $pain).accessibilityIdentifier("correctPainToggle")
                 }
-                Toggle("Pain", isOn: $pain).accessibilityIdentifier("correctPainToggle")
+                .listRowBackground(Theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Correct set")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

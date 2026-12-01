@@ -11,16 +11,17 @@ enum AppTab: Hashable {
     case home, history, programs, more
 }
 
-/// The app shell: three screens and a floating tab bar with a centre **+**
-/// that starts the next day, a free session or an activity.
+/// The app shell: four screens and a floating tab bar with a centre **+**
+/// that starts a free session, logs an activity or imports a program.
 struct RootView: View {
     @Environment(ImportCoordinator.self) private var importer
-    @Environment(EventStore.self) private var store
     @Environment(AuthState.self) private var auth
     @State private var tab: AppTab = .home
-    /// The "+" dialog's first item (glance pass §5).
-    @State private var startLabel = "Start next day"
     @State private var showActions = false
+    /// The action picked in the + sheet, run once the sheet has closed.
+    @State private var pendingAction: HomeAction?
+    /// Measured height of the + sheet's content, for its detent.
+    @State private var actionsHeight: CGFloat = 400
     @State private var homeAction: HomeAction?
     @State private var showTabBar = true
     /// Measured height of the floating tab bar, so scroll content can end above it.
@@ -39,10 +40,7 @@ struct RootView: View {
             .environment(\.floatingBarInset, showTabBar ? tabBarHeight + 12 : 0)
 
             if showTabBar {
-                FloatingTabBar(tab: $tab) {
-                    startLabel = Self.startLabel(for: try? store.openSession())
-                    showActions = true
-                }
+                FloatingTabBar(tab: $tab) { showActions = true }
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, 4)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
@@ -57,13 +55,22 @@ struct RootView: View {
         .onChange(of: importer.failure?.id) { _, id in if id != nil { tab = .home } }
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
-        .confirmationDialog("Start", isPresented: $showActions, titleVisibility: .hidden) {
-            Button(startLabel) { go(.startNext) }
-            Button("Start free session") { go(.startFree) }
-            Button("Log activity") { go(.logActivity) }
-            Button("Import program") { go(.importProgram) }
-            Button("Import text or link") { go(.importText) }
-            Button("Import from photo") { go(.importPhoto) }
+        // The + menu: a bottom sheet sized to its rows. Swipe down or tap
+        // outside to close. Large text sizes get the full-height sheet,
+        // which scrolls.
+        .sheet(isPresented: $showActions, onDismiss: {
+            if let action = pendingAction { go(action) }
+            pendingAction = nil
+        }) {
+            ScrollView {
+                StartActionsSheet { pendingAction = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionsHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents(actionsHeight > 560 ? [.large] : [.height(actionsHeight)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(Theme.corner)
+            .presentationBackground(Theme.background)
         }
         // "Open in" from Mail, Messages or Files.
         .onOpenURL { url in
@@ -81,14 +88,6 @@ struct RootView: View {
             }
             #endif
         }
-    }
-
-    /// "Resume Full Body A" while a program session is open (title only,
-    /// E5), "Resume free session" for a free one, else "Start next day".
-    static func startLabel(for open: SessionView?) -> String {
-        guard let open else { return "Start next day" }
-        if open.isFree { return "Resume free session" }
-        return "Resume \(DayLabel.title(open.dayLabel ?? "Workout"))"
     }
 
     private func go(_ action: HomeAction) {

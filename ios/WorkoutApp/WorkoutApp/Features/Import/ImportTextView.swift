@@ -30,32 +30,37 @@ struct ImportTextView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Import from", selection: $mode) {
-                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                switch mode {
-                case .text:
-                    Section {
-                        TextEditor(text: $text)
-                            .frame(minHeight: 220)
-                            .font(.body.monospaced())
-                            .accessibilityIdentifier("importTextEditor")
-                    } footer: {
-                        Text("Paste the program, one exercise per line, for example \"Squats – 3 × 12\". Day headings like \"Day 1\" or \"Monday\" start each day.")
+                Group {
+                    Picker("Import from", selection: $mode) {
+                        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
                     }
-                case .link:
-                    Section {
-                        TextField("https://…", text: $link)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("importLinkField")
-                    } footer: {
-                        Text("PixelLift downloads the page once and reads its text. Pages behind a login or built by scripts may not work; copy the text and paste it instead.")
+                    .pickerStyle(.segmented)
+                    switch mode {
+                    case .text:
+                        Section {
+                            TextEditor(text: $text)
+                                .frame(minHeight: 220)
+                                .font(.body.monospaced())
+                                .accessibilityIdentifier("importTextEditor")
+                        } footer: {
+                            Text("Paste the program, one exercise per line, for example \"Squats – 3 × 12\". Day headings like \"Day 1\" or \"Monday\" start each day.")
+                        }
+                    case .link:
+                        Section {
+                            TextField("https://…", text: $link)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("importLinkField")
+                        } footer: {
+                            Text("PixelLift downloads the page once and reads its text. Pages behind a login or built by scripts may not work; copy the text and paste it instead.")
+                        }
                     }
                 }
+                .listRowBackground(Theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle(newProgram ? "Write a program" : "Import text or link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

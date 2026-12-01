@@ -435,7 +435,7 @@ struct SessionScreen: View {
         return "≈ \(w.converted(to: unit).display)"
     }
 
-    // MARK: Plates (author's design, 2026-11-30)
+    // MARK: Plates (JBN's design, 2026-11-30)
 
     private func isPlatesShown(_ item: NowItem) -> Bool {
         platesShown[item.exerciseName] ?? plateSettings.isShown(for: item.exerciseName)

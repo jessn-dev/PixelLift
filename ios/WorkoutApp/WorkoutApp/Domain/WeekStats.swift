@@ -67,7 +67,7 @@ struct WeekStats: Equatable {
 }
 
 /// The weekly activity goal (cardio and recovery minutes). Default 60, which
-/// matches the author's plan (two recovery walks of 10-30 min); adjustable in
+/// matches JBN's plan (two recovery walks of 10-30 min); adjustable in
 /// Settings.
 nonisolated enum ActivityGoal {
     static let key = "activityGoalMinutes"
