@@ -244,7 +244,16 @@ struct SessionScreen: View {
             })
         }
         .sheet(isPresented: $showAddExercise) {
-            AddExerciseView { name, timed in adHoc = .adHoc(name: name, timed: timed) }
+            AddExerciseView(defaultUnit: unit) { name, timed, first in
+                let item = NowItem.adHoc(name: name, timed: timed)
+                adHoc = item
+                // The first set entered in the sheet is logged right away
+                // (JBN-decision, 2026-12-01), in the unit chosen there.
+                guard let first else { return }
+                if !timed { sessionUnits[name] = first.unit }
+                startWrite(.log(item, .prescribed, weight: first.weight, unit: first.unit, reps: String(first.count),
+                                rpe: nil, pain: false, plates: nil, sessionId: sessionId))
+            }
         }
         .sheet(isPresented: $showAddActivity) {
             AddActivityView { kind, minutes, note in

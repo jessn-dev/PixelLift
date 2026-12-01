@@ -30,7 +30,7 @@ nonisolated struct Performed: Codable, Equatable, Sendable {
     /// Effort-Aware v1 §6: written only when true. Optional and last, so
     /// older builds ignore it and existing payloads are unchanged.
     var pain: Bool? = nil
-    /// How the bar was loaded, when the set was entered with plates (author,
+    /// How the bar was loaded, when the set was entered with plates (JBN-decision,
     /// 2026-11-30). `load` is the computed total. Optional and last: older
     /// builds ignore it and existing payloads are unchanged.
     var plates: PlateLoad? = nil

@@ -11,9 +11,17 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (Add exercise sheet; JBN-decision, 2026-12-01: options A, B and C)
+
+* **Recent exercises** (`Domain/RecentExercises.swift`): the sheet lists exercises logged before, most recent first, with their last working set ("Last: 30 lb × 12", "Last: 45 sec"). Typing the name filters the list. Tapping an entry fills the name, its kind and its last set. A typed name that matches one apart from case ("dumbbell curl") is saved with the existing spelling, so records and the estimated-1RM chart don't split.
+* **Weight × reps or Time, chosen upfront:** a two-way choice replaces the "Timed (seconds)" switch.
+* **First set in the sheet:** weight with lb/kg (blank for bodyweight) and reps, or seconds. With reps or seconds filled in, the button reads **Log set** and logs that set in the same step, in the unit chosen there, which then stays the exercise's unit for the session. Left empty, **Add** works as before. A weight that isn't a number is refused with the same message as the main screen.
+* The sheet uses the theme's card surface.
+* **Tests:** `RecentExercisesTests` (order, last working set, warm-ups and skipped sets ignored, filter, existing spelling) and `AddExerciseUITests` (first set logged from the sheet, a timed plank, and the recent list in the next session). 184 tests pass.
+
 #### Changed (wording)
 
-* Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 85 places in 42 files.
+* Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 91 places in 47 files (6 found later, where the tag was "(author)" or split across two lines).
 
 #### Added (My Programs, navigation, calendar, strength; JBN-decisions in `docs/recomendationsv1.docx`)
 

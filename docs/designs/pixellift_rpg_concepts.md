@@ -288,7 +288,7 @@ These go into `docs/designs/epic1_import_and_offline_logging.md` as "Review roun
 
 **Changes after the brainstorm (2026-11-22)**
 
-* **XP preview pulled into Epic 1** (author, option b): attendance-only XP and level shown on Home as "preview" (+100 per gym session, weekly quota +100 / +150, level cost 300 + 50 × (L−1)). It is computed in Swift from the diary. R0b and the Rust scorer replace it, and the numbers may change.
+* **XP preview pulled into Epic 1** (JBN-decision, option b): attendance-only XP and level shown on Home as "preview" (+100 per gym session, weekly quota +100 / +150, level cost 300 + 50 × (L−1)). It is computed in Swift from the diary. R0b and the Rust scorer replace it, and the numbers may change.
 * **Activity goal 60 min a week by default**, adjustable.
 * **Idea logged, not decided: an "overtraining" signal.** The author suggests that training well past the plan could be flagged. Cautions:
     * Activity minutes alone can't show overtraining. Walking 120 min isn't overtraining; it depends on lifting load, intensity, sleep and recovery, which the app doesn't measure.
