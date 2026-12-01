@@ -1,6 +1,6 @@
 import Foundation
 
-/// Starter programs written for PixelLift (author's decision, 2026-12-01):
+/// Starter programs written for PixelLift (JBN-decision, 2026-12-01):
 /// original, generic templates, not copies of published programs. Each is
 /// plain text that goes through the normal import (line by line), so it opens
 /// in the review screen as an editable copy and saves as a new program.

@@ -5,7 +5,7 @@ import Foundation
 /// every read. Nothing is stored, so a correction or void changes the result
 /// on the next read.
 ///
-/// Rules (author decisions, 2026-11-28):
+/// Rules (JBN-decisions, 2026-11-28):
 /// * Comparable means the exact same exercise name.
 /// * Eligible: done, not voided, not a warm-up, with a weight and reps.
 /// * The first session with an eligible set is the reference, not a record.

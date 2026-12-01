@@ -12,14 +12,14 @@
 
 | Category | Count | Meaning |
 | --- | --- | --- |
-| ESCALATE | 6 | The fix depends on a decision only the author can make (E1–E6). Several are proposals to reverse a recorded author decision. |
+| ESCALATE | 6 | The fix depends on a decision only the author can make (E1–E6). Several are proposals to reverse a recorded JBN-decision. |
 | PROPOSE FIX | 42 | The finding is valid. A precise edit is given. Some edits depend on an escalation (marked "if E1 = keep" and so on). |
 | CONTEST | 2 | The finding is wrong, with evidence the reviewer could read. |
 | DECLINE | 3 | Nits not worth an edit. |
 
 ---
 
-## Escalations (author decisions needed first)
+## Escalations (JBN-decisions needed first)
 
 ### [E1] [`egm-zoom-out`, `egm-inventive-catalyst`, `egm-design`, `egm-implementation-readiness`, `egm-codebase-details`] - Severity: Major
 *   **Source ids:** Z5-1, Z5-11, Z5-12, C7-M1 (warm-up part), C7-N12, C7-N13, C6-N13 (part), Z8-1, IR-M5, IR-M6, IR-N1

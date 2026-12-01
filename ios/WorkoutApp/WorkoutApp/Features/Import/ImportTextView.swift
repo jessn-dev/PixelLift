@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Import a program from pasted text or a web link (Universal Import phase
-/// 6; author's decision 2026-11-29: both). Text goes straight to the core's
+/// 6; JBN-decision 2026-11-29: both). Text goes straight to the core's
 /// line-by-line reading; a link is fetched once and reduced to its visible
 /// text (`TextExtractor.webText`).
 struct ImportTextView: View {

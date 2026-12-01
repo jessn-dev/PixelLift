@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// My Programs (author's decision, 2026-12-01): every saved program, one
+/// My Programs (JBN-decision, 2026-12-01): every saved program, one
 /// active at a time. A program comes from a file, from text you write, or
 /// from a PixelLift template (an editable copy). Switching never erases
 /// history: each session keeps the version it was logged against.

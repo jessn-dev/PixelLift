@@ -4,7 +4,7 @@ import WorkoutCore
 @testable import WorkoutApp
 
 /// Estimated 1RM, featured lifts, templates and program switching
-/// (author's decisions, 2026-12-01).
+/// (JBN-decisions, 2026-12-01).
 @MainActor
 struct StrengthTests {
     private func set(_ session: UUID, _ name: String, load: String, reps: Int, days: Double,

@@ -115,7 +115,7 @@ Built and tested. It differs from the plan above in three places:
 
 1.  **Day text becomes program notes, prefixed with the day.** Assembly has no day-level notes: note rows become program notes (`core/src/assemble.rs`, `build_from_rows`). So the extra columns and the no-digit lines are kept as program notes such as "Day 1 · Full Body Strength · Estimated Duration: 30-45 min". The day prefix also stops a note that starts with "Rest" from being read as a rest-between-sets rule (`note_kind_for`).
 2.  **A rest day becomes one note, not a day.** The Swift rotation doesn't read `Day.rest_day`, so an empty day would be offered as a workout with no sets. A day with no exercise lines is kept as one note instead: "Day 7 · Rest Day: Rest; Optional gentle walk; …".
-3.  **One continuous bout becomes one set** (the author's decision, 2026-11-28: "normalize clear information, not invent missing workout structure").
+3.  **One continuous bout becomes one set** (the JBN-decision, 2026-11-28: "normalize clear information, not invent missing workout structure").
     *   "Brisk walking – 20 min" imports as 1 set of 20 minutes.
     *   It applies only when the prescription is a single duration or duration range, with no set count, reps, per-side or technique.
     *   It doesn't apply when the exercise name suggests intervals or rounds (interval, round, circuit, EMOM, AMRAP, Tabata, HIIT, repeat). Those keep an open count and stay unsure for review.

@@ -321,7 +321,7 @@ struct HomeView: View {
 
     /// The weekly quota: gym sessions this week out of planned gym days.
     /// Three featured lifts with their estimated 1RM and 3-month change
-    /// (author's decision, 2026-12-01: customizable). Tap one for its history.
+    /// (JBN-decision, 2026-12-01: customizable). Tap one for its history.
     private var featuredCard: some View {
         let unit = WeightUnit(rawValue: homeUnitRaw) ?? .kg
         return VStack(alignment: .leading, spacing: 12) {

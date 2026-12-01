@@ -102,7 +102,7 @@ Comprehension pointed out that the concept's wording ("second tap within flash l
 - The concept says the ring counts sessions *finished* today. The code counts prescribed sets in sessions *started* today, open or finished (WeekStats.swift:46-49).
 - In the "20/21 next to Start Wednesday" case, `todays` is not empty. So the denominator is today's own plan (:58-59), not the next day's plan (codebase-details, implementation-readiness).
 - The confusion comes from placing it next to a Next card for another day. "Wednesday" is an imported sheet label (fixture labels at WorkoutAppUITests.swift:20, :43), not the calendar day.
-- The current behaviour follows the author's decision at design doc :1200.
+- The current behaviour follows the JBN-decision at design doc :1200.
 
 Edge cases the reviewers found:
 

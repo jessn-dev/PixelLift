@@ -1,6 +1,6 @@
 import Foundation
 
-/// Estimated one-rep max (author's decision, 2026-12-01): the strength trend
+/// Estimated one-rep max (JBN-decision, 2026-12-01): the strength trend
 /// metric. Epley formula, `weight × (1 + reps / 30)`, on qualifying working
 /// sets only. Computed from the diary on every read, so history is kept
 /// exactly: a correction or void changes the result next time.
@@ -74,7 +74,7 @@ enum Strength {
     }
 }
 
-/// The three lifts featured on Home (author's decision: customizable),
+/// The three lifts featured on Home (JBN-decision: customizable),
 /// remembered across launches.
 struct FeaturedLifts {
     static let key = "home.featuredLifts"

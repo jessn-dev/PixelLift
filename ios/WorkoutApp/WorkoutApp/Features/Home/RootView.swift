@@ -6,7 +6,7 @@ extension EnvironmentValues {
     @Entry var floatingBarInset: CGFloat = 0
 }
 
-/// Home / History / + / Programs / More (author's decision, 2026-12-01).
+/// Home / History / + / Programs / More (JBN-decision, 2026-12-01).
 enum AppTab: Hashable {
     case home, history, programs, more
 }
@@ -102,7 +102,7 @@ enum HomeAction: Equatable {
 }
 
 /// Home, History, +, Programs, More. Profile, backup and settings live in
-/// More (author's decision, 2026-12-01).
+/// More (JBN-decision, 2026-12-01).
 struct FloatingTabBar: View {
     @Binding var tab: AppTab
     var onPlus: () -> Void

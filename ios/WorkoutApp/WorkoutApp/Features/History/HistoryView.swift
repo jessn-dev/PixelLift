@@ -22,7 +22,7 @@ struct HistoryView: View {
     @Query private var allSets: [SetView]
     @Query private var allActivities: [ActivityView]
 
-    /// Sessions with at least one entry left (author, 2026-11-30: an empty
+    /// Sessions with at least one entry left (JBN-decision, 2026-11-30: an empty
     /// session isn't kept). Older builds wrote a free session as soon as it
     /// started; those empty ones are hidden here.
     private var sessions: [SessionView] {

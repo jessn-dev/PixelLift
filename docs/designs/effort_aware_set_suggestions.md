@@ -4,7 +4,7 @@
 *   **Status:** Proposed
 *   **Date:** 2026-11-27
 *   **Source:** [Adaptive Training PRD](../Adaptive%20Training/adaptive_training_prd.md), converted from `PixelGrind_Adaptive_Training_PRD.pdf`. It's kept as source material and isn't edited.
-*   **Review:** EGM review, Stages 5-8, on 2026-11-27. See the [consolidated report](../reviews/adaptive_training/consolidated_review_report.md) (action items A1-A30). The author's decisions are in [review_answers.md](../reviews/adaptive_training/review_answers.md), Q1-Q14, plus the scope decision "phased".
+*   **Review:** EGM review, Stages 5-8, on 2026-11-27. See the [consolidated report](../reviews/adaptive_training/consolidated_review_report.md) (action items A1-A30). The JBN-decisions are in [review_answers.md](../reviews/adaptive_training/review_answers.md), Q1-Q14, plus the scope decision "phased".
 *   **Builds on:**
     *   [Epic 1 design](./epic1_import_and_offline_logging.md): the diary, the A5 unknown-event rule, and G5/G9.
     *   [Glance, Log, Put Down](./glance_log_put_down.md): the NOW card, drafts, the write path, Undo.
@@ -184,7 +184,7 @@ The review checks that the heavier rule below would have fired at sensible times
 
 ### 4. v1: Readiness
 
-> **Built 2026-11-29** (author's decision to build v1 now, without waiting for the data gate). The heavier rule needs saved reps-left values anyway, so it stays silent until there is data. Choices made for the build:
+> **Built 2026-11-29** (JBN-decision to build v1 now, without waiting for the data gate). The heavier rule needs saved reps-left values anyway, so it stays silent until there is data. Choices made for the build:
 > * **Readiness storage:** the field on the session's first `SetLogged` (`SetLogged.readiness`), so the check can be answered after the session starts.
 > * **Wording:** the reason uses reps left, for example "Heavier: every set last time reached 8 reps with 2+ reps left".
 > * **Pain note:** it shows on the NOW card while that exercise is current for the rest of the session.

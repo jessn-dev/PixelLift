@@ -75,7 +75,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(kg.isSelected)
     }
 
-    /// One Add button opens a menu with both entry types (author, 2026-11-29).
+    /// One Add button opens a menu with both entry types (JBN-decision, 2026-11-29).
     @MainActor
     func testAddMenuOffersExerciseAndActivity() {
         let add = app.buttons["addMenuButton"]

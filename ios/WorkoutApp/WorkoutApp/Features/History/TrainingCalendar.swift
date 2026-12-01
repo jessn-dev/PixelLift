@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The month grid at the top of History (author's decision, 2026-12-01):
+/// The month grid at the top of History (JBN-decision, 2026-12-01):
 /// "Have I been consistent?" Days with a completed workout get a dot, from
 /// the actual workout records. No rest days or future workouts are implied:
 /// programs have no dates.

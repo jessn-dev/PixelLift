@@ -59,7 +59,7 @@ struct EffortDraftTests {
         #expect(book.hasDraft(key: "set2"))
     }
 
-    /// Reps-left wording (author, 2026-11-29): the lifter sees reps left, the
+    /// Reps-left wording (JBN-decision, 2026-11-29): the lifter sees reps left, the
     /// diary keeps RPE = 10 - reps left.
     @Test func repsLeftWording() {
         #expect(RepsLeft.choices.map(\.label) == ["0", "1", "2", "3", "4+"])

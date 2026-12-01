@@ -27,7 +27,7 @@ Several RFC risks go away when the problem is stated differently. The concurrenc
 
 ### A. Findings that change the decided design
 
-These findings adjust author decisions recorded in the RFC. Each one is backed by code or by more than one lens.
+These findings adjust JBN-decisions recorded in the RFC. Each one is backed by code or by more than one lens.
 
 **A1. The RFC envelope cannot drive a restore (Blocker; codebase-details, structural, implementation-readiness, design, zoom-out, inventive-catalyst, comprehension).**
 - The RFC envelope holds user ID, event ID, `schema_version`, event type and an opaque payload (RFC:355).

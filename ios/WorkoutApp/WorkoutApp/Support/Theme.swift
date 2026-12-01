@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Athletic Blue palette (gecdesigns.com "Athletic Blue"), turned around
-/// for PixelLift's dark-only interface (author's decision, 2026-12-01). Every
+/// for PixelLift's dark-only interface (JBN-decision, 2026-12-01). Every
 /// text-on-background pair is checked by `ThemeTests` against WCAG AA:
 /// 4.5:1 for normal text, 3:1 for large text and controls.
 nonisolated enum Palette {

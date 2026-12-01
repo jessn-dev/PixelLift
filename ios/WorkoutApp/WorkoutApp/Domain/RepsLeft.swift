@@ -2,7 +2,7 @@ import Foundation
 import WorkoutCore
 
 /// Effort as lifters see it: reps left in the tank (reps in reserve), not the
-/// RPE scale (author's decision, 2026-11-29). The diary still stores RPE 6-10
+/// RPE scale (JBN-decision, 2026-11-29). The diary still stores RPE 6-10
 /// in `Performed.rpe`: RPE = 10 - reps left, and "4+" is RPE 6.
 nonisolated enum RepsLeft {
     /// The choices, left to right, with the RPE each one saves.

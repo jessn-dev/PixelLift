@@ -9,7 +9,7 @@ struct WeekStats: Equatable {
     var gymSessions = 0
     /// Planned gym days in the active program (P).
     var plannedGymDays = 0
-    /// Working sets logged in today's program sessions only (author decision).
+    /// Working sets logged in today's program sessions only (JBN-decision).
     var setsToday = 0
     /// Planned sets of today's program sessions; with none today, the next
     /// day's plan, so the ring reads 0/N before starting.

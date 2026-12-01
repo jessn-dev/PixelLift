@@ -10,7 +10,7 @@ import Observation
 /// sync retries with `BackupBackoff`. The session screen never shows backup
 /// state; only Profile does.
 ///
-/// "Back up this iPhone" is off by default (author, 2026-11-29: no test data
+/// "Back up this iPhone" is off by default (JBN-decision, 2026-11-29: no test data
 /// in the backup). The first device that backs up binds the account to its
 /// diary (D7), so a simulator full of test entries must never back up first.
 @MainActor

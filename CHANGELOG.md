@@ -11,7 +11,11 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
-#### Added (My Programs, navigation, calendar, strength; author's decisions in `docs/recomendationsv1.docx`)
+#### Changed (wording)
+
+* Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 85 places in 42 files.
+
+#### Added (My Programs, navigation, calendar, strength; JBN-decisions in `docs/recomendationsv1.docx`)
 
 * **My Programs** (`Features/Program/ProgramsView.swift`):
     * Every saved program is listed, and one is active at a time. **Make active** starts it at Day 1. Switching never erases history, because each session keeps the version it was logged against (the diary already keys programs and versions; only the screens are new).
@@ -37,15 +41,15 @@ All notable changes to this project are recorded here, newest first.
     * Typed text and templates don't show the "layout wasn't recognized" notice.
     * More and Profile rows use the theme's card surface.
     * The Program link in Settings moved to the Programs tab.
-* **Not done yet (decisions to confirm):**
-    * Renaming programs: the title is still the file or template name.
-    * Editing a program's text in place: edits still come in as a new version.
-    * Keeping the original imported file: only its name and SHA-256 are kept, per the earlier import decision.
+* **Locked, not building now** (JBN-decision, 2026-12-01; `docs/designs/programs_and_versions.md`):
+    * Program names come from the file or template name. Renaming isn't supported yet.
+    * Editing a program means importing a new version. Earlier versions and past workouts are never rewritten.
+    * The original file isn't kept: only its name, SHA-256 fingerprint, import date and format (from the extension).
 * **Tests:**
     * New unit tests: `StrengthTests` (Epley, qualifying sets, per-session history and change, featured lifts, templates import cleanly, switching programs keeps history). 167 unit tests pass.
     * UI tests: the second-import test now answers "New version". The UI suite passes.
 
-#### Changed (redesign: Athletic Blue; author's decisions)
+#### Changed (redesign: Athletic Blue; JBN-decisions)
 
 * **Palette** (`Support/Theme.swift`, `Palette`): the gecdesigns "Athletic Blue" colors turned around for the dark interface.
     * Deep Blue `#061826` is the background, and Pale Cyan `#F0FDFF` and Soft Cyan `#A7E8F2` are the text colors.
@@ -115,7 +119,7 @@ All notable changes to this project are recorded here, newest first.
 * **Share inbox** (`Features/Import/SharedInbox.swift`): links and text shared from Safari are saved by the share extension in the App Group container, and the app imports them when it becomes active. The extension target itself is still to come: adding it needs Xcode, which is waiting for the author's approval.
 * **Tests:** 96 Rust tests pass (misread fixes, odd numbers, photo text end to end). 148 iOS unit tests pass (`SharedInboxTests`).
 
-#### Added (Universal Import phases 4-6: PDFs, photos, text and links; author's decision: the iPhone extracts, the core reads)
+#### Added (Universal Import phases 4-6: PDFs, photos, text and links; JBN-decision: the iPhone extracts, the core reads)
 
 * **Core `parse_text`:** text becomes a one-sheet grid (one row per line, with columns split on tabs, ` | ` or wide gaps) and goes through the same recognizers and fallback. It's exported through the FFI with `TextSource` (`pdf`, `photo`, `text`, `web`).
 * **PDFs:** a text PDF is read through PDFKit's text layer. A scanned PDF goes through Vision text recognition, up to 20 pages.
@@ -151,7 +155,7 @@ All notable changes to this project are recorded here, newest first.
 * **D15 cost check:** Cost Explorer, 2026-11-01 to 2026-11-29, grouped by Service, with Charge type excluding Credit. Refund isn't offered because the account has none. The total is $0.00 across all 10 services, so D15 ($0.00 per service, credits excluded) is met. Recorded in `docs/designs/epic1b_aws_backup.md`.
 * **Tests on `main` after the merges:** 76 Rust tests pass, and 150 of 152 iOS tests. The two failures were relaunch UI tests (a keyboard that didn't appear, and a simulator "signal kill"); both passed when re-run.
 
-#### Added (Effort-Aware v1, `docs/designs/effort_aware_set_suggestions.md` §4-§6; author's decision to build now)
+#### Added (Effort-Aware v1, `docs/designs/effort_aware_set_suggestions.md` §4-§6; JBN-decision to build now)
 
 * **Readiness check:** "How do you feel today? Low · Normal · High · Skip" above the NOW card when a planned session starts. It never blocks logging, and it disappears after a choice or the first logged set. It's saved on the session's first set (`SetLogged.readiness`). Only Low changes anything: it holds back heavier suggestions.
 * **Heavier suggestion** (`Domain/HeavierSuggestion.swift`, a pure rule): set 1 of an exercise is pre-filled one step up (5 lb or 2.5 kg) when all of these hold:
@@ -165,7 +169,7 @@ All notable changes to this project are recorded here, newest first.
 * **Pain toggle:** next to the reps-left choices. It's saved as `Performed.pain` only when on, and corrections keep it (and can change it). It turns off heavier suggestions for that exercise today and next time, with a neutral note: "If pain continues, stop the exercise and get advice." History rows show "· pain".
 * **Data:** both new fields are optional and left out when empty, so existing payloads, older builds and the backup contract are unaffected.
 * **Tests:** `HeavierSuggestionTests` (CUJs 3-5, every condition, kg step) and `EffortTests` (pain draft, empty fields not encoded).
-#### Added (Epic 1b: backup turned on, M6.4 and M6.5; author's decision)
+#### Added (Epic 1b: backup turned on, M6.4 and M6.5; JBN-decision)
 
 * **Backup endpoint:** `BackupConfig.current` is the deployed Function URL in `us-east-2` (the code stack's `backup_url`).
 * **"Back up this iPhone":** a switch in Profile, off by default. The first device that backs up binds the account to its diary (D7), so the simulator's test diary must never back up first. Turn it on on the iPhone you train with.
@@ -201,7 +205,7 @@ All notable changes to this project are recorded here, newest first.
 * **Checks:** `cargo test --workspace` (69 pass, including the doctests), clippy, `scripts/build-xcframework.sh` and the iOS unit tests pass. Behavior is unchanged.
 #### Decided
 
-* **The M5 release gate is dropped** (author's decision). No path is frozen any more, and a TestFlight upload no longer starts a 2-week clock. The release workflow still writes the checksum inventory as a record of each build (`docs/ci.md`, `release.yml`, `scripts/checksum-inventory.sh`).
+* **The M5 release gate is dropped** (JBN-decision). No path is frozen any more, and a TestFlight upload no longer starts a 2-week clock. The release workflow still writes the checksum inventory as a record of each build (`docs/ci.md`, `release.yml`, `scripts/checksum-inventory.sh`).
 
 #### Changed
 
@@ -215,9 +219,9 @@ All notable changes to this project are recorded here, newest first.
     * The project layout, a documentation index, contributing and license.
     * The stale gate status section is removed.
     * Every command was run on 2026-11-29: `cargo test --workspace` (60 pass), `cargo clippy`, `scripts/build-xcframework.sh`, and the iOS unit-test `xcodebuild` command.
-* **`LICENSE`:** all rights reserved (author's decision). Third-party fixtures belong to their owners.
+* **`LICENSE`:** all rights reserved (JBN-decision). Third-party fixtures belong to their owners.
 
-#### Changed (author's decisions)
+#### Changed (JBN-decisions)
 
 * **Effort as reps left:**
     * The NOW card asks "How many more reps could you have done?", with the choices 0, 1, 2, 3 and 4+, instead of RPE 6–10.
@@ -240,7 +244,7 @@ All notable changes to this project are recorded here, newest first.
     * The Next line follows the same order. At the end of the plan, both fall back to the sets passed over.
 * **All sets shows what was logged:** a done set's row shows its values ("135 lb × 5", "45 sec") in place of the target.
 
-#### Merged (before the M5 gate, by the author's decision)
+#### Merged (before the M5 gate, by the JBN-decision)
 
 * PR #20 (Epic 1b app side: backup client, Sign in with Apple, launch sign-in), PR #21 (Universal Import phase 1) and PR #22 (RPE, per-set kg/lb, personal records) merged to `main`.
 * The gate freeze ends early. The 2-week clock may need to restart with the next TestFlight build.
@@ -248,11 +252,11 @@ All notable changes to this project are recorded here, newest first.
 
 #### Changed
 
-* **Session screen:** the keyboard's Done bar is removed (author's decision). With a hardware keyboard it floated over Finish session. The number pad now closes on scroll, on a tap outside a field, or when a set is saved. The UI test helper closes it with a tap outside the fields. The UI suite passes 11 of 11.
+* **Session screen:** the keyboard's Done bar is removed (JBN-decision). With a hardware keyboard it floated over Finish session. The number pad now closes on scroll, on a tap outside a field, or when a set is saved. The UI test helper closes it with a tap outside the fields. The UI suite passes 11 of 11.
 
 ### 2026-11-28
 
-#### Added (built on the branch `feat/logging-v0`; merged to `main` on 2026-11-29 (PR #22), before the M5 gate, by the author's decision)
+#### Added (built on the branch `feat/logging-v0`; merged to `main` on 2026-11-29 (PR #22), before the M5 gate, by the JBN-decision)
 
 * **Effort-Aware v0** (`docs/designs/effort_aware_set_suggestions.md`):
     * Optional RPE choices 6-10 on the NOW card. Tapping the chosen one again clears it, and skipping costs no tap.
@@ -283,7 +287,7 @@ All notable changes to this project are recorded here, newest first.
     * 13 new unit tests: `EffortTests`, `PerSetUnitTests`, `PersonalRecordsTests`. All 125 iOS unit tests pass.
     * The UI suite passes 11 of 11 on this branch and on the base branch.
     * Two UI tests now scroll up to All sets or Undo when the taller card pushes them out of view.
-#### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; merged to `main` on 2026-11-29 (PR #21), before the M5 gate, by the author's decision)
+#### Added (Universal Import phase 1, on the branch `feat/import-phase1-packed-day-rows`; merged to `main` on 2026-11-29 (PR #21), before the M5 gate, by the JBN-decision)
 
 * **`PackedDayRowRecognizer`** (`core/src/recognize/packed_day_rows.rs`): one row per day, with the day's exercises packed in one cell.
     * Cells are split on the raw text at the last spaced separator whose right side parses. "Push-ups" and "T-bar" stay whole.
@@ -297,7 +301,7 @@ All notable changes to this project are recorded here, newest first.
 * **Fixture:** `fixtures/packed_day_rows/packed_day_rows.xlsx`, from `scripts/make-packed-day-rows-fixture.py`. It's synthetic, deterministic, and has no dependencies.
 * **Tests:** `core/tests/packed_day_rows.rs` (5), including an overlap check across all 6 fixtures, plus unit tests for the line splitter and the one-bout rule.
 * **The tester's real `12_day_workout_program.xlsx`** now imports as 11 workout days with 49 exercises, every row clean. The rest day is kept as a note.
-* **One continuous bout is one set** (author, 2026-11-28): "Brisk walking – 20 min" becomes 1 set of 20 minutes.
+* **One continuous bout is one set** (JBN-decision, 2026-11-28): "Brisk walking – 20 min" becomes 1 set of 20 minutes.
     * Only for a pure duration with no set count.
     * Names that suggest intervals or rounds (interval, circuit, EMOM, AMRAP, Tabata, HIIT…) stay unsure.
     * Explicit sets are kept.
@@ -332,7 +336,7 @@ All notable changes to this project are recorded here, newest first.
     * Eligibility now also excludes warm-up and voided sets, as "From last time" does.
     * A new weight record needs more than 0.5 kg over the previous best after normalizing to kg (exactly 0.5 kg doesn't qualify), so a 220.5 lb set no longer beats 100 kg.
     * No open review points remain.
-* **`docs/designs/per_set_weight_unit.md`** (accepted, author decisions 1A, 2A, 3A): a `kg | lb` switch on the set card's weight field, so a set can be typed in the other unit without changing the app setting.
+* **`docs/designs/per_set_weight_unit.md`** (accepted, JBN-decisions 1A, 2A, 3A): a `kg | lb` switch on the set card's weight field, so a set can be typed in the other unit without changing the app setting.
     * The set is saved as typed, with its unit, using the existing `Performed.unit`: no schema change. Switching never changes an existing saved weight or historical record.
     * Other screens show the app's unit with the original in brackets, for example "132.5 lb (60 kg)", keeping today's nearest-0.5 rounding.
     * The switch holds for that exercise for the rest of the session. The pre-fill uses last time's unit.
@@ -397,21 +401,21 @@ All notable changes to this project are recorded here, newest first.
 * `backend/README.md`: notes that `core/` and `ffi/` adopt its documentation conventions after the gate, pointing to the plan above.
 * `backend/infra/{data,code}/terraform.tfvars.example`: `region = "us-east-2"` instead of a placeholder. The account's home region is the only one allowed.
 
-#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
+#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the JBN-decision)
 
 * The launch sign-in screen didn't show in Xcode runs after UI tests had run on the same simulator. `-reset-store` saved `signIn.continuedOffline = true` so that test relaunches would open on Home, and that flag stayed for later normal launches. Now nothing is saved: UI tests pass `-skip-sign-in` on every launch, `SignInGate.isEnabled` honors it, and a unit test checks that skipping saves nothing. 111 unit tests pass. The UI suite wasn't re-run, because the author was testing on the simulator.
 * The author's Xcode run had also installed a stale build without the sign-in code. A fresh build showed "Log your first set".
 
 ### 2026-11-26
 
-#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
+#### Fixed (on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the JBN-decision)
 
 * `DiaryCheckUITests.testLaunchCheckShowsMatchInSettings` scrolls Settings until `diaryCheckStatus` appears. The new Account section had pushed the diary check below the fold, and the list does not build rows that are off screen. The full UI suite (11 tests) passes on the CI simulator, iPhone 18 Pro Max with iOS 27.2.
 * In the first full run, `testCorrectFinishedSetSurvivesRelaunch` (the keyboard did not appear) and `testUndoRestoresSetAndKeepsOtherDraft` (killed) failed. Both passed unchanged in two later runs, so they are recorded as flaky, not as fixed.
 
 ### 2026-11-24 (TestFlight)
 
-#### Added (Epic 1b app sign-in through Cognito, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
+#### Added (Epic 1b app sign-in through Cognito, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the JBN-decision)
 
 * The Sign in with Apple capability: `WorkoutApp.entitlements` (`com.apple.developer.applesignin`), set on the app target. The author enabled it on app ID `io.github.jessn-dev.WorkoutApp`.
 * `Backup/Auth/`:
@@ -422,7 +426,7 @@ All notable changes to this project are recorded here, newest first.
 * Backup calls carry `X-Pixellift-Id-Token`, which is covered by the SigV4 signature. Backup itself stays off until the backup Lambda's `identity_mode` is `cognito` and `BackupConfig.current` is set.
 * 8 new tests against a scripted Cognito. All 108 unit tests pass.
 
-#### Added (Epic 1b launch sign-in screen, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
+#### Added (Epic 1b launch sign-in screen, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the JBN-decision)
 
 * `Features/SignIn/`: the launch sign-in screen from the author's mockup.
     * "Log your first set" with **Sign up with Apple** on a phone that never signed in. "Welcome back" with **Sign in with Apple** on one that did. A link switches between the two.
@@ -430,14 +434,14 @@ All notable changes to this project are recorded here, newest first.
     * **Continue offline** shows during the beta only (`BetaFlags.showsContinueOffline`). The author plans to move it to Settings at public launch. Open question: App Store rule 5.1.1(v) forbids requiring an account for features that don't need one.
     * Backup sign-in is a placeholder: a successful Apple sign-in explains that backup isn't on yet and opens the app.
     * UI tests skip the screen (`-reset-store`). `-show-sign-in` forces it.
-* Decided (author, 2026-11-24): the sign-in screen appears at launch. This changes the design's "no sign-in screen the user did not ask for" rule.
+* Decided (JBN-decision, 2026-11-24): the sign-in screen appears at launch. This changes the design's "no sign-in screen the user did not ask for" rule.
 * Tests reorganized to mirror the app:
     * Unit tests: `Core/`, `Domain/`, `Storage/`, `Features/SignIn/`, `Backup/`, `Support/`.
     * UI tests: `App/`, `Features/Import/`, `Features/Session/`.
     * `ImportTests.swift` split three ways.
 * All 99 unit tests and 11 UI tests pass.
 
-#### Added (Epic 1b app side, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the author's decision)
+#### Added (Epic 1b app side, on the branch `feat/epic1b-app-backup`, merged to `main` on 2026-11-29 (PR #20), before the M5 gate, by the JBN-decision)
 
 * `WorkoutApp/Backup/`, all new files. No protected or writer file is changed, and none of them calls `store.append(`, `store.restore(` or `store.rebuild(`.
     * `SigV4Signer`: CryptoKit SigV4 (D12). It matches botocore's vectors, including AWS's published `get-vanilla` signature.

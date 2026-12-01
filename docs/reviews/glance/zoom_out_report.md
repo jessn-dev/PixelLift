@@ -138,7 +138,7 @@ None.
 * **Discrepancy Description:** Alternative B is rejected because one build "costs nothing and restarts nothing". That ignores two costs:
   * A 30-file pass delays the first TestFlight upload.
   * It adds `SetProgress` and `UndoHold` to the clock-restart list, so a later fix in either restarts the clock.
-* **Rationale & Recommendation:** D2 is the author's decision. The rejection reason should name these costs. Findings 1, 3, 4 and 5 would shorten the list.
+* **Rationale & Recommendation:** D2 is the JBN-decision. The rejection reason should name these costs. Findings 1, 3, 4 and 5 would shorten the list.
 
 ### 9. The rename to `isCovered` describes a behaviour change that does not happen - Severity: Nit
 * **Reviewer Lens:** `egm-zoom-out` (confirmed by the synthesizer against `SetSequence.swift:95-99`)
