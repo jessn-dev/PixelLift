@@ -21,7 +21,7 @@ All notable changes to this project are recorded here, newest first.
 
 #### Changed (wording)
 
-* Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 90 places in 46 files (5 found later, where the tag was "(author)" or split across two lines).
+* Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 91 places in 47 files (6 found later, where the tag was "(author)" or split across two lines).
 
 #### Added (My Programs, navigation, calendar, strength; JBN-decisions in `docs/recomendationsv1.docx`)
 
