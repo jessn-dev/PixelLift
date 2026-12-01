@@ -418,12 +418,11 @@ struct HomeView: View {
         }
     }
 
+    /// A free session is written to the diary only when its first set or
+    /// activity is logged, so an empty one is never saved (author,
+    /// 2026-11-30). The session screen writes `SessionStarted` then.
     private func startFree() {
-        let id = UUIDv7.make()
-        run {
-            try store.append(.sessionStarted(SessionStarted(sessionId: id, versionId: nil, dayIndex: nil, week: nil)))
-            path.append(.session(id))
-        }
+        path.append(.session(UUIDv7.make()))
     }
 
     private func skip(day: Int, version: VersionView) {

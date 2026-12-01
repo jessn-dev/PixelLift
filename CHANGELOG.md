@@ -11,6 +11,22 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-11-30
 
+#### Added (plate entry for barbell lifts; author's design)
+
+* **Plates panel:** under the weight field, the lifter picks the bar and counts plates on one side; both sides follow.
+    * Bar presets: lb 45 / 35 / 25 / 15 (Olympic, women's, EZ curl, technique); kg 20 / 15 / 10 / 7; or a custom weight.
+    * Plates: lb 45, 35, 25, 10, 5, 2.5; kg 25, 20, 15, 10, 5, 2.5, 1.25.
+    * The total goes into the weight field, which stays editable: plate entry is never required. For example, a 45 lb bar with one 45 on each side is 135 lb.
+* **Load sides independently:** a switch shows separate Left and Right counts, with an uneven-loading warning (for example "left 70 lb, right 55 lb", total 170 lb). Your choice is never changed. Turning it off asks whether to copy the left or the right side to both.
+* **Which exercises:** shown by default for likely barbell lifts (bench press, squat, deadlift, overhead press, barbell row, RDL, hip thrust). Never by default for dumbbell, cable, machine, Smith machine or pulldown exercises. A **Plates** / **Hide plates** button shows or hides it for any exercise. The choice and the bar weight are remembered per exercise across sessions (`PlateSettings`).
+* **Saved with the set:** `Performed.plates` (bar, unit, plates per side) is saved when the plates still add up to the logged weight. Typing a different total drops them. History shows "45 lb bar · 45 per side". A correction keeps the plates unless the weight changes. The field is optional and left out of the JSON when empty, so older payloads and builds are unaffected.
+
+#### Fixed (author's feedback on build 9)
+
+* **Warm-ups in History** read as "set 1". They now show "warm-up 1", "warm-up 2", and a "·" separates the set from its values.
+* **Empty sessions aren't saved:** a free session is written to the diary only when its first set or activity is logged, so leaving or finishing an empty one saves nothing. History also hides empty sessions, including ones from older builds.
+* **Tests:** `PlatesTests` (135 lb, independent 170 lb with the uneven warning, copy-side, the barbell guess, remembered settings, saved data). 156 iOS unit tests pass. One UI test updated for the new History label; the UI suite passes.
+
 #### Fixed (release signing)
 
 * **Entitlements kept on TestFlight builds:** the release archive is unsigned, so the export signed the app without Sign in with Apple or the App Group. A dry run on 2026-11-30 showed it. That would have broken sign-in and sharing on TestFlight.
