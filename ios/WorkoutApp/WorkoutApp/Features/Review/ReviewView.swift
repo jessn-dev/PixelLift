@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import WorkoutCore
 
@@ -17,6 +18,9 @@ struct ReviewView: View {
     @State private var showReport = false
     @State private var built: BuiltProgram?
     @State private var showSwitch = false
+    /// An active program exists: save as its new version, or a new program?
+    @State private var askTarget = false
+    @State private var activeTitle = ""
     @State private var saving = false
     @State private var showDiagnostics = false
 
@@ -27,7 +31,9 @@ struct ReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gutter) {
                 if let error { Text(error).foregroundStyle(Theme.red).glassCard() }
-                if let draft, draft.recognizer == "fallback" {
+                // Not for typed text or templates: line by line is the normal
+                // way to read those.
+                if let draft, draft.recognizer == "fallback", draft.fileKind != "text" {
                     // Import phase 2: a layout no recognizer knows, read line by line.
                     Label("This layout wasn't recognized, so PixelLift read it line by line. Check every row before saving: exercises, sets and reps, and the day each one is in.",
                           systemImage: "exclamationmark.triangle")
@@ -60,6 +66,15 @@ struct ReviewView: View {
         .onChange(of: rows) { autosave() }
         .sheet(item: $editing) { row in
             RowEditorView(row: row, nextRow: next(after: row)) { result in apply(result, replacing: row) }
+        }
+        .confirmationDialog("Save as", isPresented: $askTarget, titleVisibility: .visible) {
+            Button("New version of \(activeTitle)") { showSwitch = true }
+                .accessibilityIdentifier("saveAsNewVersionButton")
+            Button("New program") { if let built { save(built, choice: nil, asNewProgram: true) } }
+                .accessibilityIdentifier("saveAsNewProgramButton")
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("A new program becomes the active one; your history and other programs stay.")
         }
         .sheet(isPresented: $showSwitch) {
             if let built { VersionSwitchView(built: built) { choice in save(built, choice: choice) } }
@@ -320,11 +335,15 @@ struct ReviewView: View {
             defer { saving = false }
             do {
                 let b = try await CoreBridge.build(draftJson: f.draftJson, rows: rows.map(\.rowText))
-                if try store.activeVersion() != nil {
+                if f.asNewProgram == true {
+                    save(b, choice: nil, asNewProgram: true)
+                } else if let active = try store.activeVersion() {
                     built = b
-                    showSwitch = true
+                    activeTitle = (try? store.context.fetch(FetchDescriptor<ProgramView>()))?
+                        .first { $0.programId == active.programId }.map { ProgramsView.displayName($0.title) } ?? "your program"
+                    askTarget = true
                 } else {
-                    save(b, choice: nil)
+                    save(b, choice: nil, asNewProgram: true)
                 }
             } catch {
                 self.error = (error as? UserFacingError)?.message ?? error.localizedDescription
@@ -334,10 +353,13 @@ struct ReviewView: View {
 
     /// Appends `ProgramVersionSaved` plus the activation or scheduled switch in
     /// one batch, then deletes the draft and the cached file.
-    private func save(_ b: BuiltProgram, choice: VersionSwitchView.Choice?) {
+    /// Saves as a new version of the active program (with its start choice),
+    /// or as a new program that becomes active at Day 1. Switching programs
+    /// never touches history: sessions keep their own version.
+    private func save(_ b: BuiltProgram, choice: VersionSwitchView.Choice?, asNewProgram: Bool = false) {
         guard let f = file, let d = draft else { return }
         do {
-            let existing = try store.activeVersion()
+            let existing = asNewProgram ? nil : try store.activeVersion()
             let programId = existing?.programId ?? UUIDv7.make()
             let versionId = UUIDv7.make()
             var events: [DiaryEvent] = [.programVersionSaved(ProgramVersionSaved(

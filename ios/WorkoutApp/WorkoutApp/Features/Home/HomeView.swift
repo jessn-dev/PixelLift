@@ -13,6 +13,8 @@ enum HomeRoute: Hashable {
     /// `SessionDetailView` can Void and Correct.
     case history
     case sessionDetail(UUID)
+    /// An exercise's records and estimated 1RM (featured lifts).
+    case exercise(String)
 }
 
 struct HomeView: View {
@@ -38,6 +40,13 @@ struct HomeView: View {
     @State private var recent: [SessionView] = []
     /// Working sets per day this week, Monday first (the This Week bars).
     @State private var weekBars: [WeekBar] = []
+    /// The three featured lifts (2026-12-01): name and estimated 1RM history.
+    @State private var featured: [FeaturedLift] = []
+    @State private var liftChoices: [String] = []
+    @State private var showLiftPicker = false
+    /// Training days this month, from the workout records.
+    @State private var trainingDaysThisMonth = 0
+    @AppStorage(UnitSetting.key) private var homeUnitRaw = UnitSetting.regionDefault.rawValue
     @State private var path: [HomeRoute] = []
     @State private var error: String?
     @State private var showActivity = false
@@ -62,6 +71,7 @@ struct HomeView: View {
                     }
                     if !drafts.isEmpty { draftsCard }
                     ringsCard
+                    if !featured.isEmpty { featuredCard }
                     weekCard
                     recentCard
                 }
@@ -78,12 +88,15 @@ struct HomeView: View {
                 case .program: ProgramDetailView()
                 case .history: HistoryView()
                 case .sessionDetail(let id): SessionDetailView(sessionId: id)
+                case .exercise(let name): ExerciseRecordsView(exercise: name)
                 }
             }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: ImportCoordinator.pickerTypes) { result in
                 if case .success(let url) = result { Task { await importer.importFile(at: url) } }
             }
-            .onChange(of: importer.openDraftId) {
+            // `initial`: an import started on another tab (Programs) opens
+            // its review here when Home appears.
+            .onChange(of: importer.openDraftId, initial: true) {
                 if let id = importer.openDraftId {
                     importer.openDraftId = nil
                     path = [.review(id)]
@@ -307,6 +320,50 @@ struct HomeView: View {
     }
 
     /// The weekly quota: gym sessions this week out of planned gym days.
+    /// Three featured lifts with their estimated 1RM and 3-month change
+    /// (JBN-decision, 2026-12-01: customizable). Tap one for its history.
+    private var featuredCard: some View {
+        let unit = WeightUnit(rawValue: homeUnitRaw) ?? .kg
+        return VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Strength") {
+                Button("Edit") { showLiftPicker = true }
+                    .font(.subheadline)
+                    .accessibilityIdentifier("editFeaturedLifts")
+            }
+            ForEach(featured) { lift in
+                Button { path.append(.exercise(lift.name)) } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lift.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            Text("Estimated 1RM").font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(lift.points.last.map { Strength.display($0.kilograms, in: unit) } ?? "-")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(Theme.textPrimary)
+                            if let change = Strength.change(lift.points, since: Date().addingTimeInterval(-90 * 86_400)) {
+                                Text(String(format: "%+.0f%%", change * 100))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(change >= 0 ? Theme.green : Theme.orange)
+                            }
+                        }
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("featuredLift-\(lift.name)")
+            }
+        }
+        .glassCard()
+        .sheet(isPresented: $showLiftPicker) {
+            LiftPicker(choices: liftChoices, selected: featured.map(\.name)) { names in
+                FeaturedLifts().set(names)
+                reload()
+            }
+        }
+    }
+
     private var weekCard: some View {
         let goal = max(stats.plannedGymDays, 1)
         let left = max(0, stats.plannedGymDays - stats.gymSessions)
@@ -319,6 +376,10 @@ struct HomeView: View {
             ProgressView(value: Double(min(stats.gymSessions, goal)), total: Double(goal))
                 .tint(Theme.accent)
             WeekBarsView(bars: weekBars)
+            Text(trainingDaysThisMonth == 1 ? "1 training day this month" : "\(trainingDaysThisMonth) training days this month")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityIdentifier("homeTrainingDays")
             Text(stats.plannedGymDays == 0 ? "Load a program to set your week."
                  : left == 0 ? "Week done. Nice work." : "\(left) more to reach this week's plan.")
                 .font(.footnote)
@@ -369,6 +430,13 @@ struct HomeView: View {
             focus = try computeFocus()
             xp = try XPPreview.compute(store: store)
             weekBars = try WeekBar.thisWeek(store: store)
+            let allSets = try store.context.fetch(FetchDescriptor<SetView>()).filter { !$0.voided }
+            featured = FeaturedLifts().names(sets: allSets)
+                .map { FeaturedLift(name: $0, points: Strength.history(exercise: $0, sets: allSets)) }
+            liftChoices = Strength.exercisesByUse(allSets)
+            let calendar = Calendar.current
+            trainingDaysThisMonth = Set(allSets.filter { calendar.isDate($0.loggedAt, equalTo: Date(), toGranularity: .month) }
+                .map { calendar.startOfDay(for: $0.loggedAt) }).count
             var d = FetchDescriptor<SessionView>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
             d.fetchLimit = 3
             recent = try store.context.fetch(d)
@@ -593,5 +661,55 @@ struct WeekBarsView: View {
         }
         .frame(height: 96, alignment: .bottom)
         .accessibilityIdentifier("weekBars")
+    }
+}
+
+/// A featured lift on Home.
+struct FeaturedLift: Identifiable {
+    var id: String { name }
+    let name: String
+    let points: [Strength.Point]
+}
+
+/// Choose up to three lifts to feature on Home.
+struct LiftPicker: View {
+    let choices: [String]
+    @State private var selected: [String]
+    var onSave: ([String]) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    init(choices: [String], selected: [String], onSave: @escaping ([String]) -> Void) {
+        self.choices = choices
+        _selected = State(initialValue: selected)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(choices, id: \.self) { name in
+                let on = selected.contains(name)
+                Button {
+                    if on { selected.removeAll { $0 == name } } else if selected.count < 3 { selected.append(name) }
+                } label: {
+                    HStack {
+                        Text(name).foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                    }
+                }
+                .disabled(!on && selected.count >= 3)
+                .listRowBackground(Theme.card)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.screenBackground)
+            .navigationTitle("Featured lifts (\(selected.count) of 3)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { onSave(selected); dismiss() }.disabled(selected.isEmpty)
+                }
+            }
+        }
     }
 }

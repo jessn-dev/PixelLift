@@ -245,9 +245,9 @@ Every candidate below is **availability unverified**. The App Store, trademark (
 * **Reuse across the app:** 16×16 class sprites on the share card, and a free (OFL-licensed) pixel font such as "Press Start 2P" (verify the license).
 * **Time box:** about one evening. The brand is off the critical path.
 
-### Round 2 (2026-11-18): author decisions and new findings
+### Round 2 (2026-11-18): JBN-decisions and new findings
 
-**Author decisions**
+**JBN-decisions**
 
 * **Reaching you while the app is closed:** phone notifications.
 * **Cardio:** part of slice 1.

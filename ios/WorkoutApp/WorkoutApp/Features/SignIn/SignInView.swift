@@ -21,7 +21,7 @@ enum SignInOutcome: Equatable {
 ///
 /// Apple creates the account on first use, so both buttons run the same
 /// request; the variant only sets the words. Sign-up asks for the Apple email
-/// (author's decision, 2026-11-24); sign-in is the native Face ID sheet.
+/// (JBN-decision, 2026-11-24); sign-in is the native Face ID sheet.
 struct SignInView: View {
     @State var variant: SignInVariant
     var showsContinueOffline = BetaFlags.showsContinueOffline

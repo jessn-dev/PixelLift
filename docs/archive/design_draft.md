@@ -5,7 +5,7 @@
 *   **Date:** 2026-11-17
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
 *   **Related designs (to be written):** Epic 1b AWS backup, L1 LiftVault spreadsheets, L2 text-layer PDF
-*   **Supersedes these RFC points** (author decision, 2026-11-17):
+*   **Supersedes these RFC points** (JBN-decision, 2026-11-17):
     1. Unknown `.ods` layouts are attempted by the generic recognizer, not refused.
     2. The Swift-to-Rust interface has 8 calls (see the Technical Plan), not 4.
     3. Events are stored in one `EventRecord` diary table with projections, and the upload cursor is `seq`.

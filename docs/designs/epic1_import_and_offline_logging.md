@@ -5,7 +5,7 @@
 *   **Date:** 2026-11-17
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
 *   **Related designs:** [pixellift_rpg_concepts.md](./pixellift_rpg_concepts.md) (habit layer and RPG layer, brainstorm); [epic1b_aws_backup.md](./epic1b_aws_backup.md) (Epic 1b AWS backup and restore). To be written: L1 LiftVault spreadsheets, L2 text-layer PDF.
-*   **Supersedes these RFC points** (author decision, 2026-11-17):
+*   **Supersedes these RFC points** (JBN-decision, 2026-11-17):
     1. Unknown `.ods` layouts are attempted by the generic recognizer, not refused.
     2. The Swift-to-Rust interface has 10 calls (see the Technical Plan), not 4.
     3. Events are stored in one `EventRecord` diary table with projections, and the upload cursor is `seq`.
@@ -856,7 +856,7 @@ These decisions come from the Stage 9 readiness review (`goldfish_review_report.
 
     | Phase | Entries | Done when |
     | :--- | :--- | :--- |
-    | M1 build spike | #1-#4, `git init` plus a private remote, #30, #31 (`core_version` only), #33-#35, the bindings package, #41, #43, #44 | `scripts/build-xcframework.sh` succeeds, and the app shows `core_version()` on the simulator and on the author's iPhone. **No time box** (author decision). Alternative A is kept for reference only, with no automatic trigger. |
+    | M1 build spike | #1-#4, `git init` plus a private remote, #30, #31 (`core_version` only), #33-#35, the bindings package, #41, #43, #44 | `scripts/build-xcframework.sh` succeeds, and the app shows `core_version()` on the simulator and on the author's iPhone. **No time box** (JBN-decision). Alternative A is kept for reference only, with no automatic trigger. |
     | M0 expected outputs (in parallel with M1) | #37-#40 | `V2.json`-`V6.json` are written by the author. `V6.json` is not opened by the parser author. |
     | M2 parser | #7-#29 | `cargo test --workspace` passes, with at least 95% on each of V2-V5 and no row silently dropped. *(Replaced by M2a and M2b, round 2 A2.)* |
     | M3 logging | #45-#57, #63-#66, #68, #71, `ios/WorkoutApp/Features/Settings/DebugFixtureLoader.swift` (DEBUG-only "Load fixture program" that parses the bundled V5 and saves it without review) | The unit tests pass, the force-quit UI test passes, and a full session is logged in airplane mode. |
@@ -910,7 +910,7 @@ The day is a value repeated on every row, not a heading row. Sets and reps are i
 
 **Reader (#13).**
 *   `.xlsx` is accepted with the default features. Type detection, the 25 MB limit and the zip entry and size checks apply to `.xlsx` exactly as to `.ods`.
-*   An `.xlsx` is parsed only if `HeaderTableRecognizer` accepts its chosen sheet (below). Otherwise it is refused with `CoreError::UnsupportedLayout { detected: "xlsx" }`, a new error case. This keeps LiftVault files refused until L1 (author decision, OQ-LIFTVAULT).
+*   An `.xlsx` is parsed only if `HeaderTableRecognizer` accepts its chosen sheet (below). Otherwise it is refused with `CoreError::UnsupportedLayout { detected: "xlsx" }`, a new error case. This keeps LiftVault files refused until L1 (JBN-decision, OQ-LIFTVAULT).
 *   PDF is still always refused.
 *   Excel may store a range such as `10-12` as a date. A date cell in the reps column is reported as a warning ("Row 9: the reps cell holds a date; check the range"), and its displayed text is kept.
 
@@ -1051,7 +1051,7 @@ Each place below now reads as stated. Inline notes in the Technical Plan point h
 | | `kind`, `duration_minutes`, `note` | as above | at least one |
 | `ActivityVoided` | `target_event_id` | UUID | yes |
 
-*   There is no calories, incline or speed field (author decision).
+*   There is no calories, incline or speed field (JBN-decision).
 *   There is no separate date: the date comes from the event's `createdAtUTC` and `tzOffsetMinutes`. Backdating is not in epic 1, the same as for sets.
 *   A `source` field (manual or planned) was proposed. It is left out until something can create planned activities, and can be added later as an optional field.
 
@@ -1133,7 +1133,7 @@ Done on 2026-11-22. The PixelLift brief is `docs/designs/pixellift_rpg_concepts.
 
 #### A15. Game-enabled event (specified; built in PixelLift R1)
 
-*   `GameEnabled {}`. The event's `createdAtUTC` is the moment the game skin was first switched on. XP, level and class count from it (author decision: always start at level 1).
+*   `GameEnabled {}`. The event's `createdAtUTC` is the moment the game skin was first switched on. XP, level and class count from it (JBN-decision: always start at level 1).
 *   It is written once. Switching the game off and on later doesn't write another one.
 
 ### Review round 3 amendments (accepted 2026-11-22)
@@ -1198,10 +1198,10 @@ Done on 2026-11-22. The PixelLift brief is `docs/designs/pixellift_rpg_concepts.
 
 *   **Glass effect:** native glass on iOS 26 and later; the standard blur material on iOS 17-25.
 *   **The NOW logging card** follows the same style, with large numbers, large tap targets and enough contrast to read mid-set.
-*   **Ring details (author decisions, 2026-11-22):**
+*   **Ring details (JBN-decisions, 2026-11-22):**
     *   "Sets today" counts **today's program sessions only**. With no session today, it shows 0 out of the next day's plan. *(Review round 4: counts done prescribed sets only; a skipped set never counts.)*
     *   The activity ring's goal defaults to **60 min a week** (two recovery walks), adjustable in Settings (10-600, steps of 10).
-*   **XP preview (author decision, option b):** a fourth item under the rings shows the level and XP, labelled "preview". The rules are attendance-only:
+*   **XP preview (JBN-decision, option b):** a fourth item under the rings shows the level and XP, labelled "preview". The rules are attendance-only:
     *   +100 per gym session (finished, program day, at least 3 working sets, one per date)
     *   weekly quota +100 at ceil(P/2) sessions and +150 more at P
     *   level cost 300 + 50 × (L−1)

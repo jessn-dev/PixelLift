@@ -22,7 +22,7 @@ The PRD mixes a long-term direction ("import any format") with what should ship 
 
 **Recommended:** A.
 
-**Answer:** A. A short direction-and-phases document, separate from the phase 1 design (author, 2026-11-28).
+**Answer:** A. A short direction-and-phases document, separate from the phase 1 design (JBN-decision, 2026-11-28).
 
 ### Q2. What does phase 1 fix? (A2)
 
@@ -90,7 +90,7 @@ This decides the order of phases 3 and onward. Pick any number:
 
 Recommended defaults if you don't care: A and B, then C, then D. E later. F is a non-goal (it needs a network and raises legal questions).
 
-**Answer:** A (`.xlsx`, `.ods`, `.xls`), C, D, E and F (the author, 2026-11-28). CSV (B) is to be considered too (the author's follow-up). Websites (F) are wanted, so URL import becomes a later phase with its own design, not a non-goal.
+**Answer:** A (`.xlsx`, `.ods`, `.xls`), C, D, E and F (the JBN-decision, 2026-11-28). CSV (B) is to be considered too (the author's follow-up). Websites (F) are wanted, so URL import becomes a later phase with its own design, not a non-goal.
 
 ### Q7. Scheduling, progression and records in the import design? (A8)
 
@@ -142,7 +142,7 @@ Some programs prescribe a weight ("Bench 135 lb").
 
 ---
 
-## Added principle (author, 2026-11-28)
+## Added principle (JBN-decision, 2026-11-28)
 
 Universal import is **format-independent, not template-dependent**. PixelLift doesn't require trainers or users to follow one predefined layout. The import system:
 

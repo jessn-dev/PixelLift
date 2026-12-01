@@ -9,7 +9,7 @@
 # Cost (D15): Lite tier, 10,000 MAU a month free with no expiry; identity
 # pools are free.
 #
-# Sign in with Apple: the native Face ID sheet (author's decision). The
+# Sign in with Apple: the native Face ID sheet (JBN-decision). The
 # pool's triggers (code stack: pixellift-auth-triggers) verify Apple's token
 # at sign-up and at every sign-in. With the triggers on, self sign-up is
 # allowed, but the pre sign-up trigger refuses anything without a valid Apple

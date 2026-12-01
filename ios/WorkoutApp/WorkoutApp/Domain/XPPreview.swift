@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// A first, attendance-only XP preview (author decision 2026-11-22, option b).
+/// A first, attendance-only XP preview (JBN-decision 2026-11-22, option b).
 /// Calculated from the diary every time, never stored. The full rules come
 /// with the PixelLift game skin (R0b) and may change these numbers.
 ///

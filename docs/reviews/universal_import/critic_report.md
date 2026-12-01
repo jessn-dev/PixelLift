@@ -60,7 +60,7 @@ Reviewer: `egm-design`, against `feature-spec-standard.md`. It read the Epic 1 d
 *   **Problem:**
     *   It asserts capabilities, but names no technique.
     *   Interpreting arbitrary layouts, prose progression rules and multi-page PDF structure is exactly what the RFC's file audit judged infeasible for one guesser (RFC finding 1: "There are 7 layouts in scope, so a single generic guesser would fail.").
-    *   The shipped design is deterministic Rust with a `winnow` grammar. "No LLM of any kind" was the author's decision, because output that isn't deterministic makes "no row silently dropped" impossible to prove with tests.
+    *   The shipped design is deterministic Rust with a `winnow` grammar. "No LLM of any kind" was the JBN-decision, because output that isn't deterministic makes "no row silently dropped" impossible to prove with tests.
     *   Turning "Increase weight when all prescribed reps are achieved" into a structured rule (line 595) needs natural-language understanding, which no listed grammar covers.
 *   **Why it matters:** this one choice drives cost, the minimum device, testability, offline behavior, and the whole architecture of layers 2 and 3. Without it, the PRD can't be broken into work.
 *   **Direction:**

@@ -5,6 +5,8 @@ import WorkoutCore
 /// The program (design entry #67): versions, the active version's days and
 /// blocks, and a pending switch with Cancel.
 struct ProgramDetailView: View {
+    /// The program to show; the active program when nil.
+    var programId: UUID? = nil
     @Environment(EventStore.self) private var store
     @Query(sort: \VersionView.versionNo, order: .reverse) private var versions: [VersionView]
     @State private var rotation = Rotation()
@@ -12,6 +14,10 @@ struct ProgramDetailView: View {
     @State private var error: String?
 
     private var active: VersionView? { versions.first { $0.versionId == rotation.activeVersionId } }
+    /// The shown program's id: the given one, else the active program's.
+    private var shownProgramId: UUID? { programId ?? active?.programId }
+    /// The shown program's versions, newest first.
+    private var programVersions: [VersionView] { versions.filter { $0.programId == shownProgramId } }
     private var pending: VersionView? { versions.first { $0.versionId == rotation.pendingVersionId } }
 
     var body: some View {
@@ -85,7 +91,7 @@ struct ProgramDetailView: View {
     private var versionsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             CardHeader(title: "Versions")
-            ForEach(versions) { v in
+            ForEach(programVersions) { v in
                 HStack {
                     Text("Version \(v.versionNo)")
                     if v.versionId == rotation.activeVersionId { Chip(text: "active", color: Theme.green) }
@@ -101,7 +107,13 @@ struct ProgramDetailView: View {
     private func load() {
         do {
             rotation = try store.rotation()
-            if let v = try store.activeVersion() {
+            let shown: VersionView? = if let programId {
+                versions.filter { $0.programId == programId }.first { $0.versionId == rotation.activeVersionId }
+                    ?? versions.first { $0.programId == programId }
+            } else {
+                try store.activeVersion()
+            }
+            if let v = shown {
                 program = try CoreBridge.program(json: v.programJson)
             } else {
                 program = nil

@@ -4,7 +4,7 @@ import UIKit
 import Vision
 
 /// Pulls text out of PDFs, photos and web pages on the device, for the core's
-/// `parse_text` (Universal Import phases 4-6; author's decision 2026-11-29:
+/// `parse_text` (Universal Import phases 4-6; JBN-decision 2026-11-29:
 /// the iPhone extracts, the core reads). Nothing leaves the phone except a
 /// web page fetch the lifter asked for.
 nonisolated enum TextExtractor {

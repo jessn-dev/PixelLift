@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Import a program from pasted text or a web link (Universal Import phase
-/// 6; author's decision 2026-11-29: both). Text goes straight to the core's
+/// 6; JBN-decision 2026-11-29: both). Text goes straight to the core's
 /// line-by-line reading; a link is fetched once and reduced to its visible
 /// text (`TextExtractor.webText`).
 struct ImportTextView: View {
+    /// "Write your own" from Programs: saves as a new program.
+    var newProgram = false
     @Environment(ImportCoordinator.self) private var importer
     @Environment(\.dismiss) private var dismiss
     @State private var mode = Mode.text
@@ -54,7 +56,7 @@ struct ImportTextView: View {
                     }
                 }
             }
-            .navigationTitle("Import text or link")
+            .navigationTitle(newProgram ? "Write a program" : "Import text or link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -64,7 +66,12 @@ struct ImportTextView: View {
                         dismiss()
                         Task {
                             switch mode {
-                            case .text: await importer.importText(pasted)
+                            case .text:
+                                if newProgram {
+                                    await importer.importText(pasted, fileName: "My program.txt", asNewProgram: true)
+                                } else {
+                                    await importer.importText(pasted)
+                                }
                             case .link: if let link { await importer.importWebPage(link) }
                             }
                         }

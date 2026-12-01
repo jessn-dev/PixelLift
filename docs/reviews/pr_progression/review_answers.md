@@ -32,7 +32,7 @@ What your answer does:
 *   **E** becomes an input to consider at the effort-aware v1 gate.
 *   **F** means no design now.
 
-**Answer:** A, B (the author, 2026-11-28)
+**Answer:** A, B (the JBN-decision, 2026-11-28)
 
 ### Q2. How do PRs relate to the PixelLift "beat" rule? (A3)
 
@@ -208,7 +208,7 @@ The author's revision, [`PixelLift_Personal_Records_v0_2_Revised.pdf`](../../PR%
 1.  **Warm-ups and voided sets aren't excluded by the eligibility wording.** §4 and AC 7 say "only done sets with nonblank weight". Version 0.1 excluded warm-ups, and the existing `lastTime` filter excludes warm-ups and voided sets. Proposed: "Only done, non-voided, non-warm-up sets with a nonblank weight and reps are eligible."
 2.  **The weight record has no unit tolerance.** The 0.5 kg tolerance applies only to rep records. A set logged as 220.5 lb converts to 100.02 kg, which "beats" a 100 kg best by 0.02 kg: a phantom weight record from rounding alone. Proposed: "A weight record must exceed the prior best by more than 0.5 kg after normalization", which matches the beat rule's tolerance.
 
-### The two remaining notes resolved (author, 2026-11-28)
+### The two remaining notes resolved (JBN-decision, 2026-11-28)
 
 1.  **Eligibility:** Done, nonblank weight, not a warm-up, not voided. Skipped sets are excluded.
 2.  **Weight-record tolerance:** the new weight must be more than the previous best plus 0.5 kg, after normalizing to kg. Exactly 0.5 kg doesn't qualify. Both thresholds apply the same way in lb and kg.

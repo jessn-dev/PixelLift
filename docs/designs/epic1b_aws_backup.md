@@ -5,7 +5,7 @@
 *   **Date:** 2026-11-24
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
 *   **Related designs:** [epic1_import_and_offline_logging.md](./epic1_import_and_offline_logging.md) (Epic 1, which this builds on). Reviewer findings: `concepts_brief.md`. Decision record: `epic1b_decisions.md` (D4-D20, answered 2026-11-24).
-*   **Supersedes these RFC points** (author decisions D1-D20, 2026-11-24). The RFC itself is not edited.
+*   **Supersedes these RFC points** (JBN-decisions D1-D20, 2026-11-24). The RFC itself is not edited.
     1. **Wire format** (RFC:355). The upload is the existing `DiaryFile.Event`, not the five-field envelope. The envelope cannot drive a restore because it has no `seq`, time or time zone (D6).
     2. **What is uploaded** (RFC:427, :538). Every `EventRecord` is uploaded, including unknown events, `SetVoided` and skips, not only logged sets and program versions. Projections are rebuilt from all event types.
     3. **Sort key** (RFC:354, :569). The sort key is the event ID, a UUIDv7 made on the phone and stored in lower case. It is not a ULID, and its order is not diary order. `seq` is stored as a number attribute and is used only for ordering.
@@ -154,7 +154,7 @@ The spike ran from the laptop, with no app change. A Lite-tier user pool and an 
 *   The slice 0 rule (`test#` plus a hash of the IAM ARN, `ALLOW_IAM_CALLER=1`) is replaced by this in M6.2, and the synthetic `test#` partitions are deleted then. *Built 2026-11-24:* `backend/crates/backup/src/auth.rs`, plus `backend/infra/data/cognito.tf` and the code stack's `identity_mode` switch (`test` until the app can sign in).
 *   Still after the M5 gate: Sign in with Apple through the user pool from the app on a simulator, and the refresh-token lifetime (open question 3).
 
-**Sign in with Apple (author's decision, 2026-11-24).**
+**Sign in with Apple (JBN-decision, 2026-11-24).**
 
 *   **Native sheet with Face ID**, in the beta and at release (`ASAuthorizationAppleIDProvider` through SwiftUI's `SignInWithAppleButton`). Not Cognito's hosted web sign-in.
 *   **Sign-up uses the Apple email.** The app requests the `email` scope, so Apple returns the user's address or a Hide My Email relay. The email is stored as a user-pool attribute for account contact only. The allowlist stays the `invited` group, never the email.
@@ -449,7 +449,7 @@ Also during the gate, none of which touch protected code:
 | M6.2 one-year signed upload and capacity check | **Open**: needs a signed-in device. Since `identity_mode = "cognito"`, a CLI call without a family member's ID token is refused, and a synthetic diary would bind the author's account (D7). The first backup from the author's iPhone is the practical check | Server code and DynamoDB Local tests done |
 | M6.3 drill with command-line traffic | Done 2026-11-24 (the kill-switch tests above) | `docs/runbooks/drill.md` |
 | Backup Lambda switched to `identity_mode = "cognito"` | Done 2026-11-27, after the author's first Sign in with Apple and joining `invited`. A CLI call now gets 403 `not_invited`; the 11 synthetic `test#` items are deleted | `backend/infra/code/terraform.tfvars`, `docs/runbooks/deploy.md` "Identity mode" |
-| App backup turned on (`BackupConfig.current`) | Done 2026-11-29 (author's decision): the endpoint is set, and uploading also needs the user's "Back up this iPhone" switch, off by default, so a simulator's test diary never backs up first (D7) | `Backup/BackupClient.swift`, `Backup/BackupController.swift` |
+| App backup turned on (`BackupConfig.current`) | Done 2026-11-29 (JBN-decision): the endpoint is set, and uploading also needs the user's "Back up this iPhone" switch, off by default, so a simulator's test diary never backs up first (D7) | `Backup/BackupClient.swift`, `Backup/BackupController.swift` |
 | M6.4 app upload (sync triggers, status, Back up now) | Built 2026-11-29: `BackupController` syncs at launch, on becoming active, 5 s after a diary change, when the network returns and on Back up now, with `BackupBackoff` retries; the status is shown in Profile. Exit check (a backfill from the author's iPhone) is open | `Backup/BackupController.swift`, `Features/Profile/ProfileView.swift`, `WorkoutAppApp.swift` |
 | M6.5 restore (Restore from backup) | Built 2026-11-29: Settings › My data › Restore from backup downloads and checks every page (`RestorePlanner`), then uses the RESTORE confirmation and `EventStore.restore(from:)`. Exit check (G3 on a second device) is open | `Features/Settings/SettingsView.swift` |
 

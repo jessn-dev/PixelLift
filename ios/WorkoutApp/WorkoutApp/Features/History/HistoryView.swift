@@ -9,10 +9,20 @@ struct HistoryView: View {
     @Query(sort: \SessionView.startedAt, order: .reverse) private var allSessions: [SessionView]
     /// Planned set count per session (program day), for the rings.
     @State private var plannedTotals: [UUID: Int] = [:]
+    /// A day picked in the calendar: the list shows only its sessions.
+    @State private var selectedDay: Date?
+
+    /// Days with at least one session with entries, from the records.
+    private var trainedDays: Set<Date> { Set(sessions.map { Calendar.current.startOfDay(for: $0.startedAt) }) }
+
+    private var shownSessions: [SessionView] {
+        guard let day = selectedDay else { return sessions }
+        return sessions.filter { Calendar.current.isDate($0.startedAt, inSameDayAs: day) }
+    }
     @Query private var allSets: [SetView]
     @Query private var allActivities: [ActivityView]
 
-    /// Sessions with at least one entry left (author, 2026-11-30: an empty
+    /// Sessions with at least one entry left (JBN-decision, 2026-11-30: an empty
     /// session isn't kept). Older builds wrote a free session as soon as it
     /// started; those empty ones are hidden here.
     private var sessions: [SessionView] {
@@ -22,7 +32,16 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        List(sessions) { s in
+        List {
+            Section {
+                TrainingCalendar(trainedDays: trainedDays, selected: $selectedDay)
+                    .listRowBackground(Theme.card)
+            }
+            Section(selectedDay.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "All workouts") {
+            if shownSessions.isEmpty {
+                Text("No sessions yet").foregroundStyle(Theme.textSecondary).listRowBackground(Theme.card)
+            }
+            ForEach(shownSessions) { s in
             NavigationLink {
                 SessionDetailView(sessionId: s.sessionId)
             } label: {
@@ -48,9 +67,10 @@ struct HistoryView: View {
                 .accessibilityElement(children: .combine)
             }
             .listRowBackground(Theme.card)
+            }
+            }
         }
         .task(id: allSessions.count) { loadPlannedTotals() }
-        .overlay { if sessions.isEmpty { ContentUnavailableView("No sessions yet", systemImage: "list.bullet") } }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, barInset, for: .scrollContent)
         .background(Theme.screenBackground)

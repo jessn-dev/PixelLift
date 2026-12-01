@@ -228,7 +228,7 @@ struct SessionScreen: View {
         .background(Theme.screenBackground)
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
-        // No keyboard Done bar (author, 2026-11-29: with a hardware keyboard it
+        // No keyboard Done bar (JBN-decision, 2026-11-29: with a hardware keyboard it
         // floats over Finish session). The pad closes on scroll, on a tap
         // outside a field, and when a set is saved.
         .sensoryFeedback(.success, trigger: successCount)
@@ -541,7 +541,7 @@ struct SessionScreen: View {
         }
     }
 
-    /// One Add button with a short menu (author's decision, 2026-11-29).
+    /// One Add button with a short menu (JBN-decision, 2026-11-29).
     /// Exercises and activities stay separate entries: exercises count toward
     /// sets logged and records, activities don't.
     private var addMenu: some View {

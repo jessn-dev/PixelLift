@@ -75,7 +75,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(kg.isSelected)
     }
 
-    /// One Add button opens a menu with both entry types (author, 2026-11-29).
+    /// One Add button opens a menu with both entry types (JBN-decision, 2026-11-29).
     @MainActor
     func testAddMenuOffersExerciseAndActivity() {
         let add = app.buttons["addMenuButton"]
@@ -315,7 +315,7 @@ final class DiaryCheckUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-skip-sign-in", "-reset-store", "-enable-diary-check"]
         app.launch()
-        app.buttons["Settings"].tap()
+        app.buttons["More"].tap()
         let status = app.staticTexts["diaryCheckStatus"]
         // The Account section pushes the diary check below the fold, and the
         // list only builds rows on screen: scroll until it appears.

@@ -3,7 +3,7 @@ import Testing
 @testable import WorkoutApp
 
 /// Epic 1b M6.4: backup runs only when signed in and turned on by the user
-/// (author, 2026-11-29: no test data in the backup).
+/// (JBN-decision, 2026-11-29: no test data in the backup).
 @MainActor
 struct BackupControllerTests {
     private func defaults() -> UserDefaults {

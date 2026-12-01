@@ -10,7 +10,7 @@ nonisolated enum SignInVariant: Equatable, Sendable {
     var toggled: SignInVariant { self == .welcomeBack ? .newUser : .welcomeBack }
 }
 
-/// Beta switches (author's decision, 2026-11-24).
+/// Beta switches (JBN-decision, 2026-11-24).
 nonisolated enum BetaFlags {
     /// "Continue offline" is on the sign-in screen during the beta. At public
     /// launch it moves to Settings (open question: App Store rule 5.1.1(v)

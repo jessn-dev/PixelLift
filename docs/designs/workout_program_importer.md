@@ -36,7 +36,7 @@ Long-term vision (later epics): import photos, screenshots, scanned PDFs and han
 
 ### Method and verification status
 
-Seven independent reviewers looked at the concept through different lenses, in two rounds. They had no access to the conversation and could not open URLs. Round 1 reviewed the first hypothesis. Round 2 reviewed the brief after the author's decisions and the file audit.
+Seven independent reviewers looked at the concept through different lenses, in two rounds. They had no access to the conversation and could not open URLs. Round 1 reviewed the first hypothesis. Round 2 reviewed the brief after the JBN-decisions and the file audit.
 
 Most prices, free-tier figures and Apple rules come from model memory and are marked "(verify)". The exception is the AWS account-plan facts, which were checked against AWS pages on 2026-11-17. The file audit was done by extracting the actual contents of the sample files.
 
@@ -66,7 +66,7 @@ The author supplied 16 files in `workout_samples/`. Five `Jesse-Ngolab-V2*.ods` 
 | B | `8 Week Mass Building Hypertrophy` | `.xlsx` | LiftVault (a site that turns free programs into spreadsheets) |
 | C | `Power Muscle Burn 5-Day` | `.xlsx` | LiftVault |
 | D | `Barbell Medicine Free Strongman` | `.xlsx` | LiftVault |
-| E | `Dan John 40 Day Program` | `.xlsx` | LiftVault. **Excluded by author decision.** |
+| E | `Dan John 40 Day Program` | `.xlsx` | LiftVault. **Excluded by JBN-decision.** |
 | F | `upper_lower4day.pdf` | PDF, 1 page | Muscle & Strength web page saved as PDF |
 | G | `6weekhighintensityfunctionaltrainingworkout.pdf` | PDF, 1 page | Muscle & Strength (same site as F) |
 | H | `3-day-strength-program-1.pdf` | PDF, 9 pages, 11 MB | A personal trainer's sample program |
@@ -186,7 +186,7 @@ Logged sets are events that never change, and epic 1b uploads them as they are. 
 * Suggested shape: `SetLogged { event_id, session_id, program_version_id, day_ref, slot_ref, member_index, round_index, set_index, chosen_alternative, performed { reps, load, unit, duration, distance, rpe, done/skipped, note }, prescription_snapshot { schema_version, raw, parsed }, logged_at_utc, tz_offset }`.
 * Users will mistype weights. Add `SetCorrected` and `SetVoided` events that point at the original event. The current state is built by applying all events in order.
 * Storing the member and round index lets the UI log a giant set either per exercise or per round, with no data migration either way.
-* **The user can log an exercise that isn't in the program** (author decision). For such an event, `slot_ref` and `member_index` are empty, and the event carries `exercise_name` (raw text) and `prescription_snapshot = None`. The session screen has an "Add exercise" action that asks for a free-text name.
+* **The user can log an exercise that isn't in the program** (JBN-decision). For such an event, `slot_ref` and `member_index` are empty, and the event carries `exercise_name` (raw text) and `prescription_snapshot = None`. The session screen has an "Add exercise" action that asks for a free-text name.
 
 **3. Week, day and session semantics.** *(Implementation-readiness, design, inventive-catalyst, comprehension. Status: decided by the author: the next day in order.)*
 
@@ -205,7 +205,7 @@ Proposed:
 * Identify a day by its position plus its source label. A weekday is a display label only.
 * Each session records its week and day. The user picks the day to log.
 * B's Wk columns are ignored. Any filled cells are listed in the ParseReport.
-* **The app offers the next day in order** (author decision), not the calendar weekday. For group A, that means Monday's workout, then Tuesday's, through Friday's, and then back to Monday. The weekday names are only labels. Rules this implies:
+* **The app offers the next day in order** (JBN-decision), not the calendar weekday. For group A, that means Monday's workout, then Tuesday's, through Friday's, and then back to Monday. The weekday names are only labels. Rules this implies:
   * A day counts as done when the user taps "Finish session", even if some sets were skipped. Otherwise a half-done session would block the sequence.
   * A missed gym day doesn't skip a workout. If the user doesn't train on Wednesday, Wednesday's workout is still next.
   * The user can pick a different day by hand (for example, to swap two days). The next suggestion then continues from the day just finished.

@@ -1,7 +1,7 @@
 # Per-Set Weight Unit: Type kg or lb on Any Set
 
 *   **Author:** Jesse Ngolab
-*   **Status:** Accepted (author decisions 1A, 2A, 3A, 2026-11-28)
+*   **Status:** Accepted (JBN-decisions 1A, 2A, 3A, 2026-11-28)
 *   **Date:** 2026-11-28
 *   **Builds on:**
     *   [Epic 1 design](./epic1_import_and_offline_logging.md), entry #56 (weights and units)
@@ -39,7 +39,7 @@ Today they must convert in their head and type 132.5, which saves "132.5 lb": a 
 *   **Changing the app-wide setting or past sets.** Stored values never change (entry #56).
 *   **Plates, or equipment increments.**
 
-## Decisions (author, 2026-11-28)
+## Decisions (JBN-decision, 2026-11-28)
 
 **Rule:** switching the unit changes the unit used for entry and display. It never changes an existing saved weight or any historical record. Each set is saved as typed, with its unit, and the diary behaves as before.
 
