@@ -27,20 +27,25 @@ struct AddActivityView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Kind", selection: $kind) {
-                    Text("Cardio").tag(ActivityKind.cardio)
-                    Text("Recovery").tag(ActivityKind.recovery)
-                    Text("Other").tag(ActivityKind.other)
+                Group {
+                    Picker("Kind", selection: $kind) {
+                        Text("Cardio").tag(ActivityKind.cardio)
+                        Text("Recovery").tag(ActivityKind.recovery)
+                        Text("Other").tag(ActivityKind.other)
+                    }
+                    .pickerStyle(.segmented)
+                    Section("Duration") {
+                        TextField("Hours", text: $hours).keyboardType(.decimalPad)
+                        TextField("Minutes", text: $minutes).keyboardType(.numberPad)
+                            .accessibilityIdentifier("activityMinutesField")
+                        if let total { Text("\(total) min").foregroundStyle(Theme.textSecondary) }
+                    }
+                    Section("Note") { TextField("Optional", text: $note) }
                 }
-                .pickerStyle(.segmented)
-                Section("Duration") {
-                    TextField("Hours", text: $hours).keyboardType(.decimalPad)
-                    TextField("Minutes", text: $minutes).keyboardType(.numberPad)
-                        .accessibilityIdentifier("activityMinutesField")
-                    if let total { Text("\(total) min").foregroundStyle(.secondary) }
-                }
-                Section("Note") { TextField("Optional", text: $note) }
+                .listRowBackground(Theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Log activity")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

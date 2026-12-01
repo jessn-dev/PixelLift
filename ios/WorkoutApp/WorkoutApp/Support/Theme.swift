@@ -75,6 +75,20 @@ enum Theme {
     }
 }
 
+extension Theme {
+    /// Segmented pickers (Cardio/Recovery, lb/kg, Text/Link): a Deep Blue
+    /// track with Soft Cyan labels, and a Dark Cyan selected segment with
+    /// Pale Cyan text (pairs checked in `ThemeTests`). SwiftUI has no style for
+    /// these, so the UIKit appearance is set once at launch.
+    static func applySegmentedControlAppearance() {
+        let control = UISegmentedControl.appearance()
+        control.backgroundColor = UIColor(background)
+        control.selectedSegmentTintColor = UIColor(raised)
+        control.setTitleTextAttributes([.foregroundColor: UIColor(textSecondary)], for: .normal)
+        control.setTitleTextAttributes([.foregroundColor: UIColor(textPrimary)], for: .selected)
+    }
+}
+
 /// A card: a solid surface with a thin Dark Cyan border. Solid rather than
 /// frosted, so text contrast is the same everywhere (`ThemeTests`).
 struct GlassCard: ViewModifier {

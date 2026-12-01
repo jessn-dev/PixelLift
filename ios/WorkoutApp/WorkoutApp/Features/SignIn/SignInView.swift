@@ -14,7 +14,7 @@ enum SignInOutcome: Equatable {
     case continueOffline
 }
 
-/// The launch sign-in screen from the author's mockup (2026-11-24): the
+/// The launch sign-in screen from JBN's mockup (2026-11-24): the
 /// PixelLift wordmark, the bench art, then "Welcome back" + Sign in, or
 /// "Log your first set" + Sign up, with a link to switch. "Continue offline"
 /// shows during the beta only (`BetaFlags.showsContinueOffline`).

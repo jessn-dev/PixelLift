@@ -19,6 +19,7 @@ struct WorkoutAppApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Theme.applySegmentedControlAppearance()
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-reset-store") {
             StoreFactory.deleteStore()
@@ -40,7 +41,7 @@ struct WorkoutAppApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Epic 1b: the launch sign-in screen (author's mockup, 2026-11-24).
+            // Epic 1b: the launch sign-in screen (JBN's mockup, 2026-11-24).
             LaunchGate(gate: SignInGate(isSignedIn: auth.isSignedIn)) {
                 RootView()
                     .environment(store)

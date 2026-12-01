@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which sign-in screen to show (author's mockup, 2026-11-24).
+/// Which sign-in screen to show (JBN's mockup, 2026-11-24).
 nonisolated enum SignInVariant: Equatable, Sendable {
     /// "Welcome back" + "Sign in with Apple": this phone has signed in before.
     case welcomeBack

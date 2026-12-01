@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Plate entry for a barbell set (author's design, 2026-11-30): pick the bar,
+/// Plate entry for a barbell set (JBN's design, 2026-11-30): pick the bar,
 /// count plates on one side (both sides follow), or load the sides
 /// independently. The total goes into the weight field, which stays
 /// editable: plate entry is never required.

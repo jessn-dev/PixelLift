@@ -65,74 +65,74 @@ struct AddExerciseView: View {
         NavigationStack {
             Form {
                 Group {
-                Section {
-                    TextField("Exercise name", text: $name)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("exerciseNameField")
-                }
-                if !matches.isEmpty {
-                    Section(trimmedName.isEmpty ? "Recent" : "Logged before") {
-                        ForEach(matches) { r in
-                            Button { choose(r) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(r.name).foregroundStyle(Theme.textPrimary)
-                                    Text(r.summary).font(.caption).foregroundStyle(Theme.textSecondary)
+                    Section {
+                        TextField("Exercise name", text: $name)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("exerciseNameField")
+                    }
+                    if !matches.isEmpty {
+                        Section(trimmedName.isEmpty ? "Recent" : "Logged before") {
+                            ForEach(matches) { r in
+                                Button { choose(r) } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(r.name).foregroundStyle(Theme.textPrimary)
+                                        Text(r.summary).font(.caption).foregroundStyle(Theme.textSecondary)
+                                    }
                                 }
+                                .accessibilityIdentifier("recentExercise-\(r.name)")
                             }
-                            .accessibilityIdentifier("recentExercise-\(r.name)")
+                        }
+                    }
+                    Section {
+                        Picker("Log as", selection: $timed) {
+                            Text("Weight × reps").tag(false)
+                            Text("Time").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("exerciseKindPicker")
+                    }
+                    Section {
+                        if timed {
+                            LabeledContent("Seconds") {
+                                TextField("45", text: $count)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .accessibilityIdentifier("firstSetSecondsField")
+                            }
+                        } else {
+                            HStack {
+                                Text("Weight")
+                                TextField("Blank = bodyweight", text: $weight)
+                                    .keyboardType(.decimalPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .accessibilityIdentifier("firstSetWeightField")
+                                Picker("Unit", selection: Binding(get: { entryUnit }, set: { unit = $0 })) {
+                                    Text("lb").tag(WeightUnit.lb)
+                                    Text("kg").tag(WeightUnit.kg)
+                                }
+                                .pickerStyle(.segmented)
+                                .frame(width: 110)
+                                .accessibilityIdentifier("firstSetUnitPicker")
+                            }
+                            LabeledContent("Reps") {
+                                TextField("10", text: $count)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .accessibilityIdentifier("firstSetRepsField")
+                            }
+                        }
+                    } header: {
+                        Text("First set (optional)")
+                    } footer: {
+                        if !weightIsValid {
+                            Text("“\(weight)” isn't a weight. Enter a number like 135 or 52.5, or leave it blank.")
+                                .foregroundStyle(Theme.orange)
+                        } else {
+                            Text(timed ? "Fill in seconds to log the first set now."
+                                       : "Fill in reps to log the first set now. Leave weight blank for bodyweight.")
                         }
                     }
                 }
-                Section {
-                    Picker("Log as", selection: $timed) {
-                        Text("Weight × reps").tag(false)
-                        Text("Time").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("exerciseKindPicker")
-                }
-                Section {
-                    if timed {
-                        LabeledContent("Seconds") {
-                            TextField("45", text: $count)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("firstSetSecondsField")
-                        }
-                    } else {
-                        HStack {
-                            Text("Weight")
-                            TextField("Blank = bodyweight", text: $weight)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("firstSetWeightField")
-                            Picker("Unit", selection: Binding(get: { entryUnit }, set: { unit = $0 })) {
-                                Text("lb").tag(WeightUnit.lb)
-                                Text("kg").tag(WeightUnit.kg)
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 110)
-                            .accessibilityIdentifier("firstSetUnitPicker")
-                        }
-                        LabeledContent("Reps") {
-                            TextField("10", text: $count)
-                                .keyboardType(.numberPad)
-                                .multilineTextAlignment(.trailing)
-                                .accessibilityIdentifier("firstSetRepsField")
-                        }
-                    }
-                } header: {
-                    Text("First set (optional)")
-                } footer: {
-                    if !weightIsValid {
-                        Text("“\(weight)” isn't a weight. Enter a number like 135 or 52.5, or leave it blank.")
-                            .foregroundStyle(Theme.orange)
-                    } else {
-                        Text(timed ? "Fill in seconds to log the first set now."
-                                   : "Fill in reps to log the first set now. Leave weight blank for bodyweight.")
-                    }
-                }
-                            }
                 .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)

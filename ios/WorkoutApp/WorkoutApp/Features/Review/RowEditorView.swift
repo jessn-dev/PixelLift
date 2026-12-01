@@ -35,54 +35,57 @@ struct RowEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Exercise", text: $exercise, axis: .vertical)
-                        .accessibilityIdentifier("editorExercise")
-                    previewLine(exercisePreview, error: exerciseError)
-                } header: { Text("Exercise") }
-
-                if row.kind == .exercise {
+                Group {
                     Section {
-                        TextField("Sets and reps", text: $prescription)
-                            .accessibilityIdentifier("editorPrescription")
-                        previewLine(prescriptionPreview, error: prescriptionError)
-                    } header: {
-                        Text("Sets and reps")
-                    } footer: {
-                        Text("Examples: 3sets 8-12 reps · 4sets 12,10,8,6 reps + 1 dropset 15 · 2sets 60sec")
-                    }
+                        TextField("Exercise", text: $exercise, axis: .vertical)
+                            .accessibilityIdentifier("editorExercise")
+                        previewLine(exercisePreview, error: exerciseError)
+                    } header: { Text("Exercise") }
 
-                    Section("Quick changes") {
-                        HStack {
-                            quick("Sets −") { try quickAction(.setsDecrement) }
-                            quick("Sets +") { try quickAction(.setsIncrement) }
-                        }
-                        quick("Last set → drop set") { try quickAction(.lastSetToDropSet) }
-                        if members.count >= 2 {
-                            quick("Split superset into two rows") { try split() }
-                        }
-                        if let nextRow {
-                            quick("Merge with next row (\(nextRow.exerciseText))") { try merge(with: nextRow) }
-                        }
-                        if let actionError { Text(actionError).font(.caption).foregroundStyle(Theme.red) }
-                    }
-
-                    if status.isUnreadable || acknowledged {
+                    if row.kind == .exercise {
                         Section {
-                            Toggle("Keep as is", isOn: $acknowledged)
-                                .accessibilityIdentifier("keepAsIsToggle")
+                            TextField("Sets and reps", text: $prescription)
+                                .accessibilityIdentifier("editorPrescription")
+                            previewLine(prescriptionPreview, error: prescriptionError)
+                        } header: {
+                            Text("Sets and reps")
                         } footer: {
-                            Text("The row is saved as written and marked unreadable. Its sets can still be logged.")
+                            Text("Examples: 3sets 8-12 reps · 4sets 12,10,8,6 reps + 1 dropset 15 · 2sets 60sec")
+                        }
+
+                        Section("Quick changes") {
+                            HStack {
+                                quick("Sets −") { try quickAction(.setsDecrement) }
+                                quick("Sets +") { try quickAction(.setsIncrement) }
+                            }
+                            quick("Last set → drop set") { try quickAction(.lastSetToDropSet) }
+                            if members.count >= 2 {
+                                quick("Split superset into two rows") { try split() }
+                            }
+                            if let nextRow {
+                                quick("Merge with next row (\(nextRow.exerciseText))") { try merge(with: nextRow) }
+                            }
+                            if let actionError { Text(actionError).font(.caption).foregroundStyle(Theme.red) }
+                        }
+
+                        if status.isUnreadable || acknowledged {
+                            Section {
+                                Toggle("Keep as is", isOn: $acknowledged)
+                                    .accessibilityIdentifier("keepAsIsToggle")
+                            } footer: {
+                                Text("The row is saved as written and marked unreadable. Its sets can still be logged.")
+                            }
+                        }
+                    }
+
+                    Section {
+                        Button("Delete row", role: .destructive) {
+                            onDone(.deleted)
+                            dismiss()
                         }
                     }
                 }
-
-                Section {
-                    Button("Delete row", role: .destructive) {
-                        onDone(.deleted)
-                        dismiss()
-                    }
-                }
+                .listRowBackground(Theme.card)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

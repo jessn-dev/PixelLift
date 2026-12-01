@@ -57,7 +57,10 @@ struct SessionListView: View {
                             }
                     }
                 }
+                .listRowBackground(Theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("All sets")
         }
     }

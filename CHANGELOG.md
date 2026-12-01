@@ -11,6 +11,22 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (+ menu as a bottom sheet; JBN-decision, 2026-12-01)
+
+* The **+** button opens a bottom sheet (`Features/Home/StartActionsSheet.swift`) instead of the system dialog. It's sized to its rows and has a drag indicator. Swipe down or tap outside to close it. At the largest text sizes it opens full height and scrolls.
+* Two groups of rows, each with an icon and a chevron:
+    * **Workout:** Start free session, Log activity.
+    * **Import workout:** Import program, Import text or link, Import from photo.
+* **Removed from the menu:** Resume workout and Start next day. Home's Today card has **Resume workout** and its Next card has **Start**.
+* Colors: Deep Blue background (opaque), card-colored groups with the Dark Cyan border, Pale Cyan titles. Cyan is used only for the icons.
+* The chosen action runs after the sheet has closed, so its own sheet or picker opens normally. The actions, their destinations and workout state are unchanged.
+
+#### Fixed (form sheets used the system gray)
+
+* Log activity, Import text or link, Correct set, Edit row, Export diagnostics, All sets and the exercise Records page now show card-colored rows on the theme background, like the Add exercise sheet.
+* Secondary text in History and Records (dates, "was …" lines, the edit pencil, the reps-left caption) uses Soft Cyan instead of the system gray.
+* Segmented pickers (Cardio/Recovery/Other, lb/kg, Text/Link and others) have a Deep Blue track, Soft Cyan labels and a Dark Cyan selected segment with Pale Cyan text. The appearance is set once at launch (`Theme.applySegmentedControlAppearance()`). `ThemeTests` checks the new pairs.
+
 #### Changed (Add exercise sheet; JBN-decision, 2026-12-01: options A, B and C)
 
 * **Recent exercises** (`Domain/RecentExercises.swift`): the sheet lists exercises logged before, most recent first, with their last working set ("Last: 30 lb × 12", "Last: 45 sec"). Typing the name filters the list. Tapping an entry fills the name, its kind and its last set. A typed name that matches one apart from case ("dumbbell curl") is saved with the existing spelling, so records and the estimated-1RM chart don't split.
@@ -22,6 +38,7 @@ All notable changes to this project are recorded here, newest first.
 #### Changed (wording)
 
 * Decisions recorded in the code and docs as "author's decision" (and its variants) now read "JBN-decision": 91 places in 47 files (6 found later, where the tag was "(author)" or split across two lines).
+* The last 8 "author's mockup / design / wording / plan" comments now read "JBN's …".
 
 #### Added (My Programs, navigation, calendar, strength; JBN-decisions in `docs/recomendationsv1.docx`)
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a barbell was loaded, saved with the set (author's design,
+/// How a barbell was loaded, saved with the set (JBN's design,
 /// 2026-11-30): the bar, and the plates on one side, or on each side when
 /// loaded independently. The set's `load` is the computed total.
 nonisolated struct PlateLoad: Codable, Equatable, Sendable {
