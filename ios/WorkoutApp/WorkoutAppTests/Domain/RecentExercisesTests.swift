@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WorkoutCore
 @testable import WorkoutApp
 
 /// The Add exercise sheet's recent list (JBN-decision, 2026-12-01).
@@ -43,5 +44,37 @@ struct RecentExercisesTests {
         #expect(RecentExercises.filter(list, query: "  ").count == 2)
         #expect(RecentExercises.canonicalName(" dumbbell CURL ", in: list) == "Dumbbell curl")
         #expect(RecentExercises.canonicalName("Hammer curl", in: list) == "Hammer curl")
+    }
+
+    /// The active program's exercises: each once, in program order, with the
+    /// day and target; names already under Recent are left out.
+    @Test func programExercisesInOrderWithoutRecentOnes() async throws {
+        let text = """
+        Day 1 - Upper
+        Bench press - 3 x 5-8
+        Plank - 3 x 30 sec
+
+        Day 2 - Lower
+        Back squat - 3 x 5
+        bench press - 2 x 10
+        """
+        let draft = try await CoreBridge.parseText(text, sourceBytes: Data(text.utf8), fileName: "p.txt", source: .text)
+        let built = try await CoreBridge.build(draftJson: draft.draftJson, rows: CoreBridge.rowTexts(draft))
+        let program = try CoreBridge.program(json: built.programJson)
+
+        let all = ProgramExercises.list(program: program, dayLabels: built.dayLabels)
+        #expect(all.map(\.name) == ["Bench press", "Plank", "Back squat"], "each name once, case ignored")
+        #expect(all[0].summary.hasPrefix("Day 1 – "))
+        #expect(all[0].summary.contains("Target 5–8 reps"))
+        #expect(all[1].timed)
+        #expect(!all[2].timed)
+
+        let recent = RecentExercises.list([set("BENCH PRESS", load: "135", reps: 5, days: 0)])
+        let rest = ProgramExercises.list(program: program, dayLabels: built.dayLabels, excluding: recent)
+        #expect(rest.map(\.name) == ["Plank", "Back squat"], "Recent already shows bench press")
+
+        #expect(ProgramExercises.filter(all, query: "SQU").map(\.name) == ["Back squat"])
+        #expect(RecentExercises.canonicalName("back SQUAT", in: [], program: all) == "Back squat")
+        #expect(RecentExercises.canonicalName("Face pull", in: [], program: all) == "Face pull", "any other name is kept")
     }
 }

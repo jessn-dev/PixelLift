@@ -11,6 +11,13 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (Add exercise: program exercises; JBN-decision, 2026-12-01)
+
+* The Add exercise sheet also lists the active program's exercises under **In your program**, in program order, each with where it first appears and its target ("Day 1 – Upper · Target 5–8 reps"). Exercises already under Recent aren't repeated there. Typing filters both lists.
+* Tapping a program exercise fills its name and kind (Weight × reps or Time). The first set stays empty, so nothing is logged until reps or seconds are typed.
+* Any other exercise can still be typed. A typed name that matches a program exercise apart from case is saved with the program's spelling.
+* Code: `ProgramExercises` in `Domain/RecentExercises.swift`. Test: `RecentExercisesTests.programExercisesInOrderWithoutRecentOnes`. 171 unit tests pass.
+
 #### Changed (+ menu as a bottom sheet; JBN-decision, 2026-12-01)
 
 * The **+** button opens a bottom sheet (`Features/Home/StartActionsSheet.swift`) instead of the system dialog. It's sized to its rows and has a drag indicator. Swipe down or tap outside to close it. At the largest text sizes it opens full height and scrolls.

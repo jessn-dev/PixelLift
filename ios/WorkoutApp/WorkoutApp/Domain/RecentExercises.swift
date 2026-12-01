@@ -1,4 +1,5 @@
 import Foundation
+import WorkoutCore
 
 /// An exercise logged before, offered in the Add exercise sheet
 /// (JBN-decision, 2026-12-01): tap it instead of typing, so one exercise keeps
@@ -54,10 +55,59 @@ enum RecentExercises {
     }
 
     /// The existing spelling when `typed` matches a recent name apart from
-    /// case and spaces ("dumbbell curl" becomes "Dumbbell curl"); otherwise
-    /// `typed`, trimmed.
-    static func canonicalName(_ typed: String, in list: [RecentExercise]) -> String {
+    /// case and spaces ("dumbbell curl" becomes "Dumbbell curl"), or else a
+    /// program exercise's name; otherwise `typed`, trimmed.
+    static func canonicalName(_ typed: String, in list: [RecentExercise],
+                              program: [ProgramExercise] = []) -> String {
         let t = typed.trimmingCharacters(in: .whitespaces)
-        return list.first { $0.name.compare(t, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }?.name ?? t
+        let names = list.map(\.name) + program.map(\.name)
+        return names.first { sameName($0, t) } ?? t
+    }
+
+    /// Equal apart from case and accents.
+    static func sameName(_ a: String, _ b: String) -> Bool {
+        a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+    }
+}
+
+/// An exercise in the active program, offered in the Add exercise sheet
+/// (JBN-decision, 2026-12-01), so a free session can log a program exercise
+/// under the program's spelling. Any other name can still be typed.
+struct ProgramExercise: Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    /// The program prescribes seconds (plank) rather than reps.
+    let timed: Bool
+    /// Where it first appears, and its target: "Day 1 – Full Body A · Target 5–8 reps".
+    let summary: String
+}
+
+/// Builds and filters the program-exercise list.
+enum ProgramExercises {
+    /// Each exercise once, in program order (first week template, day by
+    /// day), skipping names already in `recent`: those show under Recent
+    /// with their last set.
+    static func list(program: Program, dayLabels: [String], excluding recent: [RecentExercise] = []) -> [ProgramExercise] {
+        var out: [ProgramExercise] = []
+        guard let week = program.weeks.first else { return out }
+        for day in week.days.indices {
+            let label = day < dayLabels.count ? "Day \(day + 1) – \(dayLabels[day])" : "Day \(day + 1)"
+            for p in SetSequence.plan(program: program, dayIndex: day) where !p.isDropSet {
+                let name = p.exerciseName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty,
+                      !out.contains(where: { RecentExercises.sameName($0.name, name) }),
+                      !recent.contains(where: { RecentExercises.sameName($0.name, name) }) else { continue }
+                out.append(ProgramExercise(name: name, timed: p.isTimed, summary: "\(label) · \(p.targetText)"))
+            }
+        }
+        return out
+    }
+
+    /// Entries whose name contains `query` (case and accents ignored); the
+    /// whole list when `query` is blank.
+    static func filter(_ list: [ProgramExercise], query: String) -> [ProgramExercise] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return list }
+        return list.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 }

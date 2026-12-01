@@ -5,6 +5,8 @@ import SwiftUI
 /// (design entry #65; JBN-decision, 2026-12-01):
 /// * Recent exercises, most recent first, filtered by the name being typed.
 ///   Tapping one fills the name, its kind and its last set.
+/// * The active program's other exercises. Tapping one fills its name and
+///   kind. Any name not in either list can be typed.
 /// * Weight × reps or Time, chosen upfront (Time is for planks and other abs
 ///   work, A9).
 /// * An optional first set, logged in the same step.
@@ -26,6 +28,7 @@ struct AddExerciseView: View {
     /// Read when the sheet appears (a value passed in from the session screen
     /// can be stale inside a sheet).
     @State private var recent: [RecentExercise] = []
+    @State private var program: [ProgramExercise] = []
     @State private var name = ""
     @State private var timed = false
     @State private var weight = ""
@@ -39,6 +42,10 @@ struct AddExerciseView: View {
 
     private var matches: [RecentExercise] {
         chosen == trimmedName ? [] : Array(RecentExercises.filter(recent, query: name).prefix(8))
+    }
+
+    private var programMatches: [ProgramExercise] {
+        chosen == trimmedName ? [] : ProgramExercises.filter(program, query: name)
     }
 
     /// False while the weight isn't a number; blank (bodyweight) is fine.
@@ -69,6 +76,8 @@ struct AddExerciseView: View {
                         TextField("Exercise name", text: $name)
                             .autocorrectionDisabled()
                             .accessibilityIdentifier("exerciseNameField")
+                    } footer: {
+                        Text("Pick one below, or type any exercise.")
                     }
                     if !matches.isEmpty {
                         Section(trimmedName.isEmpty ? "Recent" : "Logged before") {
@@ -80,6 +89,19 @@ struct AddExerciseView: View {
                                     }
                                 }
                                 .accessibilityIdentifier("recentExercise-\(r.name)")
+                            }
+                        }
+                    }
+                    if !programMatches.isEmpty {
+                        Section("In your program") {
+                            ForEach(programMatches) { p in
+                                Button { choose(p) } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).foregroundStyle(Theme.textPrimary)
+                                        Text(p.summary).font(.caption).foregroundStyle(Theme.textSecondary)
+                                    }
+                                }
+                                .accessibilityIdentifier("programExercise-\(p.name)")
                             }
                         }
                     }
@@ -141,12 +163,15 @@ struct AddExerciseView: View {
             .task {
                 let sets = (try? store.context.fetch(FetchDescriptor<SetView>(predicate: #Predicate { !$0.voided }))) ?? []
                 recent = RecentExercises.list(sets)
+                if let version = try? store.activeVersion(), let parsed = try? CoreBridge.program(json: version.programJson) {
+                    program = ProgramExercises.list(program: parsed, dayLabels: version.dayLabels, excluding: recent)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(firstSet == nil ? "Add" : "Log set") {
-                        onAdd(RecentExercises.canonicalName(trimmedName, in: recent), timed, firstSet)
+                        onAdd(RecentExercises.canonicalName(trimmedName, in: recent, program: program), timed, firstSet)
                         dismiss()
                     }
                     .disabled(!canConfirm)
@@ -154,6 +179,16 @@ struct AddExerciseView: View {
                 }
             }
         }
+    }
+
+    /// Fills the sheet from a program exercise: name and kind. The first set
+    /// stays empty, so nothing is logged until reps or seconds are typed.
+    private func choose(_ p: ProgramExercise) {
+        name = p.name
+        chosen = p.name
+        timed = p.timed
+        weight = ""
+        count = ""
     }
 
     /// Fills the sheet from a recent exercise: name, kind, and its last set.
