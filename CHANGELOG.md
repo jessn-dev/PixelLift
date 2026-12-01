@@ -11,6 +11,21 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Fixed (web, photo and text import: find the exercise in each line)
+
+* Imports from web pages, photos and typed text were refused as "layout wasn't recognized" unless each line used a dash, a tab or wide gaps between the name and the sets × reps. The line-by-line reader (`core/src/recognize/fallback.rs`) now looks for the exercise inside each line:
+    * Single spaces and list numbers: `Squat 4 x 6-8`, `1. Bench press 3x10`, `Row (3 x 12)`.
+    * Common wordings: `3 sets of 8-12 reps`, `3 sets x 10 reps`, `3 sets, 5 reps`, `Sets: 3, Reps: 10`, `10 reps x 3 sets`.
+    * Photographed tables: `Bench Press 3 10` (sets, then reps).
+    * A name alone on its line, followed by its prescription on the next line, or by sets and then reps on two lines.
+* Lines without an exercise (headings, page text) stay as notes, so nothing is dropped. The review still asks you to check every row.
+* Not read yet: "to failure" and AMRAP (the prescription grammar has no form for them), so those lines stay as notes.
+* Test: `core/tests/text_lines.rs`. 100 Rust tests pass.
+
+#### Fixed (backup error codes)
+
+* "Backup problem (client_error)" hid which step failed. Errors thrown on the phone now map to a clear status: credentials refused by the identity pool show "Not on the family list (not_invited)", a lost session shows "Sign in again", and anything else shows a short code naming the cause (`cognito_<type>`, `bad_reply`, `network_<code>`). Test: `BackupThrownErrorTests`. 172 unit tests pass.
+
 #### Changed (Add exercise: program exercises; JBN-decision, 2026-12-01)
 
 * The Add exercise sheet also lists the active program's exercises under **In your program**, in program order, each with where it first appears and its target ("Day 1 – Upper · Target 5–8 reps"). Exercises already under Recent aren't repeated there. Typing filters both lists.
