@@ -25,6 +25,9 @@
 pub enum Target {
     /// `ceil(P / 2)` sessions fill a week.
     Half,
+    /// `P / 2` sessions fill a week, not rounded: with P = 3, one session
+    /// scores 2/3 of a week instead of 1/2.
+    HalfExact,
     /// All `P` planned sessions are needed to fill a week.
     Full,
 }
@@ -34,13 +37,15 @@ impl Target {
     ///
     /// ```
     /// use rpg_vitality_sim::Target;
-    /// assert_eq!(Target::Half.sessions(5), 3);
-    /// assert_eq!(Target::Full.sessions(5), 5);
+    /// assert_eq!(Target::Half.sessions(5), 3.0);
+    /// assert_eq!(Target::HalfExact.sessions(5), 2.5);
+    /// assert_eq!(Target::Full.sessions(5), 5.0);
     /// ```
-    pub fn sessions(self, p: u32) -> u32 {
+    pub fn sessions(self, p: u32) -> f64 {
         match self {
-            Target::Half => p.div_ceil(2),
-            Target::Full => p,
+            Target::Half => f64::from(p.div_ceil(2)),
+            Target::HalfExact => f64::from(p) / 2.0,
+            Target::Full => f64::from(p),
         }
     }
 
@@ -48,6 +53,7 @@ impl Target {
     pub fn label(self) -> &'static str {
         match self {
             Target::Half => "ceil(P/2)",
+            Target::HalfExact => "P/2 (not rounded)",
             Target::Full => "P",
         }
     }
@@ -88,7 +94,7 @@ pub fn state(v: u32) -> &'static str {
 pub fn vitality(history: &[u32], p: u32, n: usize, target: Target) -> u32 {
     assert!(n > 0, "the window must hold at least one week");
     assert!(p > 0, "a program needs at least one planned gym day");
-    let t = f64::from(target.sessions(p));
+    let t = target.sessions(p);
     let window = &history[history.len().saturating_sub(n)..];
     let filled: f64 = window.iter().map(|&s| (f64::from(s) / t).min(1.0)).sum();
     let missing = (n - window.len()) as f64;
@@ -177,6 +183,13 @@ mod tests {
     #[test]
     fn one_empty_week_heals_after_the_window() {
         assert_eq!(one_bad_week(3, 6, Target::Half), (83, Some(6)));
+    }
+
+    #[test]
+    fn an_unrounded_half_target_evens_out_odd_programs() {
+        // At 50% adherence, ceil(3/2) leaves P = 3 at 75; P/2 gives 83.
+        assert_eq!(min_vitality(3, 0.5, 4, Target::Half, 52), 75);
+        assert_eq!(min_vitality(3, 0.5, 4, Target::HalfExact, 52), 83);
     }
 
     #[test]

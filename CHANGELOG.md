@@ -11,6 +11,11 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Added (Epic 2 E2.0.4: R0b rules spec draft; 2026-12-02)
+
+* **`docs/designs/pixellift_r0b_rules.md`:** rules v1 for the scorer and the notification planner: shared definitions (week, P per week, gym session, counted weeks, journey), quota, the XP table and level curve, the XP deduction, vitality, comeback, job tiers, class numbers, notifications, deload, the success test, the move from the XP preview, the order of evaluation and the golden diaries it needs. Every number is Proposed. Ten decisions (R0b-Q1 to Q10) each have a worked example, options and a recommendation.
+* **`tools/rpg-vitality-sim`:** adds an unrounded P/2 target (`Target::HalfExact`) and a test for it. At 50% adherence it lifts P = 3 from 75 (Wounded) to 83 and P = 5 from 83 to 90.
+
 #### Decided (one active phone per account; 2026-12-02)
 
 * **JBN-decision:** no merging of two histories; the first phone to save wins (FIFO); an account can't be active on two phones at once. A second phone signing in is blocked and offered a confirmed **Take over**; the old phone then stops backing up and keeps its unsent entries. Written in the Epic 1b design, open question 8. The rule is Decided; building it is Blocked by the M7 gate, because it changes diary-writer files.

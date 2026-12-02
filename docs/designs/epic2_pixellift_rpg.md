@@ -42,7 +42,7 @@ Nothing here touches app, `core/` or `ffi/` code.
 | E2.0.1 | This epic plan. | Done 2026-12-02 |
 | E2.0.2 | Event shapes written into the Epic 1 design as round 4 amendments: A15 revised (`GameEnabled` on every switch-on), A16 `GameDisabled`, A17 `JourneyStarted`. Documentation only (amendment, Engine changes). | Done 2026-12-02 |
 | E2.0.3 | `tools/rpg-vitality-sim/`: a standalone Rust crate (outside the root workspace, so not protected code) that simulates the proposed vitality rule across P = 2-6, adherence levels and window lengths. Its first results are under "R0b findings". When the scorer lands in E2.1, the tool must call the scorer's vitality function instead of its own copy. | Done 2026-12-02 |
-| E2.0.4 | Draft the R0b rules spec (`docs/designs/pixellift_r0b_rules.md`). It covers every number the brief and the amendment leave to R0b: quota, XP table, XP deduction, vitality formula, tier thresholds, class rules, notification rules, the success test. Every number stays [Proposed] until the author confirms it. | Next |
+| E2.0.4 | Draft the R0b rules spec (`docs/designs/pixellift_r0b_rules.md`). It covers every number the brief and the amendment leave to R0b: quota, XP table, XP deduction, vitality formula, tier thresholds, class rules, notification rules, the success test. Every number stays [Proposed] until the author confirms it. | Draft written 2026-12-02; waiting for the author's answers to R0b-Q1 to Q10 |
 | E2.0.5 | Golden diary specifications: the scenarios from the amendment's Tests section, written as plain descriptions plus expected results. They become JSON fixtures in `fixtures/events/` in E2.1. | After E2.0.4 |
 
 ### E2.1: Events and scorer skeleton [Blocked: G-M7]
@@ -93,7 +93,7 @@ From `cargo run --manifest-path tools/rpg-vitality-sim/Cargo.toml -- 4 6 8`. The
    | 8 | 6 | 8 | 88 (Healthy) |
 
 2. **The target matters more than N.** With target = P, a user who completes 75% of the plan stays Wounded for good (60-75), which is a warning they can never clear. With target = ceil(P/2), anyone at 75% or more stays Healthy. A user at 25% never dies; they settle around Critical (38-50).
-3. **Odd P is uneven under ceil(P/2).** At 50% adherence, P = 3 settles at 75 (Wounded) and P = 5 at 83, while even P stays at 100. A smoother target (for example, partial credit per session against P/2 without rounding) should be compared in R0b.
+3. **Odd P is uneven under ceil(P/2).** At 50% adherence, P = 3 settles at 75 (Wounded) and P = 5 at 83, while even P stays at 100. The sim now also runs an unrounded P/2 target: at 50%, P = 3 settles at 83 and P = 5 at 90, both Healthy. The R0b spec recommends it (R0b-Q1).
 4. **A new journey must start with a full window.** Without that, one empty first week puts a new character at 0. The sim pads missing weeks as full. R0b should state this rule.
 5. **N against Pause and the gap alerts.** Pause is capped at 3 weeks. With N = 4, an injured user who does not start a pause dies in 4 weeks, which is close to the brief's 21-day gap alert. N = 6 gives a week of margin past the third gap alert.
 
