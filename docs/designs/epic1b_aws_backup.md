@@ -1,7 +1,7 @@
 # Epic 1b: AWS Backup and Restore
 
 *   **Author:** Jesse Ngolab
-*   **Status:** In progress (2026-11-27). The backend is deployed in `us-east-2`; the kill-switch drill and M6.1 are done; the Cognito pools and Apple sign-in triggers are live, and the backup Lambda accepts only invited family members (`identity_mode = "cognito"`). The app side (sign-in, `Backup/`) waits on the unmerged branch `feat/epic1b-app-backup` until the M5 gate passes (about 2026-12-08). Current state: "Staging", the table under "Account steps".
+*   **Status:** In progress (2026-12-01: all open questions decided; see "Open questions"). Earlier state (2026-11-27): The backend is deployed in `us-east-2`; the kill-switch drill and M6.1 are done; the Cognito pools and Apple sign-in triggers are live, and the backup Lambda accepts only invited family members (`identity_mode = "cognito"`). The app side (sign-in, `Backup/`) waits on the unmerged branch `feat/epic1b-app-backup` until the M5 gate passes (about 2026-12-08). Current state: "Staging", the table under "Account steps".
 *   **Date:** 2026-11-24
 *   **RFC:** [workout_program_importer.md](./workout_program_importer.md)
 *   **Related designs:** [epic1_import_and_offline_logging.md](./epic1_import_and_offline_logging.md) (Epic 1, which this builds on). Reviewer findings: `concepts_brief.md`. Decision record: `epic1b_decisions.md` (D4-D20, answered 2026-11-24).
@@ -487,13 +487,46 @@ Rejected in the D4-D20 decisions:
 
 ## Open questions
 
+All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules guide them: never lose workout history; offline logging always works, with or without an account or AWS; AWS stays at $0.00 until monetization.
+
 1. ~~**Sign-in package A or B.**~~ Decided 2026-11-24 by the spike: **A** (the fail branch).
-2. **Restoring an incomplete backup.** This design refuses a cloud restore when any stub exists. Should a partial restore ever be offered, and is it safe? A missing `ProgramVersionSaved` could break the rebuild of later events.
-3. **Refresh-token lifetime** if package A is chosen.
-4. **Distribution.** TestFlight only, or the App Store, and in which epic. This decides account deletion, Apple token revocation and the privacy policy.
-5. **Rollback drill.** Keep the Lambda-alias drill from RFC:570, or redeploy the previous commit from the laptop.
-6. **Family testers.** The Epic 1 design mentions one external tester; the concept says an internal "Family" group. Inviting a person means keeping three lists in step: the TestFlight group, the allowlist and the alarm email list.
-7. **Public launch without "Continue offline".** App Store rule 5.1.1(v) forbids requiring an account for features that don't need one, and offline logging doesn't. Decide how offline use stays reachable before removing the button from the sign-in screen.
+2. ~~**Restoring an incomplete backup.**~~ **Decided: never.** A backup with even one stub is not restored, and there is no "restore anyway" button. A missing `ProgramVersionSaved` could break the rebuild of later events, and a partial diary can look complete. The refusal already gives the number of missing entries and points to Restore from file (`BackupRestoreError.incomplete` in `Backup/RestorePlanner.swift`). Revisit only if the event model can rebuild a diary with gaps safely.
+3. ~~**Refresh-token lifetime.**~~ **Decided: 90 days** (`refresh_token_validity` in `backend/infra/data/cognito.tf`; Cognito's default is 30). Set in Cognito, not in the app. Tokens stay in the Keychain and refresh while valid. When the refresh token expires or is revoked, the app shows "Sign in again". It never interrupts a workout to ask, and logging and export never need a sign-in.
+    *   **Refresh-token rotation is deferred.** It is offered only on Cognito's Essentials and Plus plans, and the pool is on Lite (D15). Rotation also needs the app to call `GetTokensFromRefreshToken`, because `REFRESH_TOKEN_AUTH` is refused when rotation is on (`Backup/Auth/CognitoAuthClient.swift` uses `REFRESH_TOKEN_AUTH`). Revisit with the App Store release, after checking that Essentials costs $0.00 at the family's user count.
+4. ~~**Distribution.**~~ **Decided: TestFlight first, App Store later**, as separate milestones:
+
+    | | Family beta (Epic 1b, TestFlight) | Public release (App Store) |
+    | :--- | :--- | :--- |
+    | Sign in with Apple, offline logging, backup, restore | Yes | Yes |
+    | Public registration | No | A later decision |
+    | Family allowlist (`invited`) | Yes | Revisit before public availability |
+    | In-app account deletion (Cognito user and backup partition) | Required before any build goes to Apple review | Yes |
+    | Apple token revocation | Required before any build goes to Apple review | Yes |
+    | Privacy policy in the app, and what is uploaded and why | Required before any build goes to Apple review | Yes |
+
+    *   TestFlight isn't exempt from the App Review Guidelines. Guideline 5.1.1(v) requires in-app account deletion once an app can create accounts, so deletion, Apple token revocation and the privacy policy can't simply wait until the App Store. Any build sent to Beta App Review (external testers) or App Review must have them. Builds for internal testers only aren't reviewed.
+    *   The backend API stays versioned (`/v1/`), so a delete endpoint can be added without redesigning backup.
+5. ~~**Rollback drill.**~~ **Decided: redeploy the previous known-good commit from the laptop**, not a Lambda alias. It reuses the manual deploy and local Terraform state, needs no S3 bucket or alias, and tests the recovery that would really be used. Drill steps:
+    1. Record the deployed commit and Lambda version.
+    2. Deploy a known-good earlier commit (`backend/scripts/deploy-code.sh`).
+    3. Check the Function URL with a signed request, then the head, upload and restore calls.
+    4. Redeploy the commit from step 1, and check that the app talks to it.
+    *   The drill rolls back code only. It never rolls back the DynamoDB table, deletes data, or reverses an incompatible data-model change.
+6. ~~**Family testers.**~~ **Decided: one tester list is the source of truth.** It is a git-ignored file, because it holds personal email addresses. Each tester has one row: a short ID, the Cognito `sub`, the TestFlight email, the TestFlight group (Family) and the alarm email, if any. The list drives three places: the TestFlight group, the Cognito `invited` group, and the SNS alarm subscriptions.
+    *   Adding or removing a tester starts in the list, then updates all three places. Never change just one.
+    *   Check that the three places match the list before each family beta build.
+    *   A small script and a checklist are enough; no provisioning service. The backup partition key stays the Cognito `sub`, never an email (Apple's Hide My Email relays change).
+7. ~~**Public launch without "Continue offline".**~~ **Decided: "Continue offline" stays on the launch screen permanently**, including at public launch. Workout logging doesn't need an account, so rule 5.1.1(v) requires it to work without one. Backup is an optional extra.
+    *   No account is needed to log, finish a workout or export.
+    *   Signing in later never replaces or erases the diary on the phone.
+    *   No internet and backup failures never block logging or finishing a workout.
+    *   The sign-in screen says backup can be turned on any time in Settings.
+
+**Order of the follow-up work** (from the decisions above):
+
+1. **Before the next family beta build:** apply the 90-day refresh token (data stack), set up the tester list and check it against the three places, and write the rollback drill into `docs/runbooks/drill.md`.
+2. **Before any build goes to Apple review:** in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in.
+3. **Before the public App Store launch:** decide on public registration and the allowlist, test the account lifecycle and the deletion of backup data, and run a full backup, restore and rollback exercise.
 
 ## References
 

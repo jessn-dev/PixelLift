@@ -11,6 +11,16 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Decided (Epic 1b open questions; JBN-decisions, 2026-12-01)
+
+* All seven Epic 1b open questions are closed (`docs/designs/epic1b_aws_backup.md`, "Open questions"):
+    * **Incomplete backup:** never restored. There is no partial restore. The existing refusal names the missing entries and points to Restore from file.
+    * **Refresh token:** 90 days (`backend/infra/data/cognito.tf`; not applied yet). Rotation is deferred: Cognito Lite doesn't offer it, and the app would have to switch to `GetTokensFromRefreshToken`.
+    * **Distribution:** TestFlight first, the App Store later. Any build sent to Apple review (Beta App Review or App Review) needs in-app account deletion, Apple token revocation and a privacy policy, because the app can create accounts (guideline 5.1.1(v)).
+    * **Rollback drill:** redeploy the previous known-good commit from the laptop. Code only, never the table or its data.
+    * **Family testers:** one git-ignored tester list drives the TestFlight group, the Cognito `invited` group and the alarm emails. The three are checked against it before each family build.
+    * **Continue offline:** stays on the launch screen permanently, public launch included.
+
 #### Fixed (web, photo and text import: find the exercise in each line)
 
 * Imports from web pages, photos and typed text were refused as "layout wasn't recognized" unless each line used a dash, a tab or wide gaps between the name and the sets × reps. The line-by-line reader (`core/src/recognize/fallback.rs`) now looks for the exercise inside each line:

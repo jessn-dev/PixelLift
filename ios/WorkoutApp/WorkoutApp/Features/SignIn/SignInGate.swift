@@ -12,9 +12,9 @@ nonisolated enum SignInVariant: Equatable, Sendable {
 
 /// Beta switches (JBN-decision, 2026-11-24).
 nonisolated enum BetaFlags {
-    /// "Continue offline" is on the sign-in screen during the beta. At public
-    /// launch it moves to Settings (open question: App Store rule 5.1.1(v)
-    /// forbids requiring an account for features that don't need one).
+    /// "Continue offline" is on the sign-in screen, and it stays there at public
+    /// launch (JBN-decision 2026-12-01): App Store rule 5.1.1(v) forbids
+    /// requiring an account for features that don't need one, and logging doesn't.
     static let showsContinueOffline = true
 }
 
