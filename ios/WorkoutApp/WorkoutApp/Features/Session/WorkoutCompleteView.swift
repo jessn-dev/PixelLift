@@ -15,7 +15,7 @@ struct WorkoutSummary: Equatable, Identifiable {
     /// voided and skipped sets don't count.
     static func compute(sessionId: UUID, sets: [SetView], startedAt: Date?, finishedAt: Date,
                         unit: WeightUnit, store: EventStore) -> WorkoutSummary {
-        let working = sets.filter { !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue }
+        let working = sets.filter(SetProgress.isWorking)
         let volumeKg = working.reduce(Decimal(0)) { sum, s in
             guard let load = s.load, let w = Weight(text: load, unit: s.weightUnit), let reps = s.reps else { return sum }
             return sum + w.kilograms * Decimal(reps)

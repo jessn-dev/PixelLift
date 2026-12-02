@@ -26,7 +26,7 @@ enum Strength {
 
     /// Done, not voided, not a warm-up, a weight above 0, and 1 to 12 reps.
     static func qualifies(_ s: SetView) -> (Weight, Int)? {
-        guard !s.voided, s.kind != .warmup, s.status == SetStatus.done.rawValue,
+        guard SetProgress.isWorking(s),
               let reps = s.reps, (1...maxReps).contains(reps),
               let load = s.load, let w = Weight(text: load, unit: s.weightUnit), w.value > 0 else { return nil }
         return (w, reps)

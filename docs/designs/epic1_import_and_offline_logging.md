@@ -894,7 +894,9 @@ Where this section conflicts with round 1 or with an entry below, **this section
 | A12 | Non-goal changes | This section |
 | A13 | PixelLift brief renamed (done 2026-11-22) | Done |
 | A14 | Pause events | Specified; PixelLift R1 |
-| A15 | `GameEnabled` event | Specified; PixelLift R1 |
+| A15 | `GameEnabled` event (revised in round 4) | Specified; PixelLift Epic 2 E2.1 |
+| A16 | `GameDisabled` event (round 4) | Specified; PixelLift Epic 2 E2.1 |
+| A17 | `JourneyStarted` event (round 4) | Specified; PixelLift Epic 2 E2.1 |
 
 #### A1. The personal `.xlsx` table layout
 
@@ -1134,7 +1136,32 @@ Done on 2026-11-22. The PixelLift brief is `docs/designs/pixellift_rpg_concepts.
 #### A15. Game-enabled event (specified; built in PixelLift R1)
 
 *   `GameEnabled {}`. The event's `createdAtUTC` is the moment the game skin was first switched on. XP, level and class count from it (JBN-decision: always start at level 1).
-*   It is written once. Switching the game off and on later doesn't write another one.
+*   It is written once. Switching the game off and on later doesn't write another one. *(Revised in round 4: A15 is now written on every switch-on.)*
+
+### Review round 4 amendments (accepted 2026-12-02)
+
+These come from [pixellift_rpg_amendment_1.md](./pixellift_rpg_amendment_1.md) (JBN-decisions D3 and D7, 2026-12-02). They are **specified here and built in PixelLift Epic 2, milestone E2.1** ([epic2_pixellift_rpg.md](./epic2_pixellift_rpg.md)). The code waits for the Epic 1b M7 gate (check 2027-01-01), because it touches protected code. Writing them here does not permit shipping them. Older builds keep and skip them as unknown events (A5), and the backup stores them unchanged.
+
+#### A15 (revised). Game-enabled event
+
+*   `GameEnabled {}` is now written **every time** the game skin is switched on.
+*   The **first** `GameEnabled` stays the start date for XP, level and class (level 1), and it starts the first journey.
+*   A later `GameEnabled` ends the off period that the matching `GameDisabled` began.
+
+#### A16. Game-disabled event
+
+*   `GameDisabled {}`. The event's `createdAtUTC` is the moment the game skin was switched off.
+*   Time from a `GameDisabled` to the next `GameEnabled` is left out of vitality and cannot cause decline or death.
+*   Switching the game back on resumes the same journey. Nothing is reset.
+*   A `GameDisabled` while the game is already off, or a `GameEnabled` while it is already on, has no effect. The scorer ignores it.
+
+#### A17. Journey-started event
+
+*   `JourneyStarted { journey_id: UUIDv7 }`. The event's `createdAtUTC` is the moment the user started a new character.
+*   It closes the previous journey. A death becomes final only when this event is written; before that, a diary correction can restore the character.
+*   It is user intent. The scorer cannot compute it, so it lives in the diary like A14 and A15.
+*   The first journey needs no `JourneyStarted`: it begins at the first `GameEnabled`.
+*   Workout events are never deleted or moved by a new journey. Legacy is scored from each closed journey's slice of the diary.
 
 ### Review round 3 amendments (accepted 2026-11-22)
 

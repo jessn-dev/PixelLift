@@ -34,7 +34,10 @@ enum SetProgress {
         return (done, skipped, plan.count)
     }
 
-    /// Counts toward a session's 3 working sets (Workouts ring, XP).
+    /// A working set: done, not voided, not a warm-up. This is the app's one
+    /// definition (PixelLift brief glossary). It counts toward a session's 3
+    /// working sets (Workouts ring, XP), records, estimated 1RM, recent
+    /// exercises and the workout summary.
     static func isWorking(_ s: SetView) -> Bool {
         !s.voided && s.kind != .warmup && s.status == SetStatus.done.rawValue
     }

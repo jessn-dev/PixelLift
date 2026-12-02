@@ -9,7 +9,6 @@ The Epic 1b backup backend: Rust Lambdas and Terraform. Design: [`docs/designs/e
 | [`crates/auth-triggers`](crates/auth-triggers/src/lib.rs) | Cognito triggers for native Sign in with Apple. |
 | [`infra/data`](infra/data/) | Terraform: the table and the Cognito pools (rarely applied). |
 | [`infra/code`](infra/code/) | Terraform: the Lambdas, Function URL, alarms and permissions. |
-| [`infra/spike`](infra/spike/) | The M6.1 identity spike (destroyed; kept as a record). |
 
 ## Working on it
 

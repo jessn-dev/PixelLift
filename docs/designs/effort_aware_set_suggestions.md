@@ -244,7 +244,7 @@ The review checks that the heavier rule below would have fired at sensible times
 
 ### 8. Measuring
 
-> **Tool (2026-11-29):** `python3 scripts/effort-report.py <export.json>` prints these measures per week from a diary export, recomputing heavier suggestions with the same rule as `Domain/HeavierSuggestion.swift`, and says whether the v1 data gate is met.
+> **Tool (2026-11-29, removed 2026-12-02):** `scripts/effort-report.py` printed these measures from a diary export. It was removed because it copied the app's rules (JBN-decision: no second copy of an app rule). When there is tuning data, the report is rebuilt on the app's own code: a Swift test runner, or an in-app screen after the M7 gate.
 
 From an exported diary, without analytics:
 *   **v0:** the share of working sets with an RPE, per week.

@@ -4,7 +4,8 @@
 # key). The identity pool turns a member's ID token into IAM credentials that
 # can sign calls to the backup URL, but only for members of `invited`: role
 # mapping by token, ambiguous = Deny, and a default role that allows nothing.
-# Proved by the M6.1 spike (backend/infra/spike).
+# Proved by the M6.1 spike (Epic 1b design, "Identity and sign-in"; the spike stack
+# was destroyed and its files removed 2026-12-02, still in git history at 02a23a3).
 #
 # Cost (D15): Lite tier, 10,000 MAU a month free with no expiry; identity
 # pools are free.

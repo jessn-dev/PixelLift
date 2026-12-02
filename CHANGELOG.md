@@ -11,6 +11,31 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Changed (one copy of each rule; Python for fixtures only; 2026-12-02)
+
+* **JBN-decision:** Python is allowed only for generating test fixtures, and no script may hold a second copy of an app rule. Written in `scripts/README.md`.
+* **Vitality sim moved to Rust:** `scripts/rpg-vitality-sim.py` became `tools/rpg-vitality-sim/`, a standalone crate outside the root workspace with 6 unit tests and doctests. It prints the same 60 table rows as the Python version. CI's Rust job now formats, lints and tests it.
+* **Spike removed:** `backend/infra/spike/` (the M6.1 echo Lambda and its Terraform; the stack was destroyed on 2026-11-24 and its state holds 0 resources). The record stays in the Epic 1b design and in git history (`02a23a3`).
+* **Swift: one copy of each rule** (no behaviour change; 190 unit tests pass):
+    * **"Week":** `WeekStats.weekInterval(containing:timeZone:)` is the one local ISO week. `XPPreview` now calls it.
+    * **"Gym session":** `WeekStats.isGymSession` is the one rule: finished, program day, at least 3 working sets. The Home rings and the XP preview both call it.
+    * **"Working set":** `SetProgress.isWorking` is the one rule: done, not voided, not a warm-up. The workout summary, records, estimated 1RM and recent exercises now call it.
+* **Effort report removed:** `scripts/effort-report.py` copied five app rules (working set, corrections and voids, kg/lb, step size, heavier suggestion). JBN-decision: delete now; rebuild on the app's own code when Effort-Aware v1 has tuning data.
+* **Left for after the M7 gate:** copies in the protected writer files `GuidedSetView.swift` (three copies of the working-set rule) and `HomeView.swift` (its own ISO-week calendar for the week bars). Editing those files restarts the 2-week clock.
+
+#### Added (Epic 2: PixelLift RPG started, documents only; 2026-12-02)
+
+No app, `core/` or `ffi/` code changed. The build waits for the Epic 1b M7 gate (check 2027-01-01).
+
+* **RPG spec review:** EGM review (stages 5-8) of `docs/PixelLift_RPG_Design_Specification.pdf`. Reports, the review doc and the author's answers are in `docs/reviews/rpg_spec/`.
+* **`docs/designs/pixellift_rpg_amendment_1.md`:** amends the RPG brief instead of a second spec. It covers vitality from weekly shortfall, journeys and Legacy (death derived, final only at the next journey), job tiers derived from training, Pause plus user-managed alternative training, game off and on, the Character tab with Legacy inside, and v1 art scope (8 facing directions). It has a Supersedes table and four statuses: Decided, Proposed, Open, Blocked by a gate. The XP deduction and cutting attributes stay Proposed.
+* **`docs/designs/epic2_pixellift_rpg.md`:** the work plan. Gates G-M7, G-1b, G-R0b and G-SUCCESS; milestones E2.0 (documents, now) to E2.4 (permanent-death release); first R0b findings.
+* **Epic 1 design, round 4 amendments:** A15 `GameEnabled` is now written on every switch-on; new A16 `GameDisabled` and A17 `JourneyStarted`. Specified only; built in E2.1.
+* **`tools/rpg-vitality-sim/`:** a standalone Rust crate that simulates the proposed vitality rule, run with `cargo run --manifest-path tools/rpg-vitality-sim/Cargo.toml`. It started as a Python script and was ported the same day, with identical output. First results:
+    * death takes exactly N empty weeks on every program;
+    * a target of ceil(P/2) keeps 75% adherence Healthy, while a target of P leaves it Wounded for good;
+    * a new journey must start with a full window.
+
 #### Added (Epic 1b: account deletion, privacy; 2026-12-02)
 
 Needed before any build goes to Apple review (Guideline 5.1.1(v); open question 4). Built, not yet deployed or used on a phone. Every family tester is internal, so no build needs it yet.
