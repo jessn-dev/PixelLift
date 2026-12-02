@@ -97,7 +97,7 @@ Backup is off until `BackupConfig.current` in [`ios/WorkoutApp/WorkoutApp/Backup
 
 ### Release
 
-CI runs on every pull request (Rust on Linux; iOS on a self-hosted Mac runner). TestFlight uploads are manual. See [docs/ci.md](docs/ci.md).
+CI runs on every pull request (Rust on Linux; iOS on GitHub's hosted Mac runners). TestFlight uploads are manual. See [docs/ci.md](docs/ci.md).
 
 ## Project layout
 

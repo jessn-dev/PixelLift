@@ -4,24 +4,20 @@ Three GitHub Actions workflows live in `.github/workflows/`.
 
 | Workflow | When it runs | Where | What it does |
 | --- | --- | --- | --- |
-| `ci.yml` | every push to `main`, every pull request, by hand; skipped when a change touches only `backend/` or `contracts/` | Rust job on GitHub's Linux runners; iOS jobs on the self-hosted Mac | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; builds the Rust xcframework; iOS unit tests; checks the Release build has no `.xlsx` fixtures; UI tests on pushes to `main` and on manual runs of `main` |
+| `ci.yml` | every push to `main`, every pull request, by hand; skipped when a change touches only `backend/`, `contracts/`, `docs/` or Markdown files | Rust job on GitHub's Linux runners; iOS jobs on GitHub's hosted `xcode-27` Mac image | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; builds the Rust xcframework; iOS unit tests; checks the Release build has no `.xlsx` fixtures; UI tests on pushes to `main` and on manual runs of `main` |
 | `backend.yml` | pushes to `main` and pull requests that touch `backend/`, `contracts/` or the workflow itself; by hand | GitHub's Linux runners only | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (with a DynamoDB Local service container), `cargo doc` with `RUSTDOCFLAGS=-D warnings` (missing docs and broken links fail), `terraform fmt -check` and `terraform validate` for both stacks. It holds no AWS credentials and never deploys: deploys are manual ([runbooks/deploy.md](runbooks/deploy.md)) |
-| `release.yml` | by hand only (Actions › Release to TestFlight › Run workflow) | self-hosted Mac | unit-test gate, Release archive (build number = run number), export and upload to TestFlight, the E6 checksum inventory as an artifact |
+| `release.yml` | by hand only (Actions › Release to TestFlight › Run workflow) | GitHub's hosted `xcode-27` Mac image | unit-test gate, Release archive (build number = run number), export and upload to TestFlight, the E6 checksum inventory as an artifact |
 
 The M5 release gate was dropped on 2026-11-29 (JBN-decision), so an upload no longer starts a 2-week clock. The `inventory.md` artifact is kept as a record of what each build contains; paste it into that build's CHANGELOG entry (E6).
 
 ## One-time setup
 
-### 1. The self-hosted Mac runner
+### 1. Mac runners (GitHub-hosted)
 
-The iOS jobs ask for a runner with the labels `self-hosted`, `macOS`, `ARM64`. GitHub adds these labels to a Mac runner automatically.
+Every job runs on GitHub's runners; there's no self-hosted runner (JBN-decision 2026-12-01: the repository stays private, and the laptop no longer runs CI). The Mac jobs use the `xcode-27` image (macOS 27, arm64). `.github/actions/setup-xcode` picks the newest installed Xcode at or above 27.2 and an available iPhone simulator with iOS 27, and sets `DESTINATION`.
 
-1. On GitHub: the repository › **Settings** › **Actions** › **Runners** › **New self-hosted runner** › **macOS**, architecture **ARM64**.
-2. Run the commands GitHub shows, in a folder outside the repository (for example `~/actions-runner`). Accept the default labels.
-3. Install it as a service so it starts at login: `./svc.sh install` then `./svc.sh start` in that folder.
-4. The Mac needs the same tools you build with: Xcode 27.2 with the iOS 27.2 simulator runtime and the "iPhone 18 Pro Max" simulator, and `rustup` (the toolchain in `rust-toolchain.toml`, including the iOS targets, installs on first use).
-
-Jobs wait in the queue while the Mac is off or asleep.
+* **Minutes:** the repository is private, so a macOS minute counts as 10 of the plan's included Actions minutes (Linux counts 1). Check usage in GitHub › Settings › Billing and plans. With the default $0 spending limit, jobs stop when the minutes run out; nothing is charged.
+* To save minutes: docs-only and backend-only changes skip the Mac jobs, a new push cancels the branch's running CI, UI tests run only on pushes to `main` and manual runs, and the Rust build is cached.
 
 ### 2. App Store Connect API key (for `release.yml`)
 

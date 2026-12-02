@@ -11,10 +11,12 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
-#### Changed (TestFlight releases run on a GitHub-hosted Mac)
+#### Changed (all CI and releases run on GitHub-hosted runners; JBN-decision, 2026-12-01)
 
-* `release.yml` runs on GitHub's `xcode-27` image (macOS 27, arm64) instead of the laptop's self-hosted runner. It picks the newest installed Xcode 27 at or above 27.2 and an available iPhone simulator with iOS 27 for the unit tests, and caches the Rust build. Signing is unchanged (unsigned archive, ad hoc entitlements, Apple's cloud-managed certificate through the App Store Connect key).
-* Cost: the repository is private, so hosted macOS minutes count 10 times against the plan's included Actions minutes. CI (`ci.yml`) still uses the self-hosted runner.
+* The repository stays private (option C), and the laptop's self-hosted runner is retired. `ci.yml` iOS jobs and `release.yml` run on GitHub's `xcode-27` image (macOS 27, arm64).
+* `.github/actions/setup-xcode` (shared) picks the newest installed Xcode at or above 27.2 and an available iPhone simulator with iOS 27. The hard-coded "iPhone 18 Pro Max, OS=27.2" destination is gone.
+* Saving minutes (private repository: a macOS minute counts as 10): docs-only and Markdown-only changes now also skip the Mac jobs; the Rust build is cached; UI tests still run only on pushes to `main` and manual runs, now with per-test time limits (240 s); every Mac job stops after 60 minutes.
+* Signing is unchanged (unsigned archive, ad hoc entitlements, Apple's cloud-managed certificate through the App Store Connect key). `docs/ci.md` updated.
 
 #### Added (family tester list and rollback drill)
 

@@ -1,0 +1,37 @@
+# Shared by ci.yml and release.yml on GitHub's hosted `xcode-27` image.
+# Selects the newest installed Xcode at or above `min-version`, and exports
+# DESTINATION: an available iPhone simulator on an iOS 27 runtime.
+name: Set up Xcode and a simulator
+description: Select Xcode >= min-version and export DESTINATION for an iOS 27 iPhone simulator
+inputs:
+  min-version:
+    description: Lowest Xcode version accepted (the project and the iOS 27.2 SDK need 27.2)
+    default: "27.2"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        XCODE_MIN: ${{ inputs.min-version }}
+      run: |
+        set -euo pipefail
+        best=""; bestv=""
+        for app in /Applications/Xcode_27*.app /Applications/Xcode.app; do
+          [ -d "$app" ] || continue
+          v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo 0)
+          echo "Found $app ($v)"
+          if [ "$(printf '%s\n%s\n' "$XCODE_MIN" "$v" | sort -V | head -1)" = "$XCODE_MIN" ]; then
+            if [ -z "$best" ] || [ "$(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1)" = "$v" ]; then
+              best="$app"; bestv="$v"
+            fi
+          fi
+        done
+        [ -n "$best" ] || { echo "::error::No Xcode >= $XCODE_MIN on this image"; exit 1; }
+        sudo xcode-select -s "$best/Contents/Developer"
+        xcodebuild -version
+        udid=$(xcrun simctl list devices available -j | jq -r '
+          [.devices | to_entries[] | select(.key | test("iOS-27")) | .value[]
+           | select(.name | startswith("iPhone"))] | last | .udid // empty')
+        [ -n "$udid" ] || { echo "::error::No iPhone simulator with iOS 27"; exit 1; }
+        xcrun simctl list devices available | grep "$udid"
+        echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
