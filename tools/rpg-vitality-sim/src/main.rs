@@ -4,7 +4,7 @@
 //! cargo run --manifest-path tools/rpg-vitality-sim/Cargo.toml -- [N ...]
 //! ```
 //!
-//! `N` is a window length in weeks (default 4 6 8). Both targets are printed.
+//! `N` is a window length in weeks (default 4 6 8). Every target is printed.
 
 use rpg_vitality_sim::{Target, min_vitality, one_bad_week, state, weeks_until};
 
@@ -23,7 +23,7 @@ fn main() {
     if windows.is_empty() {
         windows = vec![4, 6, 8];
     }
-    for target in [Target::Half, Target::Full] {
+    for target in [Target::Half, Target::HalfExact, Target::Full] {
         for &n in &windows {
             println!(
                 "### Target = {} sessions, window N = {n} weeks\n",
