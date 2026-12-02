@@ -111,6 +111,39 @@ pub fn parse_text(
     Ok(draft)
 }
 
+/// Imports a PDF's text layer, read two ways by the app: `text` in the
+/// order the PDF stores it, and `layout_text` rebuilt line by line from where
+/// each piece sits on the page (a table's name, reps and sets side by side).
+/// The reading with more exercises read cleanly wins; on a tie, `text`. A
+/// table PDF often stores each column whole, so only the layout reading
+/// keeps a name beside its sets; a page set in two columns reads best as
+/// stored (2026-12-02).
+///
+/// # Errors
+///
+/// As [`parse_text`], when neither reading imports.
+pub fn parse_pdf_text(
+    text: &str,
+    layout_text: &str,
+    source_bytes: &[u8],
+    file_name: &str,
+) -> CoreResult<ImportDraft> {
+    let clean = |d: &ImportDraft| {
+        d.rows
+            .iter()
+            .filter(|r| r.kind == RowKind::Exercise && r.status == RowStatus::Ok)
+            .count()
+    };
+    let stored = parse_text(text, source_bytes, file_name, TextSource::Pdf);
+    let laid_out = parse_text(layout_text, source_bytes, file_name, TextSource::Pdf);
+    match (stored, laid_out) {
+        (Ok(a), Ok(b)) if clean(&b) > clean(&a) => Ok(b),
+        (Ok(a), _) => Ok(a),
+        (Err(_), Ok(b)) => Ok(b),
+        (Err(e), Err(_)) => Err(e),
+    }
+}
+
 /// Where imported text came from (import phases 4-6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextSource {

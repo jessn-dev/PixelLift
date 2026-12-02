@@ -36,6 +36,9 @@ enum NowItem: Equatable {
 struct Suggestion: Equatable {
     enum WeightSource: Equatable {
         case thisSession, lastTime(Date), none
+        /// The sheet's weight, the first time the lift is logged
+        /// (JBN-decision 2026-12-02).
+        case program
         /// Effort-Aware v1 §5: one step up from last time, with its reason.
         case heavier(String)
     }
@@ -619,6 +622,7 @@ struct SessionScreen: View {
         case .lastTime(let date):
             return "From last time · \(date.formatted(.dateTime.month(.abbreviated).day()))" + rpeSuffix(suggestion.sourceRPE)
         case .heavier(let reason): return reason
+        case .program: return "From your program"
         case .none: return nil
         }
     }
@@ -772,6 +776,17 @@ struct SessionScreen: View {
             s.weightUnit = target
             s.weightSource = inSession != nil ? .thisSession : .lastTime(p.loggedAt)
             s.sourceRPE = (try? store.rpe(for: [p.eventId]))?[p.eventId]
+        }
+        // The sheet's weight, the first time this lift is logged.
+        if previous == nil, case .planned(let p) = item, p.programLoad != nil {
+            let everLogged = ((try? store.sets(exercise: item.exerciseName)) ?? [])
+                .contains { !$0.voided && $0.kind != .warmup }
+            let target = sessionUnits[item.exerciseName] ?? unit
+            if let w = SetSequence.programWeight(p.programLoad, everLogged: everLogged, unit: target) {
+                s.weight = w.storageString
+                s.weightUnit = target
+                s.weightSource = .program
+            }
         }
         // Effort-Aware v1 §5: set 1 of an exercise not yet done today.
         if inSession == nil, case .planned(let p) = item, p.setIndex == 0,

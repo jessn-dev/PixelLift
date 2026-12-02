@@ -3,7 +3,7 @@
 //! same value.
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Count, Intensity, Qty, SetGroup, Target, Unit};
+use crate::model::{Count, Intensity, Load, LoadUnit, Qty, SetGroup, Target, Unit};
 
 fn qty_text(q: Qty) -> String {
     if q.lo == q.hi {
@@ -15,6 +15,26 @@ fn qty_text(q: Qty) -> String {
 
 /// The text after the set count: ` 12-15 reps`, ` 60sec`, ` amrap`,
 /// ` 20 m`, or empty.
+/// `100 kg`, `102.5 kg`, `40-45 lb`.
+fn load_text(l: Load) -> String {
+    let n = |v: f64| {
+        if v.fract() == 0.0 {
+            format!("{v:.0}")
+        } else {
+            format!("{v}")
+        }
+    };
+    let unit = match l.unit {
+        LoadUnit::Kg => "kg",
+        LoadUnit::Lb => "lb",
+    };
+    if l.lo == l.hi {
+        format!("{} {unit}", n(l.lo))
+    } else {
+        format!("{}-{} {unit}", n(l.lo), n(l.hi))
+    }
+}
+
 fn target_text(t: &Target) -> CoreResult<String> {
     match t {
         Target::Reps(q) => Ok(format!(" {} reps", qty_text(*q))),
@@ -46,6 +66,28 @@ fn target_text(t: &Target) -> CoreResult<String> {
 /// [`CoreError::Internal`] if a group has a
 /// target or count that has no canonical text.
 pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
+    // A weight shared by every group writes last: `3sets 5 reps @ 100 kg`
+    // (JBN-decision 2026-12-02). Different weights keep the original text.
+    if let Some(load) = groups.iter().find_map(|g| g.load) {
+        if groups.iter().any(|g| g.load != Some(load)) {
+            return Err(CoreError::internal(
+                "different weights keep the original text",
+            ));
+        }
+        let plain: Vec<SetGroup> = groups
+            .iter()
+            .cloned()
+            .map(|mut g| {
+                g.load = None;
+                g
+            })
+            .collect();
+        return Ok(format!(
+            "{} @ {}",
+            write_prescription(&plain)?,
+            load_text(load)
+        ));
+    }
     // Import phase 3: one group with an RPE writes `... @ rpe 8`. Labels and
     // RPE lists have no canonical form; callers keep the original text, which
     // parses again to the same groups.
@@ -197,6 +239,33 @@ mod tests {
         assert_eq!(round_trip("4 x 20 meters"), "4sets 20 m");
         assert_eq!(round_trip("120 feet"), "120 ft");
         assert_eq!(round_trip("3 x 1 mile"), "3sets 1 mi");
+    }
+
+    /// JBN-decision 2026-12-02: a weight reads as the groups' load and
+    /// writes last.
+    #[test]
+    fn weights_round_trip() {
+        assert_eq!(round_trip("3 x 5 @ 100 kg"), "3sets 5 reps @ 100 kg");
+        assert_eq!(round_trip("5 x 5 225lbs"), "5sets 5 reps @ 225 lb");
+        assert_eq!(round_trip("1 x 5 at 102.5 kg"), "1sets 5 reps @ 102.5 kg");
+        assert_eq!(round_trip("3 x 8 @ 40-45 lb"), "3sets 8 reps @ 40-45 lb");
+        assert_eq!(
+            round_trip("3x5 @ rpe 8 @ 100 kg"),
+            "3sets 5 reps @ rpe 8 @ 100 kg"
+        );
+        let p = crate::grammar::parse_prescription("3 x 5 @ 100 kg").unwrap();
+        assert_eq!(
+            p.groups[0].load,
+            Some(Load {
+                lo: 100.0,
+                hi: 100.0,
+                unit: LoadUnit::Kg
+            })
+        );
+        assert!(
+            crate::grammar::parse_prescription("3x5 @ 75%").is_err(),
+            "a percentage isn't a load; the fallback keeps it as a note"
+        );
     }
 
     #[test]

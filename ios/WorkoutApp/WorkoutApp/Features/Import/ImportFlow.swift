@@ -54,8 +54,8 @@ final class ImportCoordinator {
             case .pdf:
                 // A text PDF reads directly; a scan goes through recognition.
                 if let text = TextExtractor.pdfText(received.bytes) {
-                    return try await CoreBridge.parseText(text, sourceBytes: received.bytes,
-                                                          fileName: received.fileName, source: .pdf)
+                    return try await CoreBridge.parsePDFText(text, layoutText: TextExtractor.pdfLayoutText(received.bytes),
+                                                             sourceBytes: received.bytes, fileName: received.fileName)
                 }
                 let text = try await TextExtractor.recognize(TextExtractor.pdfPageImages(received.bytes))
                 return try await CoreBridge.parseText(text, sourceBytes: received.bytes,

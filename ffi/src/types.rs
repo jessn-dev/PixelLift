@@ -289,6 +289,42 @@ pub struct SetGroup {
     pub label: Option<String>,
     /// A technique such as a drop set, if any.
     pub technique: Option<Technique>,
+    /// The prescribed weight (`@ 100 kg`), if any: filled in the first time
+    /// the lifter logs the lift.
+    pub load: Option<Load>,
+}
+
+/// A prescribed weight: see [`workout_core::model::Load`].
+#[derive(uniffi::Record)]
+pub struct Load {
+    /// The weight, or the low end of a range.
+    pub lo: f64,
+    /// The high end of a range; equal to `lo` for one weight.
+    pub hi: f64,
+    /// Kilograms or pounds, as written.
+    pub unit: LoadUnit,
+}
+
+/// The unit of a [`Load`].
+#[derive(uniffi::Enum)]
+pub enum LoadUnit {
+    /// Kilograms.
+    Kg,
+    /// Pounds.
+    Lb,
+}
+
+impl From<m::Load> for Load {
+    fn from(l: m::Load) -> Self {
+        Load {
+            lo: l.lo,
+            hi: l.hi,
+            unit: match l.unit {
+                m::LoadUnit::Kg => LoadUnit::Kg,
+                m::LoadUnit::Lb => LoadUnit::Lb,
+            },
+        }
+    }
 }
 
 impl From<m::SetGroup> for SetGroup {
@@ -303,6 +339,7 @@ impl From<m::SetGroup> for SetGroup {
             }),
             label: g.label,
             technique: g.technique.map(Into::into),
+            load: g.load.map(Into::into),
         }
     }
 }

@@ -81,6 +81,26 @@ pub fn parse_text(
     })
 }
 
+/// Imports a PDF's text layer read two ways (stored order and page layout):
+/// see [`workout_core::parse_pdf_text`].
+///
+/// # Errors
+///
+/// As [`parse_text`]. A panic inside the core is caught and returned as
+/// [`FfiError::Internal`].
+#[uniffi::export]
+pub fn parse_pdf_text(
+    text: String,
+    layout_text: String,
+    source_bytes: Vec<u8>,
+    file_name: String,
+) -> Result<ImportDraft, FfiError> {
+    guard(|| {
+        let draft = workout_core::parse_pdf_text(&text, &layout_text, &source_bytes, &file_name)?;
+        ImportDraft::from_core(draft)
+    })
+}
+
 /// Restores a draft the app saved: see
 /// [`workout_core::import_draft_from_json`].
 ///
