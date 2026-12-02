@@ -11,6 +11,18 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Added (import: to failure, max reps in a time, 5+, distances, Guidelines sheets; JBN-decisions, 2026-12-02)
+
+* **As many reps as possible:** `3 x AMRAP`, `3 sets to failure`, `3 x max reps`, `3 sets reps to failure` and `as many reps as possible` import as to-failure sets ("To failure" on the session card). A time-capped circuit such as `AMRAP 20 min: …` isn't a set target and stays a note.
+* **Max reps in a time:** `max reps in 60 sec` and `reps in 60 secs` import as to-failure sets, with "in 60 sec" shown on the card ("To failure · in 60 sec"). You log the reps you got.
+* **`N+` sets:** `3 x 5+` imports as 2 sets of 5, then 1 set to failure shown as "To failure · at least 5".
+* **Distances:** `4 x 20 m`, `3 x 40 yd`, `120 ft`, `3 sets 30-40 meters`, `5 km`, `1 mile` import as distance targets ("Target 20 m"). You log them as weight × reps (reps: 1, or the number of trips). `m` is meters; minutes are `min`.
+* A distance or to-failure line needs no set count (`Yoke walk 120 ft`, `Push-ups to failure`); a bare number still doesn't count.
+* **Guidelines sheets:** a text-only sheet beside the program (at most 40 rows, no exercise found, a letter in every cell) imports as program notes, one per row. A line starting "Warm up" or "Rest" is kept as a warm-up or rest rule. The review report says "Sheet 'Guidelines' imported as program notes". Number sheets such as 1RM calculators are left out.
+* Canonical text: `3sets amrap`, `4sets 20 m`, `120 ft`. Labeled forms (`3 x 5+`, `max reps in 60 sec`) keep their original text, which reads back the same.
+* Code: `core/src/grammar/prescription.rs`, `core/src/grammar/canonical.rs`, `core/src/recognize/fallback.rs`, `core/src/lib.rs` (`is_text_only`), `core/src/assemble.rs` (`note_rows_from_sheet`), `Domain/SetSequence.swift` (`failureLabel`). Tests: grammar and canonical unit tests, `core/tests/text_lines.rs`, `core/tests/packed_day_rows.rs`, `TargetTextTests.failureLabels`. 109 Rust tests and 183 iOS unit tests pass.
+* **Programs:** nothing to build. Templates, "Write your own" and the featured-lift picker shipped in #41; keeping the original file and editing in place were decided against (`docs/designs/programs_and_versions.md`).
+
 #### Fixed (two devices backing up one restored diary; JBN-decision A + C, 2026-12-02)
 
 * **The problem:** a restore copies the diary's event IDs, so a second device signed in with the same account held the same diary and backed up to the same place. If both logged after the restore, the second device's backup skipped its own new entries (a 412 moved its cursor past them), still said "Backed up", and Log out there would have erased them.

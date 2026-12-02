@@ -72,3 +72,36 @@ fn page_text_around_the_program_stays_as_notes() {
         "nothing is dropped: headings and page text are kept"
     );
 }
+
+/// Import phase 3 leftovers (JBN-decisions 2026-12-02): as many reps as
+/// possible, max reps in a time window, `N+`, and distances.
+#[test]
+fn failure_time_windows_plus_and_distances() {
+    assert_eq!(
+        exercises(
+            "Push-ups 3 x AMRAP\nPull-ups - 3 sets to failure\nBurpees: max reps in 60 sec\nSquat 3 x 5+\nSled push 4 x 20 m\nFarmer carry 3 x 40 yd\nYoke walk 120 ft"
+        ),
+        [
+            "Push-ups [3sets amrap]",
+            "Pull-ups [3sets amrap]",
+            "Burpees [max reps in 60 sec]",
+            "Squat [3 x 5+]",
+            "Sled push [4sets 20 m]",
+            "Farmer carry [3sets 40 yd]",
+            "Yoke walk [120 ft]"
+        ]
+    );
+}
+
+/// A time-capped circuit isn't a set target: it stays a note, as before.
+#[test]
+fn a_time_capped_amrap_stays_a_note() {
+    let text = "Day 1\nSquat 3 x 5\nAMRAP 20 min: 10 burpees, 15 air squats";
+    let draft = parse_text(text, text.as_bytes(), "p.txt", TextSource::Web).expect("imports");
+    assert!(
+        draft
+            .rows
+            .iter()
+            .any(|r| r.prescription_text.is_empty() && r.exercise_text.contains("AMRAP 20 min"))
+    );
+}

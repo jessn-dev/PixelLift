@@ -207,10 +207,28 @@ fn parse_workbook(
         ));
     }
 
-    // A10: the weekly schedule sheet is not imported; say so.
+    // A10: the weekly schedule sheet is not imported; say so. A text-only
+    // sheet ("Guidelines": warm-up, rest, stop if it hurts) becomes program
+    // notes (JBN-decision 2026-12-02).
     for s in &workbook.sheets {
         let lower = s.name.to_ascii_lowercase().replace(['_', '-'], " ");
-        if !selected.contains(&s.name) && (lower.contains("split") || lower.contains("weekly")) {
+        let schedule = lower.contains("split") || lower.contains("weekly");
+        if !selected.contains(&s.name) && !schedule && is_text_only(s) {
+            rows.extend(assemble::note_rows_from_sheet(s, &mut next_id));
+            report.push(
+                Severity::Info,
+                model::Src {
+                    sheet: s.name.clone(),
+                    row: None,
+                    col: None,
+                    raw: String::new(),
+                },
+                s.name.clone(),
+                format!("Sheet '{}' imported as program notes", s.name),
+                None,
+            );
+        }
+        if !selected.contains(&s.name) && schedule {
             report.push(
                 Severity::Info,
                 model::Src {
@@ -242,6 +260,22 @@ fn parse_workbook(
         rows: built.rows,
         report,
     })
+}
+
+/// A sheet of advice, not a program: at most 40 rows, no recognizer (not
+/// even the line-by-line fallback) finds an exercise in it, and every cell
+/// has a letter, so calculators and number tables are left out.
+fn is_text_only(sheet: &grid::Sheet) -> bool {
+    let mut rows: Vec<u32> = sheet.cells.iter().map(|c| c.row).collect();
+    rows.dedup();
+    !rows.is_empty()
+        && rows.len() <= 40
+        && sheet
+            .cells
+            .iter()
+            .all(|c| c.text.trim().is_empty() || c.text.chars().any(|ch| ch.is_alphabetic()))
+        && !recognize::registry().iter().any(|r| r.accepts(sheet))
+        && !recognize::Recognizer::accepts(&recognize::fallback::FallbackRecognizer, sheet)
 }
 
 /// Restores a draft saved by the app (`ImportDraft` as JSON, written by Rust).

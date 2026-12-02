@@ -3,7 +3,7 @@
 //! same value.
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Count, Intensity, Qty, SetGroup, Target};
+use crate::model::{Count, Intensity, Qty, SetGroup, Target, Unit};
 
 fn qty_text(q: Qty) -> String {
     if q.lo == q.hi {
@@ -13,11 +13,24 @@ fn qty_text(q: Qty) -> String {
     }
 }
 
-/// The text after the set count: ` 12-15 reps`, ` 60sec`, or empty.
+/// The text after the set count: ` 12-15 reps`, ` 60sec`, ` amrap`,
+/// ` 20 m`, or empty.
 fn target_text(t: &Target) -> CoreResult<String> {
     match t {
         Target::Reps(q) => Ok(format!(" {} reps", qty_text(*q))),
         Target::Seconds(q) => Ok(format!(" {}sec", qty_text(*q))),
+        // Import phase 3 leftovers (2026-12-02).
+        Target::Failure => Ok(" amrap".into()),
+        Target::Distance { qty, unit } => {
+            let u = match unit {
+                Unit::M => "m",
+                Unit::Km => "km",
+                Unit::Ft => "ft",
+                Unit::Yd => "yd",
+                Unit::Mi => "mi",
+            };
+            Ok(format!(" {} {u}", qty_text(*qty)))
+        }
         Target::None => Ok(String::new()),
         other => Err(CoreError::internal(format!(
             "no canonical text for target {other:?} yet"
@@ -178,5 +191,19 @@ mod tests {
         );
         assert_eq!(round_trip("3 x 8 per side"), "3sets 8 reps per side");
         assert_eq!(round_trip("15\u{2013}20 min"), "900-1200sec");
+        // As many reps as possible, and distances (2026-12-02).
+        assert_eq!(round_trip("3 sets to failure"), "3sets amrap");
+        assert_eq!(round_trip("AMRAP"), "amrap");
+        assert_eq!(round_trip("4 x 20 meters"), "4sets 20 m");
+        assert_eq!(round_trip("120 feet"), "120 ft");
+        assert_eq!(round_trip("3 x 1 mile"), "3sets 1 mi");
+    }
+
+    #[test]
+    fn labeled_forms_keep_their_text() {
+        for text in ["3 x 5+", "max reps in 60 sec"] {
+            let parsed = parse_prescription(text).unwrap();
+            assert!(write_prescription(&parsed.groups).is_err(), "{text}");
+        }
     }
 }

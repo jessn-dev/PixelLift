@@ -44,13 +44,17 @@ fn is_week_heading(text: &str) -> bool {
 
 /// True for text the grammar reads as a prescription with a set count and a
 /// real target: `3x12`, `4 × 8-10`, `3 sets 60sec`. A bare `12` doesn't count.
+/// A distance or "as many as possible" needs no set count (`120 ft`, `to
+/// failure`, 2026-12-02): its words can't be a stray number.
 fn is_prescription(text: &str) -> bool {
     let Ok(p) = parse_prescription(text) else {
         return false;
     };
     !p.groups.is_empty()
         && p.groups.iter().all(|g| {
-            g.count != Count::Open && !matches!(g.target, Target::Unparsed { .. } | Target::None)
+            let counted = g.count != Count::Open
+                || matches!(g.target, Target::Distance { .. } | Target::Failure);
+            counted && !matches!(g.target, Target::Unparsed { .. } | Target::None)
         })
 }
 
