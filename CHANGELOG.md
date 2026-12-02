@@ -26,6 +26,7 @@ All notable changes to this project are recorded here, newest first.
     * **Family testers:** one git-ignored tester list drives the TestFlight group, the Cognito `invited` group and the alarm emails. The three are checked against it before each family build.
     * **Continue offline:** stays on the launch screen permanently, public launch included.
     * **Account deletion timing:** every family tester is an internal TestFlight tester, so no build is reviewed by Apple yet. Account deletion, Apple token revocation and the privacy policy wait until the first reviewed build (an external tester or the App Store).
+
 #### Changed (Log out backs up and erases; sign-in restores; Apple name; JBN-decisions, 2026-12-01)
 
 * **Log out** (More › Account, Profile): asks "Log out of PixelLift?", then backs up every entry (even with "Back up this iPhone" off), erases the diary, unfinished imports, shared items, the backup state and every setting from this iPhone, and shows the sign-in screen ("Welcome back").
