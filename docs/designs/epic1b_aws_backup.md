@@ -524,7 +524,7 @@ All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules
 
 **Order of the follow-up work** (from the decisions above):
 
-1. **Before the next family beta build:** apply the 90-day refresh token (data stack), set up the tester list and check it against the three places, and write the rollback drill into `docs/runbooks/drill.md`.
+1. **Before the next family beta build:** apply the 90-day refresh token (data stack); fill in the tester list and run `backend/scripts/check-testers.sh` (list, script and steps added 2026-12-01: `docs/runbooks/family-testers.md`); run the rollback drill (written 2026-12-01: `docs/runbooks/drill.md`, "Rollback drill").
 2. **Before any build goes to Apple review:** in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in.
 3. **Before the public App Store launch:** decide on public registration and the allowlist, test the account lifecycle and the deletion of backup data, and run a full backup, restore and rollback exercise.
 

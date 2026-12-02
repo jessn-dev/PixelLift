@@ -36,3 +36,7 @@ crash.log
 
 # Terraform archive_file output (spike)
 backend/infra/spike/.build/
+
+# Family tester list (holds personal email addresses). The committed template
+# is backend/testers.example.tsv; see docs/runbooks/family-testers.md.
+backend/testers.tsv

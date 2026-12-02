@@ -11,6 +11,11 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Added (family tester list and rollback drill)
+
+* **Family tester list:** `backend/testers.tsv` (git-ignored; template `backend/testers.example.tsv`) is the one list behind the TestFlight group, the Cognito `invited` group and the alarm emails. `backend/scripts/check-testers.sh` compares it with `invited` and the alarm subscriptions (exit 1 on a difference) and prints the TestFlight emails to check by hand. Steps to add or remove a tester: `docs/runbooks/family-testers.md`.
+* **Rollback drill:** `docs/runbooks/drill.md`, "Rollback drill": redeploy a known-good commit, check, go forward again. Code only, never the table. Not run yet.
+
 #### Decided (Epic 1b open questions; JBN-decisions, 2026-12-01)
 
 * All seven Epic 1b open questions are closed (`docs/designs/epic1b_aws_backup.md`, "Open questions"):
