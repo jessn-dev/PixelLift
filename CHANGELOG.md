@@ -11,6 +11,19 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Added (Epic 1b: account deletion, privacy; 2026-12-02)
+
+Needed before any build goes to Apple review (Guideline 5.1.1(v); open question 4). Built, not yet deployed or used on a phone. Every family tester is internal, so no build needs it yet.
+
+* **Settings › Account › Delete account:** confirms, asks Apple to confirm, deletes the backup and the sign-in, and removes PixelLift from Sign in with Apple. Your workouts stay on the iPhone. If a step fails, nothing after it runs and "Try again" starts over. If Apple's grant can't be revoked, the account is still deleted and the alert says how to remove PixelLift under Settings › your name › Sign in with Apple.
+* **Backend `DELETE /v1/account`:** revokes Apple's grant with the fresh authorization code (an ES256 client secret signed with the team's Sign in with Apple key, read from SSM), deletes the head first and then up to 500 events per call; the app repeats it while `more` is true. It uses the role's existing `BatchWriteItem` (still no `DeleteItem` or `Scan`) and only the caller's own partition. The app deletes the Cognito user with Cognito's own `DeleteUser`.
+* **Settings › About › Privacy** and `docs/privacy-policy.md`: what stays on the iPhone, what Sign in with Apple and backup store and where (AWS, Ohio), no ads or tracking, 7-day call logs without workout content, how to delete.
+* **Privacy manifest** (`PrivacyInfo.xcprivacy`): no tracking; fitness data, user ID, email and name, linked to the account, for app functionality only; required-reason APIs UserDefaults (CA92.1) and file timestamps (C617.1).
+* The "works fully without signing in" check is the UI suite: every UI test runs signed out (`-skip-sign-in`).
+* Terraform: `ssm:GetParameter` on `/pixellift/apple-signin-key`, and `APPLE_*` settings once `apple_key_id` is set. Runbook: `docs/runbooks/account-deletion.md` (create the key, store it, deploy, test).
+* Left before a reviewed build, deferred to the public beta release (JBN-decision 2026-12-02): create the Apple key, deploy, test with an account you can lose, and publish the privacy policy (the repository goes public then, so GitHub Pages serves it for free), pick a contact address, and answer App Store Connect's privacy questions to match the manifest.
+* Code: `backend/crates/backup/src/apple.rs`, `lib.rs` (`delete_account`), `store.rs` (`delete_batch`, `delete_all`), `main.rs`, `backend/infra/code/lambdas.tf`, `variables.tf`; app: `Backup/AccountDeletion.swift`, `BackupClient.deleteAccount`, `CognitoSession.deleteUser`, `Features/Settings/DeleteAccountButton.swift`, `PrivacyView.swift`, `PrivacyInfo.xcprivacy`. Tests: backend 91 (3 new handler tests, the client-secret test), iOS 190 (`AccountDeletionTests`).
+
 #### Added (import: table PDFs, weights as notes, 5,3,1+, distance flags; 2026-12-02)
 
 * **Table PDFs:** the app reads a PDF's text two ways: in the order the PDF stores it, and rebuilt line by line from where each piece sits on the page. The core keeps whichever finds more exercises (`parse_pdf_text`). A table PDF that stores each column whole now keeps each name beside its reps and sets. On the sample PDFs, exercises read went from 11 to 27 (3-day strength program), 1 to 17 (6-week functional training) and 25 to 31 (upper/lower 4-day).

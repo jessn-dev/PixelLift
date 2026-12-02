@@ -77,6 +77,7 @@ struct SettingsView: View {
                     LabeledContent("Signed in with Apple",
                                    value: auth.name ?? auth.email.map(ProfileView.displayEmail) ?? "Email hidden")
                     LogOutButton()
+                    DeleteAccountButton()
                 } else {
                     Button("Sign in with Apple") { showSignIn = true }
                         .accessibilityIdentifier("settingsSignIn")
@@ -110,6 +111,8 @@ struct SettingsView: View {
                 }
             }
             Section("About") {
+                NavigationLink("Privacy") { PrivacyView() }
+                    .accessibilityIdentifier("privacyLink")
                 LabeledContent("App", value: appVersion)
                 LabeledContent("Core", value: CoreBridge.version())
             }

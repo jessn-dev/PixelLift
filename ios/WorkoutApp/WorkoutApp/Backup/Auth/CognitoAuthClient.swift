@@ -118,6 +118,13 @@ nonisolated struct CognitoAuthClient: Sendable {
         ])
     }
 
+    /// Deletes the signed-in user from the user pool (account deletion,
+    /// 2026-12-02). Cognito's own self-service call: the access token proves
+    /// who is asking, so no backend is needed.
+    func deleteUser(accessToken: String) async throws {
+        _ = try await call("idp", "DeleteUser", ["AccessToken": accessToken])
+    }
+
     /// A new ID token from the refresh token (Cognito keeps the refresh token).
     func refresh(_ current: CognitoTokens) async throws -> CognitoTokens {
         do {

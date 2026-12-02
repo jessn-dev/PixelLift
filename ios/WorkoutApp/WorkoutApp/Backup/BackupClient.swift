@@ -73,6 +73,11 @@ nonisolated struct BackupClient: Sendable {
         return c.url!
     }
 
+    /// Signs and sends one request with the ID token header.
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await call(request)
+    }
+
     private func call(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.timeoutInterval = 30
@@ -114,6 +119,39 @@ nonisolated struct BackupClient: Sendable {
             return .failure(BackupReplyError(reply: BackupReply.from(status: response.statusCode, body: data)))
         }
         return .success(try BackupPage.decode(data))
+    }
+}
+
+/// The reply to `DELETE /v1/account`.
+nonisolated struct AccountDeleteReply: Decodable, Equatable, Sendable {
+    let deleted: Int
+    /// More events are left: call again.
+    let more: Bool
+    /// Whether Apple's grant was revoked; nil when no code was sent.
+    let appleRevoked: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case deleted, more
+        case appleRevoked = "apple_revoked"
+    }
+}
+
+extension BackupClient {
+    /// `DELETE /v1/account`: deletes up to 500 backed-up events (the head
+    /// first) and, with Apple's authorization code, revokes Apple's grant.
+    /// Returns the reply for any non-200 status.
+    func deleteAccount(appleAuthorizationCode: String?) async throws -> Result<AccountDeleteReply, BackupReplyError> {
+        var r = URLRequest(url: config.endpoint.appending(path: "v1/account"))
+        r.httpMethod = "DELETE"
+        if let appleAuthorizationCode {
+            r.httpBody = try JSONSerialization.data(withJSONObject: ["apple_authorization_code": appleAuthorizationCode])
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await send(r)
+        guard response.statusCode == 200 else {
+            return .failure(BackupReplyError(reply: BackupReply.from(status: response.statusCode, body: data)))
+        }
+        return .success(try JSONDecoder().decode(AccountDeleteReply.self, from: data))
     }
 }
 

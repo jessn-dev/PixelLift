@@ -1,13 +1,14 @@
 //! The PixelLift backup Lambda: one-way backup and restore of a phone's diary.
 //!
 //! It runs behind a [Lambda Function URL] with auth `AWS_IAM`, so unsigned
-//! calls never reach it. [`App::handle`] routes three calls:
+//! calls never reach it. [`App::handle`] routes four calls:
 //!
 //! | Route | What it does | Replies |
 //! | :--- | :--- | :--- |
 //! | `POST /v1/events` | Stores a batch ([`wire`]); moves the high-water mark | 200 `{stored, high_water_seq, stubs}`, 409 `other_diary`, 412 `not_next` + the mark, 400/413 [`wire::WireError`], 503 `incomplete` |
 //! | `GET /v1/head` | The partition's diary id and mark | 200 `{diary_id, high_water_seq}` (`null` and 0 when empty) |
 //! | `GET /v1/events?after=<token>` | One restore page, up to [`PAGE_LIMIT`] events | 200 `{events, next}`, 400 `bad_token` |
+//! | `DELETE /v1/account` | Deletes the partition: the head first, then up to [`DELETE_LIMIT`] events per call; revokes Apple's grant when the body carries `apple_authorization_code` ([`apple`]) | 200 `{deleted, more, apple_revoked}`, 400 `bad_body`, 503 `incomplete` |
 //!
 //! Every route first takes the partition key from the authenticated caller
 //! ([`auth::partition_key`]): never from the body. Errors: 401/403
@@ -30,6 +31,7 @@
 //!     async fn get_head(&self, _: &str) -> Result<Option<Head>, StoreError> { Ok(None) }
 //!     async fn write_batch(&self, i: Vec<Item>) -> Result<Vec<Item>, StoreError> { Ok(i) }
 //!     async fn advance_head(&self, _: &str, _: &str, _: i64, _: i64) -> Result<bool, StoreError> { Ok(false) }
+//!     async fn delete_batch(&self, _: &str, _: Vec<String>) -> Result<Vec<String>, StoreError> { Ok(vec![]) }
 //!     async fn query_events(&self, _: &str, _: &str, _: i32) -> Result<Page, StoreError> {
 //!         Ok(Page { items: vec![], last_sk: None })
 //!     }
@@ -37,7 +39,7 @@
 //!
 //! # tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
 //! let app = App { store: NoTable, identity: IdentityMode::IamCallerTest,
-//!                 retry: Retry::LAMBDA, page_limit: PAGE_LIMIT };
+//!                 retry: Retry::LAMBDA, page_limit: PAGE_LIMIT, apple: backup::apple::NoApple };
 //! let event = serde_json::from_value(serde_json::json!({
 //!     "rawPath": "/v1/head", "isBase64Encoded": false,
 //!     "requestContext": { "timeEpoch": 0, "http": { "method": "GET" },
@@ -56,6 +58,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod apple;
 pub mod auth;
 pub mod caller;
 pub mod store;
@@ -69,6 +72,7 @@ use lambda_runtime::tracing;
 use serde::Serialize;
 use serde_json::json;
 
+use apple::{RevokeError, Revoker};
 use store::{HEAD_SK, Head, Retry, Store, StoreError};
 use wire::{FORMAT_NAME, FORMAT_VERSION, MAX_BODY_BYTES, WireError, WireEvent};
 
@@ -80,9 +84,13 @@ pub const BATCH_ID_HEADER: &str = "x-pixellift-batch-id";
 /// response far under the 6 MB Function URL limit.
 pub const PAGE_LIMIT: i32 = 100;
 
+/// Most events one `DELETE /v1/account` call deletes, so the call fits the
+/// Lambda's 10 seconds; the app repeats the call while `more` is true.
+pub const DELETE_LIMIT: usize = 500;
+
 /// The handler and its dependencies. The binary builds one at cold start
 /// with a [`store::DynamoStore`]; tests use other [`Store`]s.
-pub struct App<S> {
+pub struct App<S, R = apple::NoApple> {
     /// The table.
     pub store: S,
     /// How callers are identified ([`auth::IdentityMode`]).
@@ -91,6 +99,9 @@ pub struct App<S> {
     pub retry: Retry,
     /// Items per restore page ([`PAGE_LIMIT`] in production).
     pub page_limit: i32,
+    /// Revokes Apple's grant on account deletion ([`apple::AppleRevoker`] in
+    /// production once the key is configured).
+    pub apple: R,
 }
 
 /// What happened to one call, for the single INFO log line.
@@ -107,7 +118,7 @@ struct CallLog {
 /// Status, a stable outcome code for the log, and the JSON body.
 type Reply = (i64, &'static str, String);
 
-impl<S: Store> App<S> {
+impl<S: Store, R: Revoker> App<S, R> {
     /// Handles one Function URL request and writes one JSON log line
     /// (request id, batch id, hashed identity, counts, status, outcome; never
     /// payloads or tokens). See the [crate docs](crate) for routes and replies.
@@ -126,13 +137,17 @@ impl<S: Store> App<S> {
 
         let mut log = CallLog::default();
         let (status, outcome, body) = match (method, path) {
-            ("POST", "/v1/events") | ("GET", "/v1/events") | ("GET", "/v1/head") => {
+            ("POST", "/v1/events")
+            | ("GET", "/v1/events")
+            | ("GET", "/v1/head")
+            | ("DELETE", "/v1/account") => {
                 match auth::partition_key(&self.identity, ctx, &req.headers) {
                     Err(e) => error(e.status(), e.code(), "caller has no valid backup identity"),
                     Ok(pk) => {
                         log.identity_hash = Some(caller::identity_hash(&pk));
                         match method {
                             "POST" => self.upload(&pk, &req, &mut log).await,
+                            "DELETE" => self.delete_account(&pk, &req, &mut log).await,
                             _ if path == "/v1/head" => self.head(&pk).await,
                             _ => self.restore_page(&pk, &req, &mut log).await,
                         }
@@ -297,6 +312,98 @@ impl<S: Store> App<S> {
         log.items = events.len();
         log.stubs = events.iter().filter(|e| e.stub).count();
         page_reply(Some(&head), events, page.last_sk)
+    }
+}
+
+impl<S: Store, R: Revoker> App<S, R> {
+    /// Deletes the caller's backup: the head first, so the backup reads as
+    /// empty at once and a restore never sees part of it; then up to
+    /// [`DELETE_LIMIT`] events. With `apple_authorization_code` in the body it
+    /// first revokes Apple's grant. A failed revocation doesn't stop the
+    /// deletion: `apple_revoked` is `false` and the app says how to remove
+    /// PixelLift from Apple's list. The Cognito user is deleted by the app
+    /// with its own access token.
+    async fn delete_account(
+        &self,
+        pk: &str,
+        req: &LambdaFunctionUrlRequest,
+        log: &mut CallLog,
+    ) -> Reply {
+        #[derive(serde::Deserialize)]
+        struct Body {
+            apple_authorization_code: Option<String>,
+        }
+        let text = req.body.as_deref().unwrap_or("").trim();
+        let code = if text.is_empty() {
+            None
+        } else {
+            match serde_json::from_str::<Body>(text) {
+                Ok(b) => b.apple_authorization_code.filter(|c| !c.is_empty()),
+                Err(_) => return error(400, "bad_body", "the body is not a deletion request"),
+            }
+        };
+        let apple_revoked = match code {
+            None => None,
+            Some(code) => match self.apple.revoke(&code).await {
+                Ok(()) => Some(true),
+                Err(e) => {
+                    let reason = match &e {
+                        RevokeError::NotConfigured => "not_configured".to_string(),
+                        RevokeError::Key(m) | RevokeError::Apple(m) => m.clone(),
+                    };
+                    tracing::warn!(reason, "apple revocation failed");
+                    Some(false)
+                }
+            },
+        };
+
+        if let Err(e) =
+            store::delete_all(&self.store, pk, vec![HEAD_SK.to_string()], self.retry).await
+        {
+            return delete_failure(e, log);
+        }
+        let mut deleted = 0;
+        let mut after = HEAD_SK.to_string();
+        let more = loop {
+            let page = match self.store.query_events(pk, &after, self.page_limit).await {
+                Ok(p) => p,
+                Err(e) => return store_failure(e),
+            };
+            let sks: Vec<String> = page
+                .items
+                .iter()
+                .filter_map(|i| i.get("sk").and_then(|v| v.as_s().ok()).cloned())
+                .collect();
+            match store::delete_all(&self.store, pk, sks, self.retry).await {
+                Ok(n) => deleted += n,
+                Err(e) => return delete_failure(e, log),
+            }
+            match page.last_sk {
+                None => break false,
+                Some(_) if deleted >= DELETE_LIMIT => break true,
+                Some(sk) => after = sk,
+            }
+        };
+        log.items = deleted;
+        (
+            200,
+            if more { "deleting" } else { "deleted" },
+            json!({ "deleted": deleted, "more": more, "apple_revoked": apple_revoked }).to_string(),
+        )
+    }
+}
+
+fn delete_failure(e: StoreError, log: &mut CallLog) -> Reply {
+    match e {
+        StoreError::Incomplete { unprocessed } => {
+            log.unprocessed = unprocessed;
+            error(
+                503,
+                "incomplete",
+                "not everything was deleted; send the request again",
+            )
+        }
+        e => store_failure(e),
     }
 }
 

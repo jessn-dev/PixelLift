@@ -204,7 +204,7 @@ One DynamoDB table, explicitly named, with `prevent_destroy`.
 
 ## Backend API
 
-One Rust Lambda behind one Function URL with auth `AWS_IAM`. Paths are versioned from the start, so a later `DELETE /v1/account` is an addition, not a change.
+One Rust Lambda behind one Function URL with auth `AWS_IAM`. Paths are versioned from the start, so `DELETE /v1/account` (2026-12-02) was an addition, not a change.
 
 **`POST /v1/events`: upload** (D11)
 
@@ -224,6 +224,15 @@ One Rust Lambda behind one Function URL with auth `AWS_IAM`. Paths are versioned
 
 *   Returns one page of items in sort-key order, under the 6 MB response limit and within the read capacity.
 *   The page token is opaque and holds only the sort key. The Lambda always sets the partition key to the caller's identity, so nobody can read another person's data.
+
+<a id="account-deletion"></a>**`DELETE /v1/account`: account deletion** (built 2026-12-02; App Store Review Guideline 5.1.1(v))
+
+*   Body: optional `{"apple_authorization_code": "…"}`, from a Sign in with Apple the app runs just before deleting.
+*   With a code, the Lambda first revokes Apple's grant (`backend/crates/backup/src/apple.rs`): it signs a 5-minute ES256 client secret with the team's Sign in with Apple key, swaps the code for a refresh token at `appleid.apple.com/auth/token`, and revokes it at `/auth/revoke`. The key's PEM is an SSM `SecureString` (`/pixellift/apple-signin-key`, free), read on first use. A failed revocation (no key yet, Apple down) doesn't stop the deletion: the reply says `apple_revoked: false` and the app tells the lifter to remove PixelLift under Settings › Apple ID › Sign in with Apple.
+*   It deletes the head first, so the backup reads as empty at once and a restore never sees part of it, then up to 500 events per call with `BatchWriteItem` delete requests (the role's existing `BatchWriteItem`; still no `DeleteItem` or `Scan`). The partition key comes from the caller, as on every route, so a caller can only delete their own backup.
+*   Responses: **200** `{deleted, more, apple_revoked}`; the app repeats the call while `more` is true (a one-year diary is about 10 calls). **400** `bad_body`. **503** `incomplete`: send again; deleting is idempotent.
+*   The app then deletes the Cognito user itself with Cognito's `DeleteUser` and a freshly refreshed access token (no backend permission needed), and signs out. The identity pool's identity id is left: it holds no personal data. The diary on the phone stays.
+*   Code: `backend/crates/backup/src/lib.rs` (`delete_account`), `store.rs` (`delete_batch`, `delete_all`), `apple.rs`; app: `Backup/AccountDeletion.swift`, `Features/Settings/DeleteAccountButton.swift`. Runbook: `docs/runbooks/account-deletion.md`.
 
 **Observability.** The client sends a batch ID and its first and last `seq`. The Lambda writes one JSON log line per call at INFO: request ID, batch ID, a hash of the identity, item count, unprocessed count and outcome. Nothing else at INFO. Log groups keep 7 days.
 
@@ -507,6 +516,7 @@ All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules
     *   TestFlight isn't exempt from the App Review Guidelines. Guideline 5.1.1(v) requires in-app account deletion once an app can create accounts, so deletion, Apple token revocation and the privacy policy can't simply wait until the App Store. Any build sent to Beta App Review (external testers) or App Review must have them. Builds for internal testers only aren't reviewed.
     *   The backend API stays versioned (`/v1/`), so a delete endpoint can be added without redesigning backup.
     *   **Timing (JBN-decision 2026-12-01):** every family tester is an internal TestFlight tester, so no build goes to Apple review yet. Account deletion, Apple token revocation and the privacy policy wait until the first build that will be reviewed: inviting an external tester or submitting to the App Store. When built: Delete account confirms with Apple, then `/v1/account` deletes the partition's backup items, swaps Apple's code for a token and revokes it, and deletes the Cognito user. The Apple key lives in SSM Parameter Store (free), not Secrets Manager. The diary on the phone stays.
+    *   **Built 2026-12-02** (code, not yet deployed or used on a phone): `DELETE /v1/account` ("Backend API"), Settings › Account › Delete account, Settings › About › Privacy, `docs/privacy-policy.md`, and the app's privacy manifest (`PrivacyInfo.xcprivacy`). Left before a reviewed build: create the Sign in with Apple key and store it (`docs/runbooks/account-deletion.md`), deploy, test deletion with a throwaway account, host the privacy policy at a public URL for App Store Connect, and answer App Store Connect's privacy questions to match the manifest. **JBN-decision 2026-12-02:** these four wait for the public beta release. For the URL, the repository goes public then and the policy is served by GitHub Pages (free for public repositories); before that switch, check the history for secrets (none are tracked today: Terraform state, `terraform.tfvars` and keys are git-ignored).
 5. ~~**Rollback drill.**~~ **Decided: redeploy the previous known-good commit from the laptop**, not a Lambda alias. It reuses the manual deploy and local Terraform state, needs no S3 bucket or alias, and tests the recovery that would really be used. Drill steps:
     1. Record the deployed commit and Lambda version.
     2. Deploy a known-good earlier commit (`backend/scripts/deploy-code.sh`).
@@ -533,7 +543,7 @@ All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules
 **Order of the follow-up work** (from the decisions above):
 
 1. **Before the next family beta build:** apply the 90-day refresh token (data stack; done 2026-12-02); fill in the tester list and run `backend/scripts/check-testers.sh` (list, script and steps added 2026-12-01: `docs/runbooks/family-testers.md`); run the rollback drill (written 2026-12-01: `docs/runbooks/drill.md`, "Rollback drill").
-2. **Before any build goes to Apple review** (not yet: every tester is internal, 2026-12-01): in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in.
+2. **Before any build goes to Apple review** (not yet: every tester is internal, 2026-12-01): in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in. **Code built 2026-12-02** (see open question 4); the no-sign-in check is the UI suite, which runs every test signed out (`-skip-sign-in`). Left, deferred to the public beta release (JBN-decision 2026-12-02): the Apple key, deploy, a throwaway-account test, and a public privacy policy URL (GitHub Pages, once the repository is public).
 3. **Before the public App Store launch:** decide on public registration and the allowlist, test the account lifecycle and the deletion of backup data, and run a full backup, restore and rollback exercise.
 
 ## References

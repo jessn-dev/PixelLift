@@ -16,6 +16,7 @@ fn app() -> App<MemoryStore> {
             base_delay: Duration::ZERO,
         },
         page_limit: 4,
+        apple: crate::apple::NoApple,
     }
 }
 
@@ -307,7 +308,7 @@ async fn the_gap_contract_is_refused_and_nothing_is_written() {
 #[tokio::test]
 async fn unknown_routes_are_404() {
     let r = app()
-        .handle(request("DELETE", "/v1/account", None, ""))
+        .handle(request("DELETE", "/v1/events", None, ""))
         .await;
     assert_eq!(r.status_code, 404);
 }
@@ -405,4 +406,115 @@ async fn cognito_mode_without_a_token_is_401() {
     let r = a.handle(cognito_request("GET", "/v1/head", None, "")).await;
     assert_eq!(r.status_code, 401);
     assert_eq!(body(&r)["error"], "id_token_missing");
+}
+
+/// A revoker that always succeeds and remembers the codes it got.
+#[derive(Default)]
+struct FakeApple(std::cell::RefCell<Vec<String>>);
+
+impl crate::apple::Revoker for FakeApple {
+    async fn revoke(&self, code: &str) -> Result<(), crate::apple::RevokeError> {
+        self.0.borrow_mut().push(code.to_string());
+        Ok(())
+    }
+}
+
+async fn upload_n(a: &App<MemoryStore, impl crate::apple::Revoker>, diary: &str, n: i64) {
+    let mut from = 1;
+    while from <= n {
+        let to = (from + 99).min(n);
+        let r = a
+            .handle(request("POST", "/v1/events", None, &batch(diary, from, to)))
+            .await;
+        assert_eq!(r.status_code, 200, "{:?}", r.body);
+        from = to + 1;
+    }
+}
+
+/// Account deletion (2026-12-02): the head goes first, then every event;
+/// another partition is untouched; a repeat is a no-op.
+#[tokio::test]
+async fn deleting_the_account_empties_the_partition() {
+    let a = app();
+    upload_n(&a, DIARY, 10).await;
+    let other = "arn:aws:sts::123456789012:assumed-role/x/other";
+    let r = a
+        .handle(request_as(
+            other,
+            "POST",
+            "/v1/events",
+            None,
+            &batch(OTHER, 1, 3),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200);
+
+    let r = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["deleted"], 10);
+    assert_eq!(body(&r)["more"], false);
+    assert_eq!(body(&r)["apple_revoked"], serde_json::Value::Null);
+    assert_eq!(
+        a.store.items.borrow().len(),
+        3,
+        "only the other partition is left"
+    );
+    assert_eq!(a.store.heads.borrow().len(), 1);
+
+    let head = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&head)["high_water_seq"], 0);
+    let again = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(body(&again)["deleted"], 0);
+    // A new diary can be backed up afterwards.
+    upload_n(&a, OTHER, 2).await;
+}
+
+/// A large backup is deleted over several calls, at most DELETE_LIMIT
+/// events each, so one call fits the Lambda's time limit.
+#[tokio::test]
+async fn a_large_backup_is_deleted_over_several_calls() {
+    let a = app();
+    upload_n(&a, DIARY, DELETE_LIMIT as i64 + 20).await;
+    let first = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(body(&first)["more"], true);
+    assert_eq!(body(&first)["deleted"], DELETE_LIMIT);
+    let head = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&head)["high_water_seq"], 0, "the head went first");
+    let second = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(body(&second)["more"], false);
+    assert_eq!(body(&second)["deleted"], 20);
+    assert!(a.store.items.borrow().is_empty());
+}
+
+/// With an authorization code, Apple's grant is revoked first; without a
+/// configured key the deletion still happens and says so.
+#[tokio::test]
+async fn deletion_revokes_apple_when_given_a_code() {
+    let code = r#"{"apple_authorization_code":"c-123"}"#;
+    let base = app();
+    let a = App {
+        store: base.store,
+        identity: base.identity,
+        retry: base.retry,
+        page_limit: base.page_limit,
+        apple: FakeApple::default(),
+    };
+    upload_n(&a, DIARY, 3).await;
+    let r = a.handle(request("DELETE", "/v1/account", None, code)).await;
+    assert_eq!(body(&r)["apple_revoked"], true);
+    assert_eq!(*a.apple.0.borrow(), ["c-123"]);
+    assert!(a.store.items.borrow().is_empty());
+
+    let b = app();
+    upload_n(&b, DIARY, 3).await;
+    let r = b.handle(request("DELETE", "/v1/account", None, code)).await;
+    assert_eq!(r.status_code, 200);
+    assert_eq!(body(&r)["apple_revoked"], false, "no key configured");
+    assert!(b.store.items.borrow().is_empty());
+
+    let r = b
+        .handle(request("DELETE", "/v1/account", None, "not json"))
+        .await;
+    assert_eq!(r.status_code, 400);
+    assert_eq!(body(&r)["error"], "bad_body");
 }

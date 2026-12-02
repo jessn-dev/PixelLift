@@ -84,6 +84,7 @@ async fn app(test: &str) -> Option<App<DynamoStore>> {
             base_delay: Duration::from_millis(20),
         },
         page_limit: 4,
+        apple: backup::apple::NoApple,
     })
 }
 
