@@ -1,0 +1,283 @@
+pages: 12
+--- page 1
+PIXELLIFT
+Living RPG Progression System
+Product design specification · Character lifecycle, game rules, UX and implementation guidance
+Reimagined PixelLift UI concept board from the conversation. Visual direction, not final production UI.
+Core vision
+A workout diary with a living RPG character. Real training drives growth; missed planned training can cause decline; injury
+changes the training path; prolonged abandonment can permanently end a character's journey.
+Confirmed by the user: permanent character death; missed workouts affect both XP and vitality; injury is handled through
+alternative training. Numerical rewards, thresholds and timing are proposals for playtesting.
+PIXELLIFT · RPG DESIGN SPECIFICATION 1
+--- page 2
+1. Vision and design principles
+PixelLift's RPG is a meaningful layer on top of a reliable workout diary—not a separate game that distracts from training. The
+character is a persistent companion whose development reflects the user's real training journey.
+Design principles
+• Workout logging remains the primary task; RPG feedback must not slow set entry.
+• Character upgrades happen automatically when requirements are met.
+• Job specialization reflects program focus and training history.
+• Planned rest, deloads and approved recovery are not inactivity failures.
+• Injury changes the training path; it must never pressure users to train through pain.
+• Character death never deletes workout records, PRs or earned achievements.
+Decision status
+Area User-confirmed decision Proposed detail
+Death Permanent Vitality reaching zero ends the character; no resurrection.
+Missed workouts Both XP and vitality loss Grace period and escalating penalties.
+Injury Alternative training Recovery mode, alternatives and check-ins.
+Jobs Jobless → Starter → Advanced → Master Eligibility thresholds and qualifying weeks.
+Evolution Automatic character upgrades Visual milestones and equipment progression.
+PIXELLIFT · RPG DESIGN SPECIFICATION 2
+--- page 3
+2. Character creation and jobs
+Every new journey starts with the supplied Level 0 base character. The character begins Jobless, with basic equipment and no
+specialized role. PixelLift can inspect the imported program and recommend a job based on its training focus.
+User-supplied 48×48 animated GIF, displayed as an eight-frame contact sheet. Preserve the pixel-art style and use nearest-neighbor scaling.
+Job tier progression
+JOBLESS
+Level 0
+STARTER
+First week
+ADVANCED
+4 weeks + L5
+MASTER
+12 weeks + L15
+HEALTHY WOUNDED CRITICAL DYING DEAD
+Job tier and character condition are separate dimensions.
+Tier Proposed eligibility Intent
+Jobless Starting state, Level 0 Base character before specialization.
+Starter First qualifying program week Unlock first job and visual identity.
+Advanced 4 qualifying weeks + Level 5 Demonstrate sustained training.
+Master 12 qualifying weeks + Level 15 Long-term commitment and mastery.
+A qualifying week is proposed as completing at least 75% of planned training objectives, or an approved equivalent during
+injury recovery. Weeks accumulate and need not be consecutive. These thresholds require playtesting.
+Example job families (illustrative): Warrior for strength-focused training, Ranger for endurance-focused training, and Adventurer for
+balanced programs. Job availability should be derived from the user's program and history; the user can choose among eligible
+options.
+PIXELLIFT · RPG DESIGN SPECIFICATION 3
+--- page 4
+3. XP and leveling
+XP is the primary progression currency. Award XP for valid training events, not opening the app or repeatedly logging sets. The
+main workout reward is granted on workout completion.
+Activity Proposed
+XP
+Notes
+Complete planned workout 50 Primary workout reward.
+Additional qualifying workout 35 Avoid unlimited farming.
+Approved alternative workout 50 Can satisfy an affected planned session.
+Reduced training session 30 Only if user-approved and appropriate.
+Recovery check-in 10 Not treated as a workout.
+Weekly training objective 30 Bonus for meeting weekly target.
+Meaningful training milestone 25 Define eligible milestones carefully.
+All rewards are provisional. Avoid stacking multiple rewards for the same event. An event ledger should make every award
+idempotent and reversible.
+Illustrative cumulative XP thresholds
+Level Cumulative XP Level Cumulative XP
+0 0 5 1,000
+1 100 6 1,350
+2 250 7 1,750
+3 450 8 2,200
+4 700 9 2,700
+10 3,250 Beyond 10 Increasing requirements
+XP and level are distinct. XP determines progress; level is a milestone for evolution and job eligibility. Missed-workout deductions
+reduce current progression but, in this proposal, do not automatically de-level a character or revoke an unlocked evolution. Track
+lifetime earned XP separately.
+PIXELLIFT · RPG DESIGN SPECIFICATION 4
+--- page 5
+4. Vitality, missed workouts and death
+Vitality represents the character's life force and starts at 100. Missed planned workouts reduce both XP and vitality, as selected by
+the user. Penalties are based on the user's planned schedule—not daily logins.
+Miss sequence XP penalty (proposal) Vitality penalty (proposal)
+First missed workout -10 -5
+Second consecutive miss -10 -5
+Third consecutive miss -15 -7
+Fourth and later misses -15 -7
+Scheduling rules (proposal)
+1. Workout becomes due on its scheduled day.
+2. Provide a 24-hour grace period.
+3. Allow rescheduling before the deadline.
+4. Mark missed only if neither completed nor validly rescheduled.
+5. Apply penalties exactly once.
+6. A qualifying alternative can satisfy the scheduled workout.
+Vitality states (proposed labels)
+Vitality State Meaning
+76–100% Healthy Healthy and progressing.
+51–75% Wounded Visible decline; show warning.
+26–50% Critical Character needs attention.
+1–25% Dying Urgent warning and stabilization path.
+0% Dead Lifecycle permanently ends.
+Permanent death: no resurrection, restore-save or currency-based revival. The dead character moves to Legacy; a new
+character starts at Level 0. Workout history, PRs, achievements and the old character's record remain available.
+Do not add a daily vitality penalty on top of missed-workout penalties in v1. Rest days are not missed workouts. This avoids
+double-penalizing the same inactivity.
+PIXELLIFT · RPG DESIGN SPECIFICATION 5
+--- page 6
+5. Injury and alternative training
+The user selected alternative training rather than simply freezing the RPG. Injury should redirect the journey instead of
+automatically putting the character on a path to death. PixelLift must not diagnose injuries or prescribe rehabilitation.
+Recovery mode rules
+• User reports an injury and identifies affected training areas or exercises.
+• Affected sessions are paused, rescheduled or replaced with user-approved alternatives.
+• The user may complete appropriate alternative workouts.
+• Recovery check-ins can maintain connection to the journey during necessary rest.
+• Missed-workout penalties are suspended for sessions covered by the active recovery plan.
+• User can extend recovery and resume normal training when ready.
+Recovery event Proposed reward / handling
+Appropriate alternative workout 50 XP; can satisfy an affected planned session.
+Reduced training session 30 XP, if user-approved and appropriate.
+Recovery check-in 10 XP; not a workout.
+Necessary rest under active recovery plan No missed-workout penalty for covered sessions.
+Safety and fairness
+Never pressure a user to train through pain. Alternative exercises must be selected by the user or guided by an appropriate
+professional—not generated as medical advice. Do not reward a check-in as though it were physical training. Provide a clear
+way to extend recovery.
+PIXELLIFT · RPG DESIGN SPECIFICATION 6
+--- page 7
+6. Automatic evolution and attributes
+The character upgrades automatically when progression milestones are met. Users should not have to manually purchase or
+equip every evolution. Major visual changes are tied to job promotions; smaller equipment changes can occur between
+promotions.
+Milestone Proposed visual change
+Level 0 Original Jobless base sprite.
+Starter job First job-specific appearance.
+Level 5 First equipment evolution.
+Advanced job Advanced character appearance.
+Level 10 Advanced equipment.
+Master job Master character appearance.
+Level 20 Master equipment evolution.
+Level 30 Elite visual evolution.
+Training attributes
+Training category Character attribute
+Resistance training Strength
+Running and cycling Endurance
+Mobility-focused work Mobility
+Attribute growth should consider qualifying training volume, consistency and exercise category—not just workout count. Two users
+at the same level can have different attribute profiles and job/visual development.
+Sprite implementation
+The supplied GIF is 48×48 pixels and contains eight frames. Preserve the original artwork, scale with nearest-neighbor
+interpolation, and keep frame timing and orientation consistent. For equipment changes, use layered sprite assets or separate
+sprite variants for each direction; verify all frames rather than overlaying blindly.
+PIXELLIFT · RPG DESIGN SPECIFICATION 7
+--- page 8
+7. UX integration and screen concepts
+RPG information should be integrated into existing PixelLift screens without competing with workout flow. Home keeps Resume
+Workout as its primary action; detailed RPG information belongs on Character.
+TODAY
+CHARACTER
+RECOVERY
+LEGACY
+Level · XP · vitality
+Job · attributes · gear
+Alternative plan
+Previous character
+RECOVERY MODE
+Alternative plan active
+LV 0 · JOBLESS
+CHARACTER LOST
+Legacy preserved
+History retained
+ADVENTURER
+Today's workoutFull Body A
+Strength
+Endurance
+Mobility
+Approved alternative
+Recovery check-in
+Resume when ready
+NEW JOURNEY
+Destination Purpose
+Home Character summary, XP, vitality, today's workout and Resume action.
+History Completed/missed sessions, corrections and event history.
+Programs Imported and active workout programs.
+Character Sprite, level, job, attributes, evolution and equipment.
+Recovery Injury status, affected training, alternatives and check-ins.
+Legacy Deceased characters and preserved journey records.
+Interaction rules
+• Set logging stays fast; no full-screen RPG animation after every set.
+• Show small XP feedback after valid workout completion.
+• Use special animation for level-ups and job promotions.
+• Explain missed-workout penalties and vitality changes.
+• Do not rely on color or animation alone for status.
+• Keep RPG configuration out of the critical set-logging path.
+PIXELLIFT · RPG DESIGN SPECIFICATION 8
+--- page 9
+8. Progression engine and data integrity
+Implement RPG progression as a domain-level engine that consumes durable workout, schedule and recovery events. UI screens
+should not directly mutate XP, vitality or character state.
+WorkoutCompleted → validate event → calculate XP → update attributes → recalculate level → check job eligibility →
+check evolution.
+WorkoutMissed → verify scheduled item → verify grace period → verify no approved alternative/recovery coverage → apply
+XP and vitality penalties once.
+InjuryReported → activate recovery mode → adjust affected sessions → allow approved alternatives and check-ins.
+VitalityReachesZero → permanently mark character dead → preserve legacy snapshot → prevent resurrection → allow
+new character creation.
+Required safeguards
+• Unique event IDs and idempotent processing prevent duplicate rewards or penalties.
+• Undoing a workout reverses associated RPG ledger entries.
+• Correcting historical workouts triggers deterministic recalculation.
+• Death is irreversible and enforced in domain rules.
+• Offline events synchronize without duplicate rewards or penalties.
+• Maintain an audit trail of every XP/vitality change, its reason and source event.
+• Version the ruleset so balance changes do not silently rewrite history.
+Suggested records
+Record Purpose
+Character Identity, lifecycle state, level, XP, vitality, job, timestamps.
+CharacterEvent Append-only XP, vitality, attribute and state-change ledger.
+TrainingPlanOccurrence Scheduled workout, du
+--- page 10
+9. Example end-to-end journey
+Moment User action / event Character result
+Start Imports a 3-day strength program. Level 0, Jobless, 0 XP, 100 vitality.
+Week 1 Completes qualifying planned training. Earns workout XP; qualifies for Starter.
+Weeks 2–3 Continues training. XP and strength development increase.
+Miss Misses a planned workout after grace period. One XP and vitality penalty.
+Injury Reports injury affecting lower-body training. Recovery plan covers affected sessions; no penalties for
+covered sessions.
+Recovery Completes suitable alternative and check-ins. Eligible XP; character remains protected.
+Later Completes 4 qualifying weeks and reaches Level 5. Eligible for Advanced job.
+Abandonment Stops training without recovery or rescheduling. Vitality declines through missed-workout penalties.
+Death Vitality reaches zero. Character permanently dies; legacy preserved; new journey
+starts at Level 0.
+This example is illustrative. It shows why schedule-aware penalties, recovery coverage and durable event records are
+essential.
+10. Initial balancing configuration
+Mechanic Initial proposal Status
+Starting level / XP Level 0 / 0 XP Proposal
+Starting vitality 100 Proposal
+First level threshold 100 XP Proposal
+Planned workout 50 XP Proposal
+Alternative workout 50 XP Proposal
+Recovery check-in 10 XP Proposal
+First missed workout -10 XP, -5 vitality Proposal
+Repeated misses -15 XP, -7 vitality Proposal
+Grace period 24 hours Proposal
+Starter job First qualifying program week Proposal
+A
+--- page 11
+11. Open decisions and playtesting
+The following remain unresolved and should not be silently treated as final product requirements:
+1. Job specialization: Choose among eligible jobs derived from the program, or automatic assignment?
+2. Death safeguards: Vitality alone, or an additional inactivity threshold? Current proposal uses vitality reaching zero with
+warnings and injury safeguards.
+3. Evolution cadence: Every major level milestone or primarily job promotions? Recommendation: major evolution at job
+promotions, smaller upgrades between them.
+4. XP penalty floor: Can missed-workout deductions reduce current XP below zero?
+5. Program changes: How do changing/deleting an active program affect scheduled sessions and missed accounting?
+6. Recovery verification: How should the app handle an active recovery plan whose expected end date has passed?
+Playtesting scenarios
+Simulate 2-, 3-, 4-, 5- and 6-day schedules; missed sessions; rescheduling; deloads; travel; injury recovery; extended inactivity;
+and return after a long break. Tune penalties so a single disruption is recoverable while sustained abandonment has meaningful
+consequences.
+Acceptance criteria
+• Rest days never trigger missed-workout penalties.
+• A workout is penalized at most once.
+• Valid rescheduling and recovery-covered sessions are not penalized.
+• Undo/correction produces deterministic RPG ledger changes.
+• Injury mode never requires exercise through pain.
+• Character death is permanent but does not delete fit
+--- page 12
+Reimagined PixelLift UI concept board from the conversation. Reference direction, not a final production design.
+Supplied base character GIF: eight frames shown in sequence.
+End of specification · PixelLift RPG · Version 1.0 proposal
+PIXELLIFT · RPG DESIGN SPECIFICATION 12

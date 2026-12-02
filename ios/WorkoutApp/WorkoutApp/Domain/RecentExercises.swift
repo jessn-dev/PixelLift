@@ -33,7 +33,7 @@ enum RecentExercises {
     /// non-voided working sets count (warm-ups and skipped sets don't).
     static func list(_ sets: [SetView]) -> [RecentExercise] {
         var latest: [String: SetView] = [:]
-        for s in sets where !s.voided && s.kind != .warmup && s.status == SetStatus.done.rawValue {
+        for s in sets where SetProgress.isWorking(s) {
             if latest[s.exerciseName].map({ s.loggedAt > $0.loggedAt }) ?? true { latest[s.exerciseName] = s }
         }
         return latest.values

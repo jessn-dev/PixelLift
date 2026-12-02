@@ -47,7 +47,7 @@ enum PersonalRecords {
     /// The sets that can count: done, not voided, not a warm-up, with a weight
     /// and reps.
     static func entry(_ s: SetView) -> Entry? {
-        guard !s.voided, s.status == SetStatus.done.rawValue, s.kind != .warmup,
+        guard SetProgress.isWorking(s),
               let reps = s.reps, let load = s.load, let weight = Weight(text: load, unit: s.weightUnit)
         else { return nil }
         return Entry(eventId: s.eventId, sessionId: s.sessionId, weight: weight, reps: reps, date: s.loggedAt)

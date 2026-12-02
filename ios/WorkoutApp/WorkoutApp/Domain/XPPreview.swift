@@ -45,14 +45,14 @@ nonisolated enum XPPreview {
     }
 
     static func totalXP(sessions: [Session], plannedGymDays p: Int, calendar: Calendar = .current) -> Int {
-        var iso = Calendar(identifier: .iso8601)
-        iso.timeZone = calendar.timeZone
         // One qualifying session per local date.
-        let qualifying = sessions.filter { $0.finished && $0.isProgramDay && $0.workingSets >= 3 }
+        let qualifying = sessions.filter {
+            WeekStats.isGymSession(finished: $0.finished, isProgramDay: $0.isProgramDay, workingSets: $0.workingSets)
+        }
         let days = Set(qualifying.map { calendar.startOfDay(for: $0.date) })
         var xp = days.count * perSession
         guard p > 0 else { return xp }
-        let byWeek = Dictionary(grouping: days) { iso.dateInterval(of: .weekOfYear, for: $0)?.start ?? $0 }
+        let byWeek = Dictionary(grouping: days) { WeekStats.weekInterval(containing: $0, timeZone: calendar.timeZone).start }
         let tier1 = (p + 1) / 2
         for (_, weekDays) in byWeek {
             if weekDays.count >= tier1 { xp += tier1Bonus }

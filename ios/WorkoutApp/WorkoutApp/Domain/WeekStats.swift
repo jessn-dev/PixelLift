@@ -17,10 +17,23 @@ struct WeekStats: Equatable {
     var activityMinutes = 0
     var activityGoal = ActivityGoal.defaultMinutes
 
-    static func weekInterval(containing date: Date) -> DateInterval {
+    /// The local ISO week, Monday to Sunday, containing `date`. This is the
+    /// app's one definition of "week" (PixelLift brief glossary).
+    nonisolated static func weekInterval(containing date: Date, timeZone: TimeZone = .current) -> DateInterval {
         var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = .current
+        cal.timeZone = timeZone
         return cal.dateInterval(of: .weekOfYear, for: date) ?? DateInterval(start: date, duration: 7 * 86_400)
+    }
+
+    /// Working sets a finished program-day session needs to count as a gym session.
+    nonisolated static let minWorkingSets = 3
+
+    /// Whether a session counts as a gym session: finished, on a program day,
+    /// with at least ``minWorkingSets`` working sets. This is the app's one
+    /// definition (PixelLift brief glossary); the Home rings and the XP
+    /// preview both use it.
+    nonisolated static func isGymSession(finished: Bool, isProgramDay: Bool, workingSets: Int) -> Bool {
+        finished && isProgramDay && workingSets >= minWorkingSets
     }
 
     @MainActor
@@ -37,7 +50,8 @@ struct WeekStats: Equatable {
 
         var stats = WeekStats()
         stats.gymSessions = sessions.filter {
-            $0.finishedAt != nil && !$0.isFree && (workingBySession[$0.sessionId] ?? 0) >= 3
+            isGymSession(finished: $0.finishedAt != nil, isProgramDay: !$0.isFree,
+                         workingSets: workingBySession[$0.sessionId] ?? 0)
         }.count
         let version = try store.activeVersion()
         stats.plannedGymDays = version?.dayLabels.count ?? 0

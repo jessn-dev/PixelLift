@@ -1,0 +1,13 @@
+# Design aid for the PixelLift RPG R0b rules spec (Epic 2, E2.0.3).
+# Standalone: its own empty [workspace], so it is not a member of the root
+# workspace and never touches core/ or ffi/ (protected code until the M7 gate).
+[package]
+name = "rpg-vitality-sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lints.rust]
+missing_docs = "warn"
