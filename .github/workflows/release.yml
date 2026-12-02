@@ -1,4 +1,6 @@
-# TestFlight release, started by hand. Runs on the self-hosted Mac runner.
+# TestFlight release, started by hand. Runs on a GitHub-hosted Mac (the
+# `xcode-27` image, macOS 27, arm64), not the laptop. Private repository:
+# macOS minutes count 10x against the plan's included Actions minutes.
 #
 # Required repository secrets (an App Store Connect API key with the
 # App Manager or Admin role):
@@ -10,7 +12,7 @@
 # inventory, as a record to paste into that build's CHANGELOG entry.
 #
 # Signing: the archive is built unsigned, so the runner never needs the local
-# keychain (a background runner service cannot use it: errSecInternalComponent).
+# keychain (a hosted runner has no signing identity in it).
 # The export step signs with Apple's cloud-managed distribution certificate,
 # which needs an API key with the Admin role.
 name: Release to TestFlight
@@ -33,7 +35,8 @@ concurrency:
 env:
   PROJECT: ios/WorkoutApp/WorkoutApp.xcodeproj
   SCHEME: WorkoutApp
-  DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro Max,OS=27.2
+  # Xcode 27.2 or newer: the project and the iOS 27.2 SDK need it.
+  XCODE_MIN: "27.2"
   BUILD_DIR: ios/build/release
   # Build numbers come from the run number, so every upload is unique.
   BUILD_NUMBER: ${{ github.run_number }}
@@ -43,10 +46,38 @@ env:
 jobs:
   testflight:
     name: Archive and upload
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: xcode-27
     environment: testflight
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # Pick the newest installed Xcode 27 that is at least XCODE_MIN, and an
+      # available iPhone simulator on its iOS runtime for the unit tests.
+      - name: Select Xcode and a simulator
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode_27*.app 2>/dev/null || true
+          best=""
+          for app in /Applications/Xcode_27*.app /Applications/Xcode.app; do
+            [ -d "$app" ] || continue
+            v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo 0)
+            if [ "$(printf '%s\n%s\n' "$XCODE_MIN" "$v" | sort -V | head -1)" = "$XCODE_MIN" ]; then
+              if [ -z "$best" ] || [ "$(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1)" = "$v" ]; then best="$app"; bestv="$v"; fi
+            fi
+          done
+          [ -n "$best" ] || { echo "::error::No Xcode >= $XCODE_MIN on this image"; exit 1; }
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("iOS-27")) | .value[]
+             | select(.name | startswith("iPhone"))] | last | .udid // empty')
+          [ -n "$udid" ] || { echo "::error::No iPhone simulator with iOS 27"; exit 1; }
+          echo "Simulator: $udid"
+          echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
 
       - name: Build the Rust core for iOS
         run: ./scripts/build-xcframework.sh

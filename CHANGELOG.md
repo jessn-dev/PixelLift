@@ -11,6 +11,11 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (TestFlight releases run on a GitHub-hosted Mac)
+
+* `release.yml` runs on GitHub's `xcode-27` image (macOS 27, arm64) instead of the laptop's self-hosted runner. It picks the newest installed Xcode 27 at or above 27.2 and an available iPhone simulator with iOS 27 for the unit tests, and caches the Rust build. Signing is unchanged (unsigned archive, ad hoc entitlements, Apple's cloud-managed certificate through the App Store Connect key).
+* Cost: the repository is private, so hosted macOS minutes count 10 times against the plan's included Actions minutes. CI (`ci.yml`) still uses the self-hosted runner.
+
 #### Added (family tester list and rollback drill)
 
 * **Family tester list:** `backend/testers.tsv` (git-ignored; template `backend/testers.example.tsv`) is the one list behind the TestFlight group, the Cognito `invited` group and the alarm emails. `backend/scripts/check-testers.sh` compares it with `invited` and the alarm subscriptions (exit 1 on a difference) and prints the TestFlight emails to check by hand. Steps to add or remove a tester: `docs/runbooks/family-testers.md`.
