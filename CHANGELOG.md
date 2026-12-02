@@ -11,6 +11,10 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Decided (one active phone per account; 2026-12-02)
+
+* **JBN-decision:** no merging of two histories; the first phone to save wins (FIFO); an account can't be active on two phones at once. A second phone signing in is blocked and offered a confirmed **Take over**; the old phone then stops backing up and keeps its unsent entries. Written in the Epic 1b design, open question 8. The rule is Decided; building it is Blocked by the M7 gate, because it changes diary-writer files.
+
 #### Changed (one copy of each rule; Python for fixtures only; 2026-12-02)
 
 * **JBN-decision:** Python is allowed only for generating test fixtures, and no script may hold a second copy of an app rule. Written in `scripts/README.md`.
