@@ -79,6 +79,28 @@ struct CognitoAuthTests {
         #expect(fake.calls.allSatisfy { $0.url.host() == "cognito-idp.us-east-2.amazonaws.com" })
     }
 
+    /// The Apple name goes on the account (JBN-decision, 2026-12-01): in
+    /// SignUp for a new user, and through UpdateUserAttributes for one made
+    /// before the name was asked for. A failed refresh afterwards never
+    /// blocks sign-in.
+    @Test func theAppleNameIsSavedOnTheAccount() async throws {
+        let fake = FakeCognito()
+        fake.answers["SignUp"] = (400, ["__type": "com.amazonaws#UsernameExistsException", "message": "exists"])
+        fake.answers["InitiateAuth"] = (200, ["ChallengeName": "CUSTOM_CHALLENGE", "Session": "sess-1"])
+        fake.answers["RespondToAuthChallenge"] = (200, ["AuthenticationResult": [
+            "IdToken": "id-1", "RefreshToken": "refresh-1", "AccessToken": "access-1", "ExpiresIn": 3600]])
+        fake.answers["UpdateUserAttributes"] = (200, [:])
+        let session = CognitoSession(client: client(fake), store: MemoryTokenStore())
+        try await session.signInWithApple(appleToken: "t", appleUser: "u", email: nil, name: "Jesse Ngolab", rawNonce: "n")
+
+        #expect((fake.body("SignUp")?["UserAttributes"] as? [[String: String]]) == [["Name": "name", "Value": "Jesse Ngolab"]])
+        let update = try #require(fake.body("UpdateUserAttributes"))
+        #expect(update["AccessToken"] as? String == "access-1")
+        #expect((update["UserAttributes"] as? [[String: String]]) == [["Name": "name", "Value": "Jesse Ngolab"]])
+        #expect(fake.targets() == ["SignUp", "InitiateAuth", "RespondToAuthChallenge", "UpdateUserAttributes", "InitiateAuth"])
+        #expect(await session.isSignedIn)
+    }
+
     @Test func aReturningUserIsNotAnError() async throws {
         let fake = FakeCognito()
         fake.answers["SignUp"] = (400, ["__type": "com.amazonaws#UsernameExistsException", "message": "exists"])
@@ -196,6 +218,8 @@ struct AuthStateTests {
         #expect(AuthState.email(fromIdToken: jwt(["email": "me@example.com", "sub": "x"])) == "me@example.com")
         #expect(AuthState.email(fromIdToken: jwt(["sub": "x"])) == nil)
         #expect(AuthState.email(fromIdToken: "not-a-jwt") == nil)
+        #expect(AuthState.claim("name", fromIdToken: jwt(["name": "Jesse Ngolab"])) == "Jesse Ngolab")
+        #expect(AuthState.claim("name", fromIdToken: jwt(["name": ""])) == nil)
     }
 
     @MainActor @Test func signedInStateComesFromTheTokenStore() {

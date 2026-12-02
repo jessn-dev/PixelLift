@@ -50,6 +50,8 @@ struct WorkoutAppApp: App {
             }
             .environment(auth)
             .environment(backup)
+            // The sign-in screen restores a backup into the store (AccountSwitch).
+            .environment(store)
             .task {
                 if Self.runsDiaryCheckAtLaunch { await diaryCheck.check(store: store) }
             }

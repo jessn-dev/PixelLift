@@ -8,9 +8,10 @@ enum SignInOutcome: Equatable {
     /// Apple returned a credential: hand it to the backup sign-in.
     /// `rawNonce` is the value whose SHA-256 went into the request; the
     /// Cognito verify trigger checks the token's `nonce` against it.
-    /// `email` comes only on the first sign-up (Apple sends it once): the
-    /// real address or a Hide My Email relay.
-    case apple(identityToken: Data, user: String, email: String?, rawNonce: String)
+    /// `email` and `name` come only the first time this Apple ID signs in to
+    /// PixelLift (Apple sends them once): the email is the real address or a
+    /// Hide My Email relay.
+    case apple(identityToken: Data, user: String, email: String?, name: String?, rawNonce: String)
     case continueOffline
 }
 
@@ -21,7 +22,8 @@ enum SignInOutcome: Equatable {
 ///
 /// Apple creates the account on first use, so both buttons run the same
 /// request; the variant only sets the words. Sign-up asks for the Apple email
-/// (JBN-decision, 2026-11-24); sign-in is the native Face ID sheet.
+/// (JBN-decision, 2026-11-24) and name (JBN-decision, 2026-12-01: shown in
+/// Profile); sign-in is the native Face ID sheet.
 struct SignInView: View {
     @State var variant: SignInVariant
     var showsContinueOffline = BetaFlags.showsContinueOffline
@@ -55,7 +57,7 @@ struct SignInView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("signInTitle")
                     SignInWithAppleButton(variant == .welcomeBack ? .signIn : .signUp) { request in
-                        request.requestedScopes = [.email]
+                        request.requestedScopes = [.fullName, .email]
                         rawNonce = Self.makeNonce()
                         request.nonce = Self.sha256(rawNonce)
                     } onCompletion: { result in
@@ -124,12 +126,20 @@ struct SignInView: View {
                 return
             }
             errorMessage = nil
-            onOutcome(.apple(identityToken: token, user: credential.user, email: credential.email, rawNonce: rawNonce))
+            onOutcome(.apple(identityToken: token, user: credential.user, email: credential.email,
+                             name: Self.displayName(credential.fullName), rawNonce: rawNonce))
         case .failure(let error):
             if (error as? ASAuthorizationError)?.code == .canceled { return }
             errorMessage = "Sign in with Apple didn't finish. Please try again."
             Log.backup.error("apple sign-in failed: \((error as NSError).code)")
         }
+    }
+
+    /// "Jesse Ngolab" from Apple's name parts, or nil when Apple sent none.
+    nonisolated static func displayName(_ parts: PersonNameComponents?) -> String? {
+        guard let parts else { return nil }
+        let name = PersonNameComponentsFormatter().string(from: parts).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
     }
 
     /// 32 random bytes, base64url, for the Sign in with Apple nonce.

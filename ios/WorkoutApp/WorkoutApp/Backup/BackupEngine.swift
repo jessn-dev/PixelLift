@@ -84,6 +84,12 @@ actor BackupEngine {
     /// Runs one sync and returns the new status. A call while a sync is
     /// running returns the current status at once.
     @discardableResult
+    /// Entries on this iPhone that the backup hasn't confirmed yet, as far
+    /// as the state file knows (all of them before the first backup).
+    func pendingEntries() async -> Int {
+        max(0, ((try? await reader.lastSeq()) ?? 0) - stateFile.load().highWaterSeq)
+    }
+
     func sync() async -> BackupStatus {
         guard !running else { return status }
         running = true

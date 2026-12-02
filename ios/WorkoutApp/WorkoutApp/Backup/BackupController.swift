@@ -79,6 +79,30 @@ final class BackupController {
         status = .off
     }
 
+    /// One "Back up now" (or turning backup on) with its outcome, for the
+    /// progress card (JBN-decision, 2026-12-01).
+    struct Run: Equatable {
+        var status: BackupStatus
+        /// Entries that weren't backed up before this run.
+        var entries: Int
+    }
+
+    /// Entries not yet confirmed by the backup, before a run starts.
+    func pendingEntries() async -> Int {
+        await engine?.pendingEntries() ?? 0
+    }
+
+    /// Runs a backup now and reports it: waits for a sync already running,
+    /// then syncs. `entries` is 0 when nothing differed from the backup.
+    func backUpNow() async -> Run {
+        guard engine != nil else { return Run(status: status, entries: 0) }
+        pending?.cancel()
+        while syncing { try? await Task.sleep(for: .milliseconds(200)) }
+        let before = await pendingEntries()
+        await syncNow()
+        return Run(status: status, entries: before)
+    }
+
     /// Runs a sync now, unless one is running.
     func syncNow() async {
         guard let engine, !syncing else { return }
@@ -98,6 +122,26 @@ final class BackupController {
             // Needs the user (or tomorrow): no automatic retry.
             break
         }
+    }
+
+    /// One backup before Log out, whether or not "Back up this iPhone" is on
+    /// (JBN-decision, 2026-12-01). Waits for a sync already running, then
+    /// stops backup. Returns the status; only `.backedUp` means every entry
+    /// is stored.
+    func finalBackup(store: EventStore) async -> BackupStatus {
+        guard let config = BackupConfig.current, let file = try? BackupStateFile.default() else {
+            return .problem(code: "not_configured")
+        }
+        pending?.cancel()
+        while syncing { try? await Task.sleep(for: .milliseconds(200)) }
+        let client = BackupClient(config: config, credentials: AppAuth.session, transport: URLSessionTransport())
+        let engine = self.engine ?? BackupEngine(client: client, reader: StoreDiaryReader(store: store), stateFile: file)
+        syncing = true
+        let result = await engine.sync()
+        syncing = false
+        stop()
+        status = result
+        return result
     }
 
     /// After a diary change: wait a little, so a few quick sets go in one batch.

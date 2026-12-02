@@ -262,6 +262,22 @@ final class EventStore {
         try context.delete(model: RotationState.self)
     }
 
+    /// Deletes every diary entry, the `seq` counter and every projection
+    /// (Log out, JBN-decision 2026-12-01). `AccountSwitch` calls it only after
+    /// a backup confirmed every entry.
+    func eraseAll() throws {
+        do {
+            try deleteProjections()
+            try context.delete(model: EventRecord.self)
+            try context.delete(model: Meta.self)
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        revision += 1
+    }
+
     /// Inserts a validated export file into an empty store, keeping each
     /// event's `seq` and `id`, then rebuilds the projections.
     func restore(from file: DiaryFile) throws {

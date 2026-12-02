@@ -11,6 +11,19 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (Log out backs up and erases; sign-in restores; Apple name; JBN-decisions, 2026-12-01)
+
+* **Log out** (More › Account, Profile): asks "Log out of PixelLift?", then backs up every entry (even with "Back up this iPhone" off), erases the diary, unfinished imports, shared items, the backup state and every setting from this iPhone, and shows the sign-in screen ("Welcome back").
+    * Nothing is erased unless the backup confirms every entry (`AccountSwitch.mayErase`: only "Backed up" counts). Otherwise an alert says why and offers **Try again**, **Log out, keep workouts on this iPhone**, or **Cancel**.
+    * `EventStore.eraseAll()` deletes every entry, the `seq` counter and every projection. `BackupController.finalBackup(store:)` runs the one backup before erasing.
+* **Sign in** on an iPhone with no entries downloads the account's backup and restores it ("Restoring your workouts…"), then turns on "Back up this iPhone". An account without a backup starts empty. If the download fails, sign-in still finishes, nothing changes, and the alert points to More › My data › Restore from backup.
+* **Apple name:** sign-in now asks Apple for the name as well as the email. The name is saved on the Cognito account (`name` attribute: in SignUp, or `UpdateUserAttributes` for an existing account), so the ID token carries it on every sign-in. Profile and More show the name; the email line still says "Hide My Email address" for a relay address.
+    * Apple sends the name only the first time an Apple ID signs in to the app. An Apple ID that already signed in gets it after iPhone Settings › your name › Sign-In & Security › Sign in with Apple › PixelLift › Stop Using, then signing in again.
+* **Backup progress card** (Profile): turning on "Back up this iPhone" or tapping **Back up now** shows a card over the screen: a spinner with "Saving N entries" (or "Checking your backup"), then a check with "Backed up · N entries saved", "Already backed up · Nothing new since 6:04 PM" when nothing differed, or a warning with the reason and **Try again**. A haptic marks the result. Code: `Features/Profile/BackupCard.swift`, `BackupController.backUpNow()`; test: `BackupCardTests`.
+* **Home greeting:** with a name, a message picked at random once per launch plus the first name ("Ready to lift, Jesse?", "Good morning, Jesse"); without one, the time of day as before. Code: `Domain/Greeting.swift`; test: `GreetingTests`.
+* **Backup fix (AWS, no code):** the two accounts that signed in on build 9 (2026-11-30) weren't in the `invited` group, so the identity pool refused them credentials, shown as "Backup problem (client_error)". Both were added to `invited` (JBN-decision, 2026-12-01).
+* Code: `Features/SignIn/AccountSwitch.swift`. Tests: `AccountSwitchTests` (only a full backup allows erasing; erase leaves an empty store) and `CognitoAuthTests.theAppleNameIsSavedOnTheAccount`. 178 unit tests and 14 UI tests pass.
+
 #### Fixed (web, photo and text import: find the exercise in each line)
 
 * Imports from web pages, photos and typed text were refused as "layout wasn't recognized" unless each line used a dash, a tab or wide gaps between the name and the sets × reps. The line-by-line reader (`core/src/recognize/fallback.rs`) now looks for the exercise inside each line:

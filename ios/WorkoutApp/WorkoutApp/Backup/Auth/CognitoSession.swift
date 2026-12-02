@@ -60,9 +60,20 @@ actor CognitoSession: BackupCredentialsProvider {
     var isSignedIn: Bool { tokens != nil }
 
     /// After the native Apple sheet: create the user if new, then sign in.
-    func signInWithApple(appleToken: String, appleUser: String, email: String?, rawNonce: String) async throws {
-        try await client.signUp(username: appleUser, email: email, appleToken: appleToken, rawNonce: rawNonce)
-        let t = try await client.signIn(username: appleUser, appleToken: appleToken, rawNonce: rawNonce)
+    func signInWithApple(appleToken: String, appleUser: String, email: String?, name: String? = nil,
+                         rawNonce: String) async throws {
+        try await client.signUp(username: appleUser, email: email, name: name, appleToken: appleToken, rawNonce: rawNonce)
+        var t = try await client.signIn(username: appleUser, appleToken: appleToken, rawNonce: rawNonce)
+        // An account made before the name was asked for gets it now, and a
+        // fresh ID token carries it. A failure here never blocks sign-in.
+        if let name, let access = t.accessToken {
+            do {
+                try await client.setName(name, accessToken: access)
+                t = try await client.refresh(t)
+            } catch {
+                Log.backup.error("saving the Apple name failed")
+            }
+        }
         try store.save(t)
         tokens = t
         cached = nil
