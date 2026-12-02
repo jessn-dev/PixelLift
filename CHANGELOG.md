@@ -11,6 +11,18 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Changed (refresh token 90 days, applied)
+
+* Applied the data stack: the Cognito app client's refresh token now lasts 90 days (`refresh_token_validity`, plan: 1 change in place, nothing else). Tokens issued before today keep their 30-day expiry; the next sign-in gets a 90-day token.
+
+#### Verified (backup and restore on TestFlight build 12, author's iPhone)
+
+* **M6.4 exit check passed:** with "Back up this iPhone" turned on, the backfill of the author's diary finished. This is also the practical check for M6.2 (the first real upload).
+* **Checked from the CLI (2026-12-02):** all 7 alarms `OK` with no state change in the last 48 hours; the backup Lambda has no concurrency reservation (kill switch not tripped); no errors in its logs in the last 24 hours. The table holds one partition with 66 items: 65 events plus the head, `high_water_seq` 65.
+* **M6.2 capacity is not exercised:** 65 events is far from a one-year diary (about 5,000 events), so the throttling and backoff path under a large first backup is still untested.
+* **Log out and sign in again:** Log out backed up and erased the diary, and signing in restored it on the same iPhone.
+* Still open for Epic 1b: M6.5's exit check (G3, the same history on a second device), then M7.
+
 #### Released: TestFlight build 12 (version 1.0, commit `10e4b85`)
 
 * Uploaded by `release.yml` run #12 (2026-12-02T02:47Z), the first build from a GitHub-hosted runner (`xcode-27`, Xcode 27.2). The build number is the run number: run #10 was cancelled (it was queued on the laptop runner) and run #11 was an export-only check, so the build after 9 is 12.
