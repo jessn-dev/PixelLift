@@ -1,16 +1,17 @@
-# Build and test. Rust checks run on GitHub's Linux runners; everything that
-# needs Xcode runs on the self-hosted Mac runner (labels: self-hosted, macOS,
-# ARM64). UI tests run on pushes to main and on manual runs.
+# Build and test on GitHub-hosted runners: Rust checks on Linux, everything
+# that needs Xcode on the `xcode-27` image (macOS 27, arm64). The repository is
+# private, so macOS minutes count 10x against the plan's included minutes.
+# UI tests run on pushes to main and on manual runs.
 name: CI
 
 on:
   push:
     branches: [main]
-    # Backend-only commits run backend.yml instead, so they don't queue the
-    # self-hosted Mac jobs (Epic 1b design, "Deploy and CI").
-    paths-ignore: ['backend/**', 'contracts/**']
+    # Backend-only and docs-only commits skip the Mac jobs (backend.yml covers
+    # the backend; Epic 1b design, "Deploy and CI").
+    paths-ignore: ['backend/**', 'contracts/**', 'docs/**', '**/*.md']
   pull_request:
-    paths-ignore: ['backend/**', 'contracts/**']
+    paths-ignore: ['backend/**', 'contracts/**', 'docs/**', '**/*.md']
   workflow_dispatch:
     inputs:
       ui_tests:
@@ -25,8 +26,7 @@ concurrency:
 env:
   PROJECT: ios/WorkoutApp/WorkoutApp.xcodeproj
   SCHEME: WorkoutApp
-  # The scheme's iOS 27.2 simulator on the runner Mac.
-  DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro Max,OS=27.2
+  # DESTINATION is set by .github/actions/setup-xcode.
   DERIVED_DATA: ios/build/ci
 
 jobs:
@@ -49,9 +49,13 @@ jobs:
   ios:
     name: iOS build and unit tests
     needs: rust
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: xcode-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode and a simulator
+        uses: ./.github/actions/setup-xcode
+      - uses: Swatinem/rust-cache@v2
       - name: Build the Rust core for iOS (xcframework and Swift bindings)
         run: ./scripts/build-xcframework.sh
       - name: Unit tests
@@ -82,9 +86,13 @@ jobs:
     name: iOS UI tests
     needs: ios
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.ui_tests)
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: xcode-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode and a simulator
+        uses: ./.github/actions/setup-xcode
+      - uses: Swatinem/rust-cache@v2
       - name: Build the Rust core for iOS
         run: ./scripts/build-xcframework.sh
       - name: UI tests
@@ -92,6 +100,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project "$PROJECT" -scheme "$SCHEME" -destination "$DESTINATION" \
             -only-testing:WorkoutAppUITests -derivedDataPath "$DERIVED_DATA" \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 \
             -resultBundlePath "$DERIVED_DATA/ui.xcresult" | tail -n 60
       - name: Keep the test results
         if: failure()

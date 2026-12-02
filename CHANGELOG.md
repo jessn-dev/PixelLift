@@ -11,6 +11,13 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Changed (all CI and releases run on GitHub-hosted runners; JBN-decision, 2026-12-01)
+
+* The repository stays private (option C), and the laptop's self-hosted runner is retired. `ci.yml` iOS jobs and `release.yml` run on GitHub's `xcode-27` image (macOS 27, arm64).
+* `.github/actions/setup-xcode` (shared) picks the newest installed Xcode at or above 27.2 and an available iPhone simulator with iOS 27. The hard-coded "iPhone 18 Pro Max, OS=27.2" destination is gone.
+* Saving minutes (private repository: a macOS minute counts as 10): docs-only and Markdown-only changes now also skip the Mac jobs; the Rust build is cached; UI tests still run only on pushes to `main` and manual runs, now with per-test time limits (240 s); every Mac job stops after 60 minutes.
+* Signing is unchanged (unsigned archive, ad hoc entitlements, Apple's cloud-managed certificate through the App Store Connect key). `docs/ci.md` updated.
+
 #### Added (family tester list and rollback drill)
 
 * **Family tester list:** `backend/testers.tsv` (git-ignored; template `backend/testers.example.tsv`) is the one list behind the TestFlight group, the Cognito `invited` group and the alarm emails. `backend/scripts/check-testers.sh` compares it with `invited` and the alarm subscriptions (exit 1 on a difference) and prints the TestFlight emails to check by hand. Steps to add or remove a tester: `docs/runbooks/family-testers.md`.
