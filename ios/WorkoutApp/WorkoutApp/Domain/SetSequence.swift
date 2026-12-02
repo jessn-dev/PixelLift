@@ -17,6 +17,9 @@ nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
     /// The program's prescribed RPE for this set's group, if any (Effort-Aware
     /// v0, display only).
     var targetRPE: Qty? = nil
+    /// The group's label on a to-failure set ("at least 5", "in 60 sec";
+    /// import, 2026-12-02). Other labels aren't shown on the card.
+    var failureLabel: String? = nil
 
     var id: String { "\(slotRef.block)-\(slotRef.slot)-\(setIndex)" }
 
@@ -26,7 +29,8 @@ nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
     }
 
     var targetText: String {
-        let base = PlannedSet.describe(target)
+        var base = PlannedSet.describe(target)
+        if case .failure = target, let failureLabel { base += " · \(failureLabel)" }
         return isDropSet ? "Drop set · \(base)" : base
     }
 
@@ -75,14 +79,15 @@ enum SetSequence {
         for (blockIndex, block) in day.blocks.enumerated() {
             guard case .exercises(_, let slots, _) = block else { continue }
             // Expand each slot into its list of sets.
-            let expanded: [[(group: Int, target: Target, drop: Bool, rpe: Qty?)]] = slots.map { slot in
+            let expanded: [[(group: Int, target: Target, drop: Bool, rpe: Qty?, label: String?)]] = slots.map { slot in
                 slot.sets.enumerated().flatMap { gi, g in
                     let drop: Bool = {
                         if case .dropSet = g.technique?.kind { return true }
                         return false
                     }()
                     let rpe: Qty? = if case .rpe(let q) = g.intensity { q } else { nil }
-                    return Array(repeating: (gi, g.target, drop, rpe), count: max(1, setCount(g.count)))
+                    let label: String? = if case .failure = g.target { g.label } else { nil }
+                    return Array(repeating: (gi, g.target, drop, rpe, label), count: max(1, setCount(g.count)))
                 }
             }
             let rounds = expanded.map(\.count).max() ?? 0
@@ -100,7 +105,8 @@ enum SetSequence {
                         target: e.target,
                         isDropSet: e.drop,
                         note: slot.note,
-                        targetRPE: e.rpe))
+                        targetRPE: e.rpe,
+                        failureLabel: e.label))
                 }
             }
         }

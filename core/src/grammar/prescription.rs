@@ -8,7 +8,9 @@ use winnow::token::one_of;
 
 use crate::error::{CoreError, CoreResult};
 use crate::grid::normalize_text;
-use crate::model::{AppliesTo, Count, Intensity, Qty, SetGroup, Target, Technique, TechniqueKind};
+use crate::model::{
+    AppliesTo, Count, Intensity, Qty, SetGroup, Target, Technique, TechniqueKind, Unit,
+};
 
 /// A problem that doesn't stop parsing, for example a rep list whose length
 /// doesn't match the set count. `position` is a byte offset.
@@ -35,6 +37,8 @@ enum TargetUnit {
     Reps,
     /// Seconds, with a multiplier (1 for seconds, 60 for minutes).
     Seconds(u32),
+    /// A distance (`20 m`, `40 yd`, `120 ft`).
+    Distance(Unit),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +46,11 @@ enum Body {
     List(Vec<u32>),
     Range(u32, u32),
     Single(u32),
+    /// `5+`: the last set goes as far as it can, at least this many reps.
+    AtLeast(u32),
+    /// `amrap`, `max reps`, `to failure`, with an optional time window
+    /// (`max reps in 60 sec`) kept as the label.
+    Failure(Option<String>),
 }
 
 struct Raw {
@@ -67,7 +76,17 @@ fn sets_part(i: &mut &str) -> ModalResult<(u32, u32)> {
         .map(|(lo, hi)| (lo, hi.unwrap_or(lo))),
         // `3 × 12`, `3 x 12`, `3x12` (import phase 1): a digit must follow, so
         // a name like `Box jump` is never read as a set count.
-        terminated(uint, (space0, alt(('\u{00D7}', 'x')), space0, peek(digit1))).map(|n| (n, n)),
+        // `3 x amrap` and `3 x max` count too.
+        terminated(
+            uint,
+            (
+                space0,
+                alt(('\u{00D7}', 'x')),
+                space0,
+                peek(alt((digit1.void(), failure_lead))),
+            ),
+        )
+        .map(|n| (n, n)),
     ))
     .parse_next(i)
 }
@@ -100,6 +119,74 @@ fn unit(i: &mut &str) -> ModalResult<TargetUnit> {
         terminated(alt(("minutes", "minute", "mins", "min")), not_letter)
             .value(TargetUnit::Seconds(60)),
         terminated("s", not_letter).value(TargetUnit::Seconds(1)),
+        distance_unit.map(TargetUnit::Distance),
+    ))
+    .parse_next(i)
+}
+
+/// Distance units (import phase 3). Minutes are tried first, so `min` is
+/// never miles and a lone `m` is meters.
+fn distance_unit(i: &mut &str) -> ModalResult<Unit> {
+    // Each group ends at a non-letter, so `mile` falls through `m` to miles.
+    alt((
+        terminated(
+            alt(("kilometers", "kilometres", "kilometer", "kilometre", "km")),
+            not_letter,
+        )
+        .value(Unit::Km),
+        terminated(alt(("meters", "metres", "meter", "metre", "m")), not_letter).value(Unit::M),
+        terminated(alt(("feet", "foot", "ft")), not_letter).value(Unit::Ft),
+        terminated(alt(("yards", "yard", "yds", "yd")), not_letter).value(Unit::Yd),
+        terminated(alt(("miles", "mile", "mi")), not_letter).value(Unit::Mi),
+    ))
+    .parse_next(i)
+}
+
+/// The words that mean "as many reps as possible".
+fn failure_lead(i: &mut &str) -> ModalResult<()> {
+    alt((
+        "as many reps as possible",
+        "as many as possible",
+        "amrap",
+        "max reps",
+        "max",
+        "to failure",
+        "failure",
+    ))
+    .void()
+    .parse_next(i)
+}
+
+/// `in 60 sec`, `in 2 min`: the time window of a max-reps set, as a label.
+fn time_window(i: &mut &str) -> ModalResult<String> {
+    preceded(
+        (space0, "in", space0),
+        (
+            uint,
+            space0,
+            alt((
+                terminated(alt(("seconds", "second", "secs", "sec", "s")), not_letter).value("sec"),
+                terminated(alt(("minutes", "minute", "mins", "min")), not_letter).value("min"),
+            )),
+        ),
+    )
+    .map(|(n, _, u)| format!("in {n} {u}"))
+    .parse_next(i)
+}
+
+/// `amrap`, `max reps`, `reps to failure`, `max reps in 60 sec`, and
+/// `reps in 60 secs` (a max-reps set in a time window).
+fn failure_body(i: &mut &str) -> ModalResult<Option<String>> {
+    alt((
+        (
+            opt((alt(("reps", "rep")), space0)),
+            failure_lead,
+            opt((space0, alt(("reps", "rep")))),
+            not_letter,
+            opt(time_window),
+        )
+            .map(|(_, _, _, _, w)| w),
+        preceded(alt(("reps", "rep")), time_window).map(Some),
     ))
     .parse_next(i)
 }
@@ -119,7 +206,10 @@ fn body(i: &mut &str) -> ModalResult<Body> {
             not((space0, alt(("drop", "set")))),
         )
         .map(|(lo, _, _, _, hi)| Body::Range(lo, hi)),
+        // `5+`, but not `15 + 1 dropset` or `15+1 dropset` (a drop tail).
+        terminated(uint, ('+', not((space0, digit1)))).map(Body::AtLeast),
         uint.map(Body::Single),
+        failure_body.map(Body::Failure),
     ))
     .parse_next(i)
 }
@@ -382,9 +472,46 @@ fn parse_core(lower: &str) -> CoreResult<ParsedPrescription> {
                 TargetUnit::Seconds(m) => {
                     Target::Seconds(Qty::range(lo.saturating_mul(m), hi.saturating_mul(m)))
                 }
+                TargetUnit::Distance(u) => Target::Distance {
+                    qty: Qty::range(lo, hi),
+                    unit: u,
+                },
             };
             match body {
                 Body::Single(n) => groups.push(SetGroup::new(count, target(n, n))),
+                Body::Failure(window) => {
+                    let mut g = SetGroup::new(count, Target::Failure);
+                    g.label = window;
+                    groups.push(g);
+                }
+                Body::AtLeast(n) => {
+                    if unit != TargetUnit::Reps {
+                        return Err(CoreError::invalid(
+                            lower.find('+').unwrap_or(0),
+                            "only reps can end in +",
+                        ));
+                    }
+                    // `3 x 5+`: two sets of 5, then one as far as it goes
+                    // (JBN-decision 2026-12-02).
+                    let mut last = SetGroup::new(Count::Exact { n: 1 }, Target::Failure);
+                    last.label = Some(format!("at least {n}"));
+                    match count {
+                        Count::Exact { n: sets } if sets >= 2 => {
+                            groups.push(SetGroup::new(
+                                Count::Exact { n: sets - 1 },
+                                Target::Reps(Qty::exact(n)),
+                            ));
+                            groups.push(last);
+                        }
+                        Count::Exact { .. } | Count::Open => {
+                            last.count = count;
+                            groups.push(last);
+                        }
+                        Count::Range { .. } => {
+                            return Err(CoreError::invalid(0, "a set range can't end in +"));
+                        }
+                    }
+                }
                 Body::Range(lo, hi) => {
                     if lo > hi {
                         return Err(CoreError::invalid(
@@ -441,6 +568,98 @@ fn parse_core(lower: &str) -> CoreResult<ParsedPrescription> {
 
 #[cfg(test)]
 mod tests {
+
+    /// Import phase 3 leftovers (JBN-decisions 2026-12-02).
+    #[test]
+    fn as_many_reps_as_possible() {
+        for text in [
+            "3 x AMRAP",
+            "3x amrap",
+            "3 sets to failure",
+            "3 sets AMRAP",
+            "3 x max reps",
+            "3 x max",
+            "3 sets reps to failure",
+            "3 x as many reps as possible",
+        ] {
+            let p = parse_prescription(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            assert_eq!(p.groups.len(), 1, "{text}");
+            assert_eq!(p.groups[0].count, Count::Exact { n: 3 }, "{text}");
+            assert_eq!(p.groups[0].target, Target::Failure, "{text}");
+            assert_eq!(p.groups[0].label, None, "{text}");
+        }
+        let alone = parse_prescription("AMRAP").unwrap();
+        assert_eq!(alone.groups[0].count, Count::Open);
+        assert_eq!(alone.groups[0].target, Target::Failure);
+    }
+
+    #[test]
+    fn a_time_capped_amrap_is_not_a_set_target() {
+        assert!(parse_prescription("AMRAP 20 min").is_err());
+        assert!(parse_prescription("maximum").is_err());
+    }
+
+    #[test]
+    fn max_reps_in_a_time_window() {
+        for (text, count, label) in [
+            ("max reps in 60 sec", Count::Open, "in 60 sec"),
+            ("reps in 60 secs", Count::Open, "in 60 sec"),
+            ("3 x max reps in 30s", Count::Exact { n: 3 }, "in 30 sec"),
+            ("2 sets AMRAP in 2 min", Count::Exact { n: 2 }, "in 2 min"),
+        ] {
+            let p = parse_prescription(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            assert_eq!(p.groups[0].count, count, "{text}");
+            assert_eq!(p.groups[0].target, Target::Failure, "{text}");
+            assert_eq!(p.groups[0].label.as_deref(), Some(label), "{text}");
+        }
+    }
+
+    #[test]
+    fn plus_means_the_last_set_goes_as_far_as_it_can() {
+        let p = parse_prescription("3 x 5+").unwrap();
+        assert_eq!(p.groups.len(), 2);
+        assert_eq!(p.groups[0].count, Count::Exact { n: 2 });
+        assert_eq!(p.groups[0].target, Target::Reps(Qty::exact(5)));
+        assert_eq!(p.groups[1].count, Count::Exact { n: 1 });
+        assert_eq!(p.groups[1].target, Target::Failure);
+        assert_eq!(p.groups[1].label.as_deref(), Some("at least 5"));
+
+        let one = parse_prescription("1 x 8+ reps").unwrap();
+        assert_eq!(one.groups.len(), 1);
+        assert_eq!(one.groups[0].label.as_deref(), Some("at least 8"));
+
+        // A drop tail written with + is unchanged.
+        let drop = parse_prescription("3sets 15+1 dropset").unwrap();
+        assert!(drop.groups.iter().any(SetGroup::is_drop_set));
+        assert!(parse_prescription("3 x 30+ sec").is_err());
+    }
+
+    #[test]
+    fn distances() {
+        for (text, count, qty, unit) in [
+            ("4 x 20 m", Count::Exact { n: 4 }, Qty::exact(20), Unit::M),
+            ("3 x 40 yd", Count::Exact { n: 3 }, Qty::exact(40), Unit::Yd),
+            ("120 ft", Count::Open, Qty::exact(120), Unit::Ft),
+            (
+                "3 sets 30-40 meters",
+                Count::Exact { n: 3 },
+                Qty::range(30, 40),
+                Unit::M,
+            ),
+            ("5 km", Count::Open, Qty::exact(5), Unit::Km),
+            ("1 mile", Count::Open, Qty::exact(1), Unit::Mi),
+            ("4x20m", Count::Exact { n: 4 }, Qty::exact(20), Unit::M),
+        ] {
+            let p = parse_prescription(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            assert_eq!(p.groups[0].count, count, "{text}");
+            assert_eq!(p.groups[0].target, Target::Distance { qty, unit }, "{text}");
+        }
+        // Minutes stay minutes.
+        let t = parse_prescription("3 x 2 min").unwrap();
+        assert_eq!(t.groups[0].target, Target::Seconds(Qty::exact(120)));
+        let t = parse_prescription("2 mins").unwrap();
+        assert_eq!(t.groups[0].target, Target::Seconds(Qty::exact(120)));
+    }
     #[test]
     fn rpe_lists_one_set_each() {
         let p = parse_prescription("6 reps @ RPE 6, 7, 8 (1 set each)").unwrap();
@@ -485,10 +704,17 @@ mod tests {
         assert_eq!(p.groups[0].count, Count::Exact { n: 4 });
         assert_eq!(p.groups[0].target, Target::Seconds(Qty::range(20, 30)));
         assert_eq!(p.groups[0].label.as_deref(), Some("hold at the top"));
-        assert!(
-            parse_prescription("120 ft x 4 sets (light weight)").is_err(),
-            "distances aren't read yet"
+        // Distances are read since 2026-12-02.
+        let d = parse_prescription("120 ft x 4 sets (light weight)").unwrap();
+        assert_eq!(d.groups[0].count, Count::Exact { n: 4 });
+        assert_eq!(
+            d.groups[0].target,
+            Target::Distance {
+                qty: Qty::exact(120),
+                unit: Unit::Ft
+            }
         );
+        assert_eq!(d.groups[0].label.as_deref(), Some("light weight"));
     }
 
     #[test]

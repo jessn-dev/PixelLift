@@ -168,3 +168,34 @@ fn no_fixture_sheet_is_accepted_by_two_recognizers() {
         }
     }
 }
+
+/// The text-only "Guidelines" sheet becomes program notes (JBN-decision
+/// 2026-12-02), and the report says so.
+#[test]
+fn the_guidelines_sheet_becomes_program_notes() {
+    use workout_core::model::NoteKind;
+    let draft = parse_spreadsheet(&read_fixture(FILE), "plan.xlsx", None).unwrap();
+    let from_guidelines: Vec<(NoteKind, &str)> = draft
+        .program
+        .notes
+        .iter()
+        .filter(|n| n.src.sheet == "Guidelines")
+        .map(|n| (n.kind, n.text.as_str()))
+        .collect();
+    assert_eq!(from_guidelines.len(), 3, "{from_guidelines:?}");
+    assert_eq!(from_guidelines[0].1, "Workout Guidelines");
+    assert_eq!(from_guidelines[1].0, NoteKind::WarmUp);
+    assert_eq!(from_guidelines[2].0, NoteKind::RestRule);
+    assert!(
+        draft
+            .report
+            .items
+            .iter()
+            .any(|i| i.message == "Sheet 'Guidelines' imported as program notes")
+    );
+    assert_eq!(
+        draft.selected_sheets.len(),
+        1,
+        "the program sheet is still the only one selected"
+    );
+}

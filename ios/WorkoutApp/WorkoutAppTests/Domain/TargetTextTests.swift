@@ -23,6 +23,18 @@ struct TargetTextTests {
         }
     }
 
+    /// Import, 2026-12-02: a to-failure set shows its label ("at least 5"
+    /// from `3 x 5+`, "in 60 sec" from `max reps in 60 sec`); other targets
+    /// never show one.
+    @Test func failureLabels() {
+        var p = plannedSet(setIndex: 2, target: .failure)
+        p.failureLabel = "at least 5"
+        #expect(p.targetText == "To failure · at least 5")
+        var r = plannedSet(setIndex: 0, target: .reps(qty: q(5, 5)))
+        r.failureLabel = "ignored"
+        #expect(r.targetText == "Target 5 reps")
+    }
+
     @Test func dropSetPrefix() {
         var p = plannedSet(setIndex: 2, target: .reps(qty: q(8, 10)))
         p.isDropSet = true

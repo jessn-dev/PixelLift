@@ -285,6 +285,48 @@ pub fn rows_from_recognition(
     out
 }
 
+/// Note rows for a text-only sheet, one per spreadsheet row with its cells
+/// joined by spaces (the tester's "Guidelines" sheet; JBN-decision
+/// 2026-12-02). The caller decides that the sheet is text only.
+pub(crate) fn note_rows_from_sheet(sheet: &crate::grid::Sheet, next_id: &mut u32) -> Vec<DraftRow> {
+    let mut out = Vec::new();
+    let mut rows: Vec<u32> = sheet.cells.iter().map(|c| c.row).collect();
+    rows.dedup();
+    for row in rows {
+        let cells: Vec<&crate::grid::Cell> = sheet.cells.iter().filter(|c| c.row == row).collect();
+        let text = cells
+            .iter()
+            .map(|c| c.text.trim())
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        let raw = cells
+            .iter()
+            .map(|c| c.raw.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let id = *next_id;
+        *next_id += 1;
+        out.push(DraftRow {
+            row_id: id,
+            day_index: None,
+            block_title: None,
+            kind: RowKind::Note,
+            origin: Origin::Parsed,
+            src: Src::cell(&sheet.name, row, cells[0].col, &raw),
+            note_kind: Some(note_kind_for(&text, RowRole::ProgramNote)),
+            exercise_text: text,
+            prescription_text: String::new(),
+            note: None,
+            status: RowStatus::Ok,
+        });
+    }
+    out
+}
+
 fn note_kind_for(text: &str, role: RowRole) -> NoteKind {
     let lower = text.to_ascii_lowercase();
     if lower.starts_with("rest:") || lower.starts_with("rest ") {
