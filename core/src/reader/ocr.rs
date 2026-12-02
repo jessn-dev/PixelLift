@@ -5,7 +5,7 @@
 
 use crate::assemble::{ImportDraft, RowKind, RowStatus};
 use crate::grammar::parse_prescription;
-use crate::model::{Count, Target};
+use crate::model::{Count, Target, Unit};
 use crate::report::{Severity, where_text};
 
 /// The most sets that look plausible in one group.
@@ -14,6 +14,8 @@ const MAX_SETS: u32 = 10;
 const MAX_REPS: u32 = 50;
 /// The longest timed set that looks plausible, in seconds (1 hour).
 const MAX_SECONDS: u32 = 3600;
+/// Longer than a marathon is surely a misread (distances, 2026-12-02).
+const MAX_METERS: f64 = 42_200.0;
 
 /// Letters that text recognition often reads in place of digits.
 fn as_digit(c: char) -> Option<char> {
@@ -101,6 +103,18 @@ pub fn fix_misreads(text: &str) -> (String, Vec<Fix>) {
     (lines.join("\n"), fixes)
 }
 
+/// A distance in meters.
+fn meters(n: u32, unit: Unit) -> f64 {
+    let per = match unit {
+        Unit::M => 1.0,
+        Unit::Km => 1000.0,
+        Unit::Ft => 0.3048,
+        Unit::Yd => 0.9144,
+        Unit::Mi => 1609.344,
+    };
+    f64::from(n) * per
+}
+
 /// Why a prescription looks wrong for a workout, if it does.
 fn implausible(prescription: &str) -> Option<&'static str> {
     let parsed = parse_prescription(prescription).ok()?;
@@ -118,6 +132,9 @@ fn implausible(prescription: &str) -> Option<&'static str> {
                 return Some("more reps than usual");
             }
             Target::Seconds(q) if q.hi > MAX_SECONDS => return Some("a very long timed set"),
+            Target::Distance { qty, unit } if meters(qty.hi, unit) > MAX_METERS => {
+                return Some("a very long distance");
+            }
             _ => {}
         }
     }
@@ -185,5 +202,8 @@ mod tests {
             Some("a very long timed set")
         );
         assert_eq!(implausible("4 x 8"), None);
+        assert_eq!(implausible("3 x 400 km"), Some("a very long distance"));
+        assert_eq!(implausible("4 x 20 m"), None);
+        assert_eq!(implausible("1 x 26 mi"), None, "a marathon is fine");
     }
 }

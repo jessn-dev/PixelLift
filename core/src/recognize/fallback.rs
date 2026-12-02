@@ -58,6 +58,160 @@ fn is_prescription(text: &str) -> bool {
         })
 }
 
+/// A weight after the sets and reps that the grammar doesn't read
+/// (`3x5 @ 75%`; kg and lb are loads since 2026-12-02): the prescription
+/// without it, and the weight as text (`75%`) for the slot's note
+/// (direction decision 7). Before 2026-12-02 such a line wasn't read as an
+/// exercise at all.
+fn split_weight(text: &str) -> Option<(String, String)> {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let unit = ["kgs", "kg", "lbs", "lb", "%"]
+        .into_iter()
+        .find(|u| lower.ends_with(u))?;
+    let before_unit = t[..t.len() - unit.len()].trim_end();
+    let number_len = before_unit
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
+        .count();
+    let number = &before_unit[before_unit.len() - number_len..];
+    if !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let rest = before_unit[..before_unit.len() - number_len].trim_end();
+    let rest = rest
+        .strip_suffix('@')
+        .or_else(|| rest.strip_suffix(" at"))
+        .unwrap_or(rest)
+        .trim_end();
+    if rest.is_empty() {
+        return None;
+    }
+    let weight = match unit {
+        "%" => format!("{number}%"),
+        "kgs" => format!("{number} kg"),
+        "lbs" => format!("{number} lb"),
+        u => format!("{number} {u}"),
+    };
+    Some((rest.to_string(), weight))
+}
+
+/// The prescription `text` reads as, with a weight after it split off as
+/// note text (see [`split_weight`]).
+fn reads_with_weight(text: &str) -> Option<(String, Option<String>)> {
+    if let Some(p) = reads_as_prescription(text) {
+        return Some((p, None));
+    }
+    let (rest, weight) = split_weight(text)?;
+    reads_as_prescription(&rest).map(|p| (p, Some(format!("Weight: {weight}"))))
+}
+
+/// True for a prescription with no set count (`400 m`, `amrap`).
+fn countless(prescription: &str) -> bool {
+    parse_prescription(prescription).is_ok_and(|p| p.groups.iter().any(|g| g.count == Count::Open))
+}
+
+/// A name that can stand before a prescription with no set count: it starts
+/// with a capital letter and doesn't end in a small joining word, so a piece
+/// of a sentence (`you are on the last 400 m`, `Alternate every 400 m`,
+/// `6 x 4 Min AMRAP`) isn't read as an exercise (2026-12-02).
+fn names_an_exercise(name: &str) -> bool {
+    const JOINING: [&str; 14] = [
+        "a", "an", "and", "at", "every", "for", "in", "last", "of", "on", "or", "the", "to", "with",
+    ];
+    name.starts_with(|c: char| c.is_uppercase())
+        && name
+            .split_whitespace()
+            .last()
+            .is_some_and(|w| !JOINING.contains(&w.to_ascii_lowercase().as_str()))
+}
+
+/// `6 - 12` as `6-12`: PDFs often set a range with spaces around the dash
+/// (2026-12-02).
+fn tight_ranges(text: &str) -> String {
+    let ends_num = |s: &str| {
+        s.trim_end_matches('e')
+            .ends_with(|c: char| c.is_ascii_digit())
+    };
+    let starts_num = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        if words[i] == "-"
+            && i + 1 < words.len()
+            && starts_num(words[i + 1])
+            && let Some(last) = out.last_mut().filter(|l| ends_num(l))
+        {
+            last.push('-');
+            last.push_str(words[i + 1]);
+            i += 2;
+            continue;
+        }
+        out.push(words[i].to_string());
+        i += 1;
+    }
+    out.join(" ")
+}
+
+/// The prescription for `sets` sets of `reps` (from [`reps_text_str`]):
+/// `3sets 8-10 reps`, or `2-3sets 8-10 reps each side` for `8e-10e`.
+fn sets_reps(sets: &str, reps: &str) -> String {
+    match reps.strip_suffix(" each") {
+        Some(r) => format!("{sets}sets {r} reps each side"),
+        None => format!("{sets}sets {reps} reps"),
+    }
+}
+
+/// `3 6-12` in one cell: sets, then reps (or reps, then sets when the header
+/// says so).
+fn sets_and_reps_in(text: &str, reps_first: bool) -> Option<(String, String)> {
+    let tight = tight_ranges(text);
+    let [a, b] = tight.split_whitespace().collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let (sets, reps) = if reps_first { (b, a) } else { (a, b) };
+    Some((sets_text_str(sets)?, reps_text_str(reps)?))
+}
+
+/// A target without a set count, in a reps column: `20-30 sec`, `40 yd`.
+fn target_only(text: &str) -> Option<String> {
+    let p = parse_prescription(text).ok()?;
+    let [g] = p.groups.as_slice() else {
+        return None;
+    };
+    (g.count == Count::Open
+        && !matches!(
+            g.target,
+            Target::Unparsed { .. } | Target::None | Target::Reps(_)
+        ))
+    .then(|| text.trim().to_string())
+}
+
+/// A table header naming its columns: `Some(true)` when reps come before
+/// sets (`Exercise | # of Reps | # of Sets`), `Some(false)` for sets first.
+fn column_order(text: &str) -> Option<bool> {
+    // A header is a few words with no numbers and no sentence punctuation.
+    if text
+        .chars()
+        .any(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | ';' | '!'))
+    {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() > 8 {
+        return None;
+    }
+    let reps = words.iter().position(|w| *w == "reps" || *w == "rep")?;
+    let sets = words.iter().position(|w| *w == "sets" || *w == "set")?;
+    Some(reps < sets)
+}
+
 /// A whole number of sets or reps, from a number cell or plain digits.
 /// Rewrites common wordings the grammar doesn't read into one it does:
 /// `3 sets of 8-12 reps`, `3 sets x 10 reps` and `3 sets, 5 reps` become
@@ -81,7 +235,7 @@ fn plain_prescription(text: &str) -> String {
         && sets_text_str(sets).is_some()
         && let Some(reps) = reps_text_str(reps)
     {
-        return format!("{sets} sets {reps} reps");
+        return sets_reps(sets, &reps);
     }
     let mut out = lower;
     for (from, to) in [
@@ -104,7 +258,7 @@ fn reads_as_prescription(text: &str) -> Option<String> {
     if is_prescription(t) {
         return Some(t.to_string());
     }
-    let plain = plain_prescription(t);
+    let plain = plain_prescription(&tight_ranges(t));
     is_prescription(&plain).then_some(plain)
 }
 
@@ -128,8 +282,9 @@ fn strip_list_marker(line: &str) -> &str {
 /// a space or a separator (`Squat 4 x 6-8`, `Row: 3 sets of 10`), or two
 /// numbers read as sets and reps (`Squat 3 10`). The longest prescription
 /// wins, so a word of the name is never taken as part of it.
-fn exercise_in_line(text: &str) -> Option<(String, String)> {
-    let line = strip_list_marker(text);
+fn exercise_in_line(text: &str, reps_first: bool) -> Option<(String, String, Option<String>)> {
+    let tight = tight_ranges(text);
+    let line = strip_list_marker(&tight);
     let clean_name = |name: &str| {
         name.trim()
             .trim_end_matches(['-', ':', ',', '|', '('])
@@ -141,18 +296,21 @@ fn exercise_in_line(text: &str) -> Option<(String, String)> {
         if !name.chars().any(char::is_alphabetic) {
             continue;
         }
-        if let Some(p) = reads_as_prescription(&line[i + 1..]) {
-            return Some((name, p));
+        if let Some((p, weight)) = reads_with_weight(&line[i + 1..]) {
+            if countless(&p) && !names_an_exercise(&name) {
+                return None;
+            }
+            return Some((name, p, weight));
         }
     }
     let words: Vec<&str> = line.split_whitespace().collect();
-    if let [name @ .., sets, reps] = words.as_slice()
+    if let [name @ .., a, b] = words.as_slice()
         && !name.is_empty()
-        && let (Some(sets), Some(reps)) = (sets_text_str(sets), reps_text_str(reps))
+        && let Some((sets, reps)) = sets_and_reps_in(&format!("{a} {b}"), reps_first)
     {
         let name = clean_name(&name.join(" "));
         if name.chars().any(char::is_alphabetic) {
-            return Some((name, format!("{sets}sets {reps} reps")));
+            return Some((name, sets_reps(&sets, &reps), None));
         }
     }
     None
@@ -187,6 +345,11 @@ fn reps_text(cell: &Cell) -> Option<String> {
 /// `12` or `8-12` (1 to 100), as text.
 fn reps_text_str(text: &str) -> Option<String> {
     let t = text.trim();
+    // `8e`, `8e-10e`: reps on each side (2026-12-02).
+    if t.ends_with('e') && t.starts_with(|c: char| c.is_ascii_digit()) {
+        let plain = t.replace('e', "");
+        return reps_text_str(&plain).map(|r| format!("{r} each"));
+    }
     if let Ok(n) = t.parse::<u32>() {
         return (n > 0 && n <= 100).then(|| n.to_string());
     }
@@ -213,7 +376,7 @@ struct Found {
 }
 
 /// The exercise in a row of cells, if one reads.
-fn exercise_in(cells: &[&Cell]) -> Option<Found> {
+fn exercise_in(cells: &[&Cell], reps_first: bool) -> Option<Found> {
     for (i, cell) in cells.iter().enumerate() {
         if !is_name(cell) {
             continue;
@@ -224,22 +387,67 @@ fn exercise_in(cells: &[&Cell]) -> Option<Found> {
             (!texts.is_empty()).then(|| texts.join(" \u{00B7} "))
         };
         // A name beside a prescription cell.
-        if let Some(j) = rest.iter().position(|c| is_prescription(&c.text)) {
+        if let Some(j) = rest.iter().position(|c| is_prescription(&c.text))
+            && (!countless(&rest[j].text) || names_an_exercise(&cell.text))
+        {
             return Some(Found {
                 name: cell.text.clone(),
                 prescription: rest[j].text.clone(),
                 note: between(j),
             });
         }
-        // A name, then sets and reps: `Squat | 3 | 12`, `Squat | Power | 2-4 | 3-5`.
+        // A name, then sets and reps: `Squat | 3 | 12`, `Squat | Power | 2-4 | 3-5`;
+        // reps first when the header says so; a reps column may hold a
+        // target such as `20-30 sec`.
         for j in 0..rest.len().saturating_sub(1) {
-            if let (Some(sets), Some(reps)) = (sets_text(rest[j]), reps_text(rest[j + 1])) {
+            let (s, r) = if reps_first {
+                (rest[j + 1], rest[j])
+            } else {
+                (rest[j], rest[j + 1])
+            };
+            let Some(sets) = sets_text(s) else { continue };
+            if let Some(reps) = reps_text(r) {
                 return Some(Found {
                     name: cell.text.clone(),
-                    prescription: format!("{sets}sets {reps} reps"),
+                    prescription: sets_reps(&sets, &reps),
                     note: between(j),
                 });
             }
+            if let Some(target) = target_only(&r.text) {
+                return Some(Found {
+                    name: cell.text.clone(),
+                    prescription: format!("{sets}sets {target}"),
+                    note: between(j),
+                });
+            }
+        }
+        // A prescription with a weight after it: `Squat | 3x5 @ 100 kg`.
+        if let Some((j, (prescription, weight))) = rest.iter().enumerate().find_map(|(j, c)| {
+            split_weight(&c.text)
+                .and(reads_with_weight(&c.text))
+                .map(|f| (j, f))
+        }) {
+            let note = [between(j), weight]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            return Some(Found {
+                name: cell.text.clone(),
+                prescription,
+                note: (!note.is_empty()).then(|| note.join(" \u{00B7} ")),
+            });
+        }
+        // Sets and reps in one cell: `Bench Press | 3 6 - 12`.
+        if let Some(j) = rest
+            .iter()
+            .position(|c| sets_and_reps_in(&c.text, reps_first).is_some())
+        {
+            let (sets, reps) = sets_and_reps_in(&rest[j].text, reps_first).expect("checked");
+            return Some(Found {
+                name: cell.text.clone(),
+                prescription: sets_reps(&sets, &reps),
+                note: between(j),
+            });
         }
     }
     None
@@ -316,6 +524,8 @@ impl Recognizer for FallbackRecognizer {
         let mut understood = 0usize;
         let rows_in_sheet = sheet.row_numbers();
         let mut pending: Option<Pending> = None;
+        // Set by a header naming the columns (`# of Reps | # of Sets`).
+        let mut reps_first = false;
 
         for row in rows_in_sheet.iter().copied() {
             let cells: Vec<&Cell> = sheet
@@ -341,9 +551,7 @@ impl Recognizer for FallbackRecognizer {
                 let text = only.text.as_str();
                 let done = match (&p.sets, reads_as_prescription(text)) {
                     (None, Some(prescription)) => Some(prescription),
-                    (Some(sets), _) => {
-                        reps_text_str(text).map(|reps| format!("{sets}sets {reps} reps"))
-                    }
+                    (Some(sets), _) => reps_text_str(text).map(|reps| sets_reps(sets, &reps)),
                     (None, None) => None,
                 };
                 if let Some(prescription) = done {
@@ -370,6 +578,15 @@ impl Recognizer for FallbackRecognizer {
                 }
             }
             pending = None;
+
+            let joined = cells
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(order) = column_order(&joined) {
+                reps_first = order;
+            }
 
             // A row that starts with a day heading starts a new day; the rest
             // of the row is read as usual (`Day 1 | Squat | 3 | 12`).
@@ -402,7 +619,7 @@ impl Recognizer for FallbackRecognizer {
             if let [only] = body
                 && (only.raw.contains('\n')
                     || matches!(split_line(&only.text), PackedLine::Exercise { .. })
-                    || exercise_in_line(&only.text).is_some())
+                    || exercise_in_line(&only.text, reps_first).is_some())
             {
                 let mut any = false;
                 for line in only.raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -410,24 +627,24 @@ impl Recognizer for FallbackRecognizer {
                     // found inside the line; then the separator split as
                     // before (`Brisk walking – 20 min`).
                     let split = match split_line(line) {
-                        PackedLine::Exercise { name, prescription } => Some((name, prescription)),
+                        PackedLine::Exercise { name, prescription } => {
+                            Some((name, prescription, None))
+                        }
                         _ => None,
                     };
                     let found = match split {
-                        Some((name, prescription)) if is_prescription(&prescription) => {
-                            Some((name, prescription))
+                        Some((name, prescription, _)) if is_prescription(&prescription) => {
+                            Some((name, prescription, None))
                         }
-                        other => exercise_in_line(&crate::grid::normalize_text(line)).or(other),
+                        other => exercise_in_line(&crate::grid::normalize_text(line), reps_first)
+                            .or(other),
                     };
                     match found {
-                        Some((name, prescription)) => {
-                            rows.push(exercise_row(
-                                row,
-                                line.to_string(),
-                                &day,
-                                name,
-                                prescription,
-                            ));
+                        Some((name, prescription, weight)) => {
+                            let mut r =
+                                exercise_row(row, line.to_string(), &day, name, prescription);
+                            r.note = weight;
+                            rows.push(r);
                             unused_heading = None;
                             any = true;
                         }
@@ -444,7 +661,7 @@ impl Recognizer for FallbackRecognizer {
                 continue;
             }
 
-            if let Some(found) = exercise_in(body) {
+            if let Some(found) = exercise_in(body, reps_first) {
                 let mut r = exercise_row(row, raw, &day, found.name, found.prescription);
                 r.note = found.note;
                 rows.push(r);
@@ -535,6 +752,95 @@ mod tests {
                 _ => format!("note: {}", r.text.as_deref().unwrap_or("")),
             })
             .collect()
+    }
+
+    /// PDF tables (2026-12-02): ranges with spaced dashes, sets and reps in
+    /// one cell, `8e-10e` for each side, a reps-before-sets header, and a
+    /// timed target in the reps column.
+    #[test]
+    fn reads_pdf_tables() {
+        let s = sheet(&[
+            &["Day 1", "", ""],
+            &["Exercise Sets Reps", "", ""],
+            &["Bench Press", "3 6 - 12", ""],
+            &["Day 2", "", ""],
+            &["Exercise # of Reps # of Sets", "", ""],
+            &["Goblet Squats", "10-12", "3-4"],
+            &["Split Squats", "8e-10e", "2-3"],
+            &["Front Plank", "20-30 sec", "2-3"],
+        ]);
+        let rec = FallbackRecognizer.recognize(&s);
+        let exercises: Vec<String> = summary(&rec)
+            .into_iter()
+            .filter(|r| !r.starts_with("note"))
+            .collect();
+        assert_eq!(
+            exercises,
+            [
+                "Day 1 | Bench Press | 3sets 6-12 reps",
+                "Day 2 | Goblet Squats | 3-4sets 10-12 reps",
+                "Day 2 | Split Squats | 2-3sets 8-10 reps each side",
+                "Day 2 | Front Plank | 2-3sets 20-30 sec",
+            ]
+        );
+        assert_eq!(
+            column_order("Do your reps slowly, then rest between sets"),
+            None
+        );
+        for sentence in [
+            "you are on the last 400 m",
+            "Alternate every 400 m",
+            "6 x 4 Min AMRAP",
+        ] {
+            assert_eq!(exercise_in_line(sentence, false), None, "{sentence}");
+        }
+        assert!(exercise_in_line("Yoke walk 120 ft", false).is_some());
+    }
+
+    /// A weight in kg or lb is part of the prescription (the groups' load,
+    /// JBN-decision 2026-12-02); a percentage is kept as the slot's note
+    /// (direction decision 7). Before, the whole line was a note.
+    #[test]
+    fn weights_after_the_prescription() {
+        for (line, prescription, note) in [
+            ("Squat 3 x 5 @ 100 kg", "3 x 5 @ 100 kg", None),
+            ("Deadlift 1 x 5 at 225 lbs", "1 x 5 at 225 lbs", None),
+            ("Row 5 x 5 60kg", "5 x 5 60kg", None),
+            ("Bench 3x5 @ 75%", "3x5", Some("Weight: 75%")),
+        ] {
+            assert_eq!(
+                exercise_in_line(line, false),
+                Some((
+                    line.split(' ').next().unwrap().to_string(),
+                    prescription.to_string(),
+                    note.map(str::to_string)
+                )),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            split_weight("100 kg"),
+            None,
+            "a weight alone isn't a prescription"
+        );
+        let s = sheet(&[&["Day 1", ""], &["Bench", "3x5 @ 75%"]]);
+        let rec = FallbackRecognizer.recognize(&s);
+        let bench = rec
+            .rows
+            .iter()
+            .find(|r| r.role == RowRole::Exercise)
+            .unwrap();
+        assert_eq!(bench.prescription_text.as_deref(), Some("3x5"));
+        assert_eq!(bench.note.as_deref(), Some("Weight: 75%"));
+        assert_eq!(
+            column_order("Rest 90 sec between sets"),
+            None,
+            "a digit: not a header"
+        );
+        assert_eq!(
+            exercise_in_line("Bench Press 3 6 - 12", false),
+            Some(("Bench Press".into(), "3sets 6-12 reps".into(), None))
+        );
     }
 
     #[test]

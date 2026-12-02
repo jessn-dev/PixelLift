@@ -35,6 +35,18 @@ struct TargetTextTests {
         #expect(r.targetText == "Target 5 reps")
     }
 
+    /// JBN-decision 2026-12-02: the sheet's weight fills in only the first
+    /// time a lift is logged, converted to the lifter's unit.
+    @Test func programWeightFirstTimeOnly() {
+        let kg100 = Load(lo: 100, hi: 100, unit: .kg)
+        #expect(SetSequence.programWeight(kg100, everLogged: false, unit: .kg) == Weight(value: 100, unit: .kg))
+        #expect(SetSequence.programWeight(kg100, everLogged: true, unit: .kg) == nil)
+        #expect(SetSequence.programWeight(nil, everLogged: false, unit: .kg) == nil)
+        #expect(SetSequence.programWeight(kg100, everLogged: false, unit: .lb) == Weight(value: Decimal(string: "220.5")!, unit: .lb))
+        let range = Load(lo: 102.5, hi: 107.5, unit: .kg)
+        #expect(SetSequence.programWeight(range, everLogged: false, unit: .kg) == Weight(value: Decimal(string: "102.5")!, unit: .kg))
+    }
+
     @Test func dropSetPrefix() {
         var p = plannedSet(setIndex: 2, target: .reps(qty: q(8, 10)))
         p.isDropSet = true

@@ -11,6 +11,19 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Added (import: table PDFs, weights as notes, 5,3,1+, distance flags; 2026-12-02)
+
+* **Table PDFs:** the app reads a PDF's text two ways: in the order the PDF stores it, and rebuilt line by line from where each piece sits on the page. The core keeps whichever finds more exercises (`parse_pdf_text`). A table PDF that stores each column whole now keeps each name beside its reps and sets. On the sample PDFs, exercises read went from 11 to 27 (3-day strength program), 1 to 17 (6-week functional training) and 25 to 31 (upper/lower 4-day).
+* **PDF tables:** `6 - 12` (spaces around the dash), sets and reps in one cell (`Bench Press | 3 6 - 12`), `8e-10e` (reps on each side), a header with reps before sets (`Exercise | # of Reps | # of Sets`), and a timed target in the reps column (`Front Plank | 20-30 sec | 2-3`).
+* **Weights (JBN-decision B, 2026-12-02):** a weight in kg or lb after the sets and reps (`Squat 3 x 5 @ 100 kg`, `Row 5 x 5 60kg`, `Deadlift 1 x 5 at 225 lbs`, `Press 3 x 8 @ 40-45 kg`) is now part of the prescription. The first time you log that lift, the weight field starts at the sheet's weight (the low end of a range), converted to your kg/lb setting, with the caption "From your program". After that your own history and the heavier suggestion lead. A percentage (`Bench 3x5 @ 75%`) reads as 3 × 5 with "Weight: 75%" as the slot's note. Before, a line with a weight wasn't read as an exercise at all. Canonical text: `3sets 5 reps @ 100 kg`. Programs saved before this read as before (the weight is optional in the saved program). Spreadsheet weight columns are unchanged.
+* **`5,3,1+`:** reads as one set of 5, one of 3, then one set to failure shown as "To failure · at least 1".
+* **Photos:** a distance longer than a marathon (42.2 km) is flagged to check against the photo, beside sets, reps and seconds.
+
+#### Fixed
+
+* A distance or AMRAP line with no set count (allowed since #52) needs a name that starts with a capital letter and doesn't end in a joining word (`for`, `every`, `the`, …). Sentence pieces such as "you are on the last 400 m" and "6 x 4 Min AMRAP" stay notes.
+* Code: `core/src/recognize/fallback.rs` (`tight_ranges`, `sets_and_reps_in`, `column_order`, `target_only`, `split_weight`, `names_an_exercise`), `core/src/lib.rs` (`parse_pdf_text`), `core/src/grammar/prescription.rs` (`Body::List` with `+`), `core/src/reader/ocr.rs` (`MAX_METERS`), `core/src/model.rs` (`Load`, `LoadUnit`, `SetGroup.load`), `core/src/grammar/prescription.rs` (`trailing_load`), `core/src/grammar/canonical.rs` (`load_text`), `ffi/src/lib.rs` (`parse_pdf_text`), `ffi/src/types.rs` (`Load`), `SetSequence.programWeight`, `GuidedSetView` (`.program` weight source), `TextExtractor.pdfLayoutText`, `ImportFlow`, `CoreBridge.parsePDFText`. Tests: `reads_pdf_tables`, `weights_after_the_prescription`, `weights_round_trip`, `TargetTextTests.programWeightFirstTimeOnly`, `a_list_ending_in_plus`, `implausible_numbers_are_named`, `a_pdf_is_read_the_way_that_finds_more`. 114 Rust tests and 184 iOS unit tests pass.
+
 #### Added (import: to failure, max reps in a time, 5+, distances, Guidelines sheets; JBN-decisions, 2026-12-02)
 
 * **As many reps as possible:** `3 x AMRAP`, `3 sets to failure`, `3 x max reps`, `3 sets reps to failure` and `as many reps as possible` import as to-failure sets ("To failure" on the session card). A time-capped circuit such as `AMRAP 20 min: …` isn't a set target and stays a note.

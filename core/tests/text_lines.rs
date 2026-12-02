@@ -105,3 +105,40 @@ fn a_time_capped_amrap_stays_a_note() {
             .any(|r| r.prescription_text.is_empty() && r.exercise_text.contains("AMRAP 20 min"))
     );
 }
+
+/// A table PDF that stores each column whole: only the layout reading keeps
+/// a name beside its reps and sets, so it wins (2026-12-02). A two-column
+/// page reads best as stored, so the stored reading wins there.
+#[test]
+fn a_pdf_is_read_the_way_that_finds_more() {
+    let stored = "Day 1\nExercise # of Reps # of Sets\nGoblet Squats\nSplit Squats\nFront Plank\n10-12\n8e-10e\n20-30 sec\n3-4\n2-3\n2-3\n";
+    let layout = "Day 1\nExercise # of Reps # of Sets\nGoblet Squats   10-12   3-4\nSplit Squats   8e-10e   2-3\nFront Plank   20-30 sec   2-3\n";
+    let draft = workout_core::parse_pdf_text(stored, layout, b"pdf", "plan.pdf").unwrap();
+    let rows: Vec<String> = draft
+        .rows
+        .iter()
+        .filter(|r| r.kind == workout_core::RowKind::Exercise)
+        .map(|r| format!("{} [{}]", r.exercise_text, r.prescription_text))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "Goblet Squats [3-4sets 10-12 reps]",
+            "Split Squats [2-3sets 8-10 reps per side]",
+            "Front Plank [2-3sets 20-30sec]",
+        ]
+    );
+
+    let two_columns_stored = "Day 1\nSquat 3x5\nBench 3x5\nDay 2\nDeadlift 1x5\nPress 3x5\n";
+    let two_columns_layout = "Day 1   Day 2\nSquat 3x5   Deadlift 1x5\nBench 3x5   Press 3x5\n";
+    let draft =
+        workout_core::parse_pdf_text(two_columns_stored, two_columns_layout, b"pdf", "plan.pdf")
+            .unwrap();
+    let names: Vec<&str> = draft
+        .rows
+        .iter()
+        .filter(|r| r.kind == workout_core::RowKind::Exercise)
+        .map(|r| r.exercise_text.as_str())
+        .collect();
+    assert_eq!(names, ["Squat", "Bench", "Deadlift", "Press"]);
+}

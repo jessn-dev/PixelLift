@@ -238,6 +238,34 @@ pub struct SetGroup {
     pub technique: Option<Technique>,
     /// Where the group came from, if known.
     pub src: Option<Src>,
+    /// The prescribed weight (`@ 100 kg`), if any. Absent in programs saved
+    /// before 2026-12-02.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<Load>,
+}
+
+/// A prescribed weight such as `@ 100 kg` or `@ 40-45 lb`. The app fills in
+/// `lo` the first time the lifter logs the lift, converted to their unit;
+/// after that their own history leads (JBN-decision 2026-12-02). A
+/// percentage (`@ 75%`) isn't a load: it stays note text.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Load {
+    /// The weight, or the low end of a range.
+    pub lo: f64,
+    /// The high end of a range; equal to `lo` for one weight.
+    pub hi: f64,
+    /// Kilograms or pounds, as written.
+    pub unit: LoadUnit,
+}
+
+/// The unit of a [`Load`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadUnit {
+    /// Kilograms (`kg`, `kgs`).
+    Kg,
+    /// Pounds (`lb`, `lbs`).
+    Lb,
 }
 
 impl SetGroup {
@@ -262,6 +290,7 @@ impl SetGroup {
             label: None,
             technique: None,
             src: None,
+            load: None,
         }
     }
 

@@ -48,6 +48,23 @@ nonisolated enum TextExtractor {
         return text.filter { !$0.isWhitespace }.count >= 20 ? text : nil
     }
 
+    /// The PDF's text rebuilt from where each line sits on the page, so a
+    /// table stored column by column reads row by row (`Goblet Squats   10-12
+    /// 3-4`). The core keeps whichever reading finds more (2026-12-02).
+    static func pdfLayoutText(_ data: Data) -> String {
+        guard let doc = PDFDocument(data: data) else { return "" }
+        let pages: [String] = (0..<doc.pageCount).compactMap { i in
+            guard let page = doc.page(at: i),
+                  let selection = page.selection(for: page.bounds(for: .mediaBox)) else { return nil }
+            let pieces = selection.selectionsByLine().compactMap { line -> Piece? in
+                guard let text = line.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+                return Piece(text: text, box: line.bounds(for: page))
+            }
+            return rows(from: pieces).joined(separator: "\n")
+        }
+        return pages.joined(separator: "\n")
+    }
+
     /// The pages as images for text recognition (scanned PDFs, phase 5).
     static func pdfPageImages(_ data: Data, maxPages: Int = 20) -> [CGImage] {
         guard let doc = PDFDocument(data: data) else { return [] }

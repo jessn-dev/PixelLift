@@ -75,6 +75,15 @@ nonisolated enum CoreBridge {
         }
     }
 
+    /// A text PDF read two ways (stored order and page layout); the core keeps
+    /// the reading that finds more exercises.
+    static func parsePDFText(_ text: String, layoutText: String, sourceBytes: Data,
+                             fileName: String) async throws -> ImportDraft {
+        try await run("parsePdfText") {
+            try WorkoutCore.parsePdfText(text: text, layoutText: layoutText, sourceBytes: sourceBytes, fileName: fileName)
+        }
+    }
+
     static func build(draftJson: String, rows: [RowText]) async throws -> BuiltProgram {
         try await run("buildProgram") { try buildProgram(draftJson: draftJson, rows: rows) }
     }

@@ -9,7 +9,8 @@ use winnow::token::one_of;
 use crate::error::{CoreError, CoreResult};
 use crate::grid::normalize_text;
 use crate::model::{
-    AppliesTo, Count, Intensity, Qty, SetGroup, Target, Technique, TechniqueKind, Unit,
+    AppliesTo, Count, Intensity, Load, LoadUnit, Qty, SetGroup, Target, Technique, TechniqueKind,
+    Unit,
 };
 
 /// A problem that doesn't stop parsing, for example a rep list whose length
@@ -43,7 +44,9 @@ enum TargetUnit {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Body {
-    List(Vec<u32>),
+    /// `12,10,8`; `true` when it ends in `+` (`5,3,1+`: the last set goes as
+    /// far as it can).
+    List(Vec<u32>, bool),
     Range(u32, u32),
     Single(u32),
     /// `5+`: the last set goes as far as it can, at least this many reps.
@@ -199,7 +202,11 @@ fn drop_word(i: &mut &str) -> ModalResult<()> {
 
 fn body(i: &mut &str) -> ModalResult<Body> {
     alt((
-        separated(2.., uint, (space0, ',', space0)).map(Body::List),
+        (
+            separated(2.., uint, (space0, ',', space0)),
+            opt(('+', not((space0, digit1)))),
+        )
+            .map(|(list, plus): (Vec<u32>, Option<_>)| Body::List(list, plus.is_some())),
         // `15 - 1 dropset` is a single 15 followed by a drop tail, not a range.
         terminated(
             (uint, space0, '-', space0, uint),
@@ -296,6 +303,45 @@ struct Extras {
     label: Option<String>,
     /// `(1 set each)`: each listed RPE is one set.
     each: bool,
+    /// `@ 100 kg`, `at 225 lbs`, `60kg`: the weight for every group.
+    load: Option<Load>,
+}
+
+/// A weight at the end of `s` (`@ 100 kg`, `at 225 lbs`, `60kg`, `@ 40-45
+/// kg`): the text before it and the load. `s` is lowercased. Percentages
+/// aren't loads (JBN-decision 2026-12-02).
+fn trailing_load(s: &str) -> Option<(&str, Load)> {
+    let (before_unit, unit) = [
+        ("kgs", LoadUnit::Kg),
+        ("kg", LoadUnit::Kg),
+        ("lbs", LoadUnit::Lb),
+        ("lb", LoadUnit::Lb),
+    ]
+    .into_iter()
+    .find_map(|(word, unit)| s.strip_suffix(word).map(|b| (b.trim_end(), unit)))?;
+    let number_len = before_unit
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
+        .count();
+    let number = &before_unit[before_unit.len() - number_len..];
+    let (lo, hi) = match number.split_once('-') {
+        Some((lo, hi)) => (lo.parse::<f64>().ok()?, hi.parse::<f64>().ok()?),
+        None => {
+            let n = number.parse::<f64>().ok()?;
+            (n, n)
+        }
+    };
+    if !(lo > 0.0 && hi >= lo && hi <= 2000.0) {
+        return None;
+    }
+    let rest = before_unit[..before_unit.len() - number_len].trim_end();
+    let rest = rest
+        .strip_suffix('@')
+        .or_else(|| rest.strip_suffix(" at"))
+        .unwrap_or(rest)
+        .trim_end();
+    (!rest.is_empty()).then_some((rest, Load { lo, hi, unit }))
 }
 
 /// A number or a range: `8`, `7-8`.
@@ -359,6 +405,11 @@ fn split_extras(normalized: &str, lower: &str) -> CoreResult<Extras> {
         }
         s = s[..open].trim_end();
     }
+    // A weight at the end (JBN-decision 2026-12-02).
+    if let Some((rest, load)) = trailing_load(s) {
+        ex.load = Some(load);
+        s = rest;
+    }
     // `@ rpe ...`.
     if let Some(at) = s.find('@') {
         let rpe = s[at + 1..].trim();
@@ -397,6 +448,11 @@ fn split_extras(normalized: &str, lower: &str) -> CoreResult<Extras> {
 
 impl Extras {
     fn apply(self, parsed: &mut ParsedPrescription) -> CoreResult<()> {
+        if let Some(load) = self.load {
+            for g in &mut parsed.groups {
+                g.load = Some(load);
+            }
+        }
         if let Some(q) = self.rpe_all {
             for g in &mut parsed.groups {
                 g.intensity = Some(Intensity::Rpe(q));
@@ -521,7 +577,13 @@ fn parse_core(lower: &str) -> CoreResult<ParsedPrescription> {
                     }
                     groups.push(SetGroup::new(count, target(lo, hi)));
                 }
-                Body::List(list) => {
+                Body::List(list, plus) => {
+                    if plus && unit != TargetUnit::Reps {
+                        return Err(CoreError::invalid(
+                            lower.find('+').unwrap_or(0),
+                            "only reps can end in +",
+                        ));
+                    }
                     if let Some((n, _)) = raw.sets
                         && n as usize != list.len()
                     {
@@ -533,8 +595,16 @@ fn parse_core(lower: &str) -> CoreResult<ParsedPrescription> {
                             ),
                         });
                     }
-                    for v in list {
-                        groups.push(SetGroup::new(Count::Exact { n: 1 }, target(v, v)));
+                    let last = list.len() - 1;
+                    for (i, v) in list.into_iter().enumerate() {
+                        if plus && i == last {
+                            // `5,3,1+` (JBN-decision 2026-12-02, as `3 x 5+`).
+                            let mut g = SetGroup::new(Count::Exact { n: 1 }, Target::Failure);
+                            g.label = Some(format!("at least {v}"));
+                            groups.push(g);
+                        } else {
+                            groups.push(SetGroup::new(Count::Exact { n: 1 }, target(v, v)));
+                        }
                     }
                 }
             }
@@ -632,6 +702,30 @@ mod tests {
         let drop = parse_prescription("3sets 15+1 dropset").unwrap();
         assert!(drop.groups.iter().any(SetGroup::is_drop_set));
         assert!(parse_prescription("3 x 30+ sec").is_err());
+    }
+
+    #[test]
+    fn a_list_ending_in_plus() {
+        let p = parse_prescription("3 sets 5,3,1+").unwrap();
+        let targets: Vec<_> = p
+            .groups
+            .iter()
+            .map(|g| (g.count, g.target.clone()))
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                (Count::Exact { n: 1 }, Target::Reps(Qty::exact(5))),
+                (Count::Exact { n: 1 }, Target::Reps(Qty::exact(3))),
+                (Count::Exact { n: 1 }, Target::Failure),
+            ]
+        );
+        assert_eq!(p.groups[2].label.as_deref(), Some("at least 1"));
+        assert!(p.warnings.is_empty());
+        // A drop tail after a list is unchanged.
+        let d = parse_prescription("4sets 12,10,8,6 reps + 1 dropset 15").unwrap();
+        assert!(d.groups.iter().any(SetGroup::is_drop_set));
+        assert!(parse_prescription("30,20,10+ sec").is_err());
     }
 
     #[test]
