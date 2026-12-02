@@ -5,6 +5,10 @@
 //!   `COGNITO_JWKS` (the pool's JWKS JSON) and `INVITED_ROLE_NAME`.
 //! * `ALLOW_IAM_CALLER`: `1` in slice 0 only, used when no Cognito settings
 //!   are present (see `caller.rs`).
+//! * Account deletion's Apple revocation (`apple.rs`): `APPLE_TEAM_ID`,
+//!   `APPLE_KEY_ID`, `APPLE_CLIENT_ID` and `APPLE_KEY_PARAMETER` (the SSM
+//!   parameter with the key's PEM). Without all four, deletion still works
+//!   and replies `apple_revoked: false`.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -12,6 +16,7 @@
 use aws_lambda_events::lambda_function_urls::{
     LambdaFunctionUrlRequest, LambdaFunctionUrlResponse,
 };
+use backup::apple::{AppleConfig, AppleRevoker};
 use backup::auth::{CognitoConfig, IdentityMode};
 use backup::store::{DynamoStore, Retry};
 use backup::{App, PAGE_LIMIT};
@@ -32,6 +37,7 @@ async fn main() -> Result<(), Error> {
         identity,
         retry: Retry::LAMBDA,
         page_limit: PAGE_LIMIT,
+        apple: apple_from_env(&config)?,
     };
     let app = &app;
 
@@ -41,6 +47,31 @@ async fn main() -> Result<(), Error> {
         },
     ))
     .await
+}
+
+/// The Apple revoker when all four `APPLE_*` settings are present.
+fn apple_from_env(config: &aws_config::SdkConfig) -> Result<Option<AppleRevoker>, Error> {
+    let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    match (
+        get("APPLE_TEAM_ID"),
+        get("APPLE_KEY_ID"),
+        get("APPLE_CLIENT_ID"),
+        get("APPLE_KEY_PARAMETER"),
+    ) {
+        (Some(team_id), Some(key_id), Some(client_id), Some(key_parameter)) => {
+            let apple = AppleConfig {
+                team_id,
+                key_id,
+                client_id,
+                key_parameter,
+            };
+            Ok(Some(AppleRevoker::new(
+                apple,
+                aws_sdk_ssm::Client::new(config),
+            )?))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Cognito settings win; all four must be present. Without them, slice 0's

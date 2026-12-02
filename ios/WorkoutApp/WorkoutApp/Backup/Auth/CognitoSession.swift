@@ -86,6 +86,18 @@ actor CognitoSession: BackupCredentialsProvider {
         cached = nil
     }
 
+    /// Deletes this user from the user pool with a freshly refreshed access
+    /// token, then signs out (account deletion, 2026-12-02). An access token
+    /// is good for an hour and older saved tokens have none, so it always
+    /// refreshes first.
+    func deleteUser() async throws {
+        guard let t = tokens else { throw CognitoError.signedOut }
+        let fresh = try await client.refresh(t)
+        guard let access = fresh.accessToken else { throw CognitoError.unexpectedResponse }
+        try await client.deleteUser(accessToken: access)
+        signOut()
+    }
+
     /// A valid ID token, refreshed when it has less than 5 minutes left.
     func idToken() async throws -> String {
         guard var t = tokens else { throw CognitoError.signedOut }

@@ -28,8 +28,9 @@ resource "aws_iam_role" "backup" {
 }
 
 data "aws_iam_policy_document" "backup" {
-  # Upload (BatchWriteItem, head GetItem and conditional UpdateItem) and
-  # restore (Query). No Scan, no DeleteItem: the Lambda never removes data.
+  # Upload (BatchWriteItem, head GetItem and conditional UpdateItem),
+  # restore (Query), and account deletion (BatchWriteItem delete requests,
+  # only on the caller's own partition, 2026-12-02). No Scan, no DeleteItem.
   statement {
     sid = "BackupTable"
     actions = [
@@ -44,6 +45,15 @@ data "aws_iam_policy_document" "backup" {
     sid       = "OwnLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.backup.arn}:*"]
+  }
+  # Account deletion reads the Sign in with Apple key to revoke Apple's grant.
+  # The SecureString uses the AWS-managed aws/ssm key, whose key policy lets
+  # SSM decrypt for any principal in the account allowed to read the
+  # parameter.
+  statement {
+    sid       = "AppleKey"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${var.apple_key_parameter}"]
   }
 }
 
@@ -85,6 +95,14 @@ resource "aws_lambda_function" "backup" {
         # Slice 0 only: partition = hash of the caller's IAM ARN, synthetic
         # data only (backup/src/caller.rs).
         ALLOW_IAM_CALLER = "1"
+      },
+      # Apple revocation on account deletion (backup/src/apple.rs), once the
+      # key exists (docs/runbooks/account-deletion.md).
+      var.apple_key_id == "" ? {} : {
+        APPLE_TEAM_ID       = var.apple_team_id
+        APPLE_KEY_ID        = var.apple_key_id
+        APPLE_CLIENT_ID     = var.apple_bundle_id
+        APPLE_KEY_PARAMETER = var.apple_key_parameter
       },
     )
   }

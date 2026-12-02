@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use aws_sdk_dynamodb::types::{AttributeValue, PutRequest, WriteRequest};
+use aws_sdk_dynamodb::types::{AttributeValue, DeleteRequest, PutRequest, WriteRequest};
 use serde_json::value::RawValue;
 
 use crate::wire::{FORMAT_NAME, FORMAT_VERSION, WireEvent};
@@ -106,6 +106,16 @@ pub trait Store {
         first: i64,
         last: i64,
     ) -> impl Future<Output = Result<bool, StoreError>>;
+
+    /// One `BatchWriteItem` call deleting at most [`BATCH_SIZE`] items of
+    /// partition `pk` by sort key. Returns the sort keys DynamoDB did not
+    /// process; [`delete_all`] retries those. Deleting a missing item is a
+    /// no-op, so a repeated deletion is safe.
+    fn delete_batch(
+        &self,
+        pk: &str,
+        sks: Vec<String>,
+    ) -> impl Future<Output = Result<Vec<String>, StoreError>>;
 
     /// Up to `limit` event items with a sort key after `after` (pass
     /// [`HEAD_SK`] to start from the beginning). DynamoDB also stops a page at
@@ -291,12 +301,54 @@ pub async fn write_all<S: Store>(
     Ok(total)
 }
 
+/// Deletes every sort key in `sks` from partition `pk`, in batches of
+/// [`BATCH_SIZE`], retrying unprocessed keys like [`write_all`]. Returns how
+/// many were deleted (account deletion, 2026-12-02).
+///
+/// # Errors
+///
+/// As [`write_all`].
+pub async fn delete_all<S: Store>(
+    store: &S,
+    pk: &str,
+    sks: Vec<String>,
+    retry: Retry,
+) -> Result<usize, StoreError> {
+    let total = sks.len();
+    let mut rest = sks.into_iter().peekable();
+    while rest.peek().is_some() {
+        let mut pending: Vec<String> = rest.by_ref().take(BATCH_SIZE).collect();
+        let mut attempt = 0;
+        loop {
+            pending = store.delete_batch(pk, pending).await?;
+            attempt += 1;
+            if pending.is_empty() {
+                break;
+            }
+            if attempt >= retry.attempts {
+                let left = rest.count();
+                return Err(StoreError::Incomplete {
+                    unprocessed: pending.len() + left,
+                });
+            }
+            tokio::time::sleep(
+                retry
+                    .base_delay
+                    .saturating_mul(2u32.saturating_pow(attempt - 1)),
+            )
+            .await;
+        }
+    }
+    Ok(total)
+}
+
 /// [`Store`] on a real DynamoDB table.
 ///
 /// Uses `GetItem` (strongly consistent) for the head, `BatchWriteItem` for
-/// events, a conditional `UpdateItem` for the high-water mark, and `Query`
-/// (eventually consistent, half the read units) for restore pages. The
-/// Lambda role allows exactly these four actions on the table (Terraform:
+/// events (puts, and deletes when an account is deleted), a conditional
+/// `UpdateItem` for the high-water mark, and `Query` (eventually consistent,
+/// half the read units) for restore pages. The Lambda role allows exactly
+/// these four actions on the table (Terraform:
 /// [`backend/infra/code/lambdas.tf`](https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/code/lambdas.tf)).
 pub struct DynamoStore {
     /// The SDK client (from `aws_config::load_from_env` in the Lambda).
@@ -396,6 +448,36 @@ impl Store for DynamoStore {
         }
     }
 
+    async fn delete_batch(&self, pk: &str, sks: Vec<String>) -> Result<Vec<String>, StoreError> {
+        let requests = sks
+            .into_iter()
+            .map(|sk| {
+                let delete = DeleteRequest::builder()
+                    .key("pk", AttributeValue::S(pk.into()))
+                    .key("sk", AttributeValue::S(sk))
+                    .build()
+                    .map_err(sdk_err)?;
+                Ok(WriteRequest::builder().delete_request(delete).build())
+            })
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        let out = self
+            .client
+            .batch_write_item()
+            .request_items(&self.table, requests)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        let unprocessed = out
+            .unprocessed_items
+            .and_then(|mut m| m.remove(&self.table))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|w| w.delete_request)
+            .filter_map(|d| d.key.get("sk").and_then(|v| v.as_s().ok()).cloned())
+            .collect();
+        Ok(unprocessed)
+    }
+
     async fn query_events(&self, pk: &str, after: &str, limit: i32) -> Result<Page, StoreError> {
         // Eventually consistent: half the read units. A restore runs long after
         // the uploads it reads.
@@ -488,6 +570,21 @@ pub mod memory {
                 );
             }
             Ok(ok)
+        }
+
+        async fn delete_batch(
+            &self,
+            pk: &str,
+            sks: Vec<String>,
+        ) -> Result<Vec<String>, StoreError> {
+            assert!(sks.len() <= BATCH_SIZE);
+            for sk in sks {
+                if sk == HEAD_SK {
+                    self.heads.borrow_mut().remove(pk);
+                }
+                self.items.borrow_mut().remove(&(pk.to_string(), sk));
+            }
+            Ok(Vec::new())
         }
 
         async fn query_events(

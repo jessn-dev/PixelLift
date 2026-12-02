@@ -33,6 +33,24 @@ variable "apple_bundle_id" {
   default     = "io.github.jessn-dev.WorkoutApp"
 }
 
+variable "apple_team_id" {
+  description = "The Apple Developer team id: the issuer of the Sign in with Apple client secret."
+  type        = string
+  default     = "YV77HKFXAP"
+}
+
+variable "apple_key_id" {
+  description = "The Sign in with Apple key's id. Empty until the key is made: account deletion then works but can't revoke Apple's grant (docs/runbooks/account-deletion.md)."
+  type        = string
+  default     = ""
+}
+
+variable "apple_key_parameter" {
+  description = "The SSM SecureString parameter holding the Sign in with Apple key's PEM."
+  type        = string
+  default     = "/pixellift/apple-signin-key"
+}
+
 variable "kill_switch_threshold" {
   description = "Backup Lambda invocations in 5 minutes that trip the kill switch (D16). The drill lowers it to 10 and puts it back."
   type        = number
