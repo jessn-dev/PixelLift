@@ -25,6 +25,7 @@ All notable changes to this project are recorded here, newest first.
     * **Rollback drill:** redeploy the previous known-good commit from the laptop. Code only, never the table or its data.
     * **Family testers:** one git-ignored tester list drives the TestFlight group, the Cognito `invited` group and the alarm emails. The three are checked against it before each family build.
     * **Continue offline:** stays on the launch screen permanently, public launch included.
+    * **Account deletion timing:** every family tester is an internal TestFlight tester, so no build is reviewed by Apple yet. Account deletion, Apple token revocation and the privacy policy wait until the first reviewed build (an external tester or the App Store).
 
 #### Fixed (web, photo and text import: find the exercise in each line)
 

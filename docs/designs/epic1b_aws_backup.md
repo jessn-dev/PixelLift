@@ -506,6 +506,7 @@ All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules
 
     *   TestFlight isn't exempt from the App Review Guidelines. Guideline 5.1.1(v) requires in-app account deletion once an app can create accounts, so deletion, Apple token revocation and the privacy policy can't simply wait until the App Store. Any build sent to Beta App Review (external testers) or App Review must have them. Builds for internal testers only aren't reviewed.
     *   The backend API stays versioned (`/v1/`), so a delete endpoint can be added without redesigning backup.
+    *   **Timing (JBN-decision 2026-12-01):** every family tester is an internal TestFlight tester, so no build goes to Apple review yet. Account deletion, Apple token revocation and the privacy policy wait until the first build that will be reviewed: inviting an external tester or submitting to the App Store. When built: Delete account confirms with Apple, then `/v1/account` deletes the partition's backup items, swaps Apple's code for a token and revokes it, and deletes the Cognito user. The Apple key lives in SSM Parameter Store (free), not Secrets Manager. The diary on the phone stays.
 5. ~~**Rollback drill.**~~ **Decided: redeploy the previous known-good commit from the laptop**, not a Lambda alias. It reuses the manual deploy and local Terraform state, needs no S3 bucket or alias, and tests the recovery that would really be used. Drill steps:
     1. Record the deployed commit and Lambda version.
     2. Deploy a known-good earlier commit (`backend/scripts/deploy-code.sh`).
@@ -525,7 +526,7 @@ All seven are decided (JBN-decisions 2026-12-01, except question 1). Three rules
 **Order of the follow-up work** (from the decisions above):
 
 1. **Before the next family beta build:** apply the 90-day refresh token (data stack); fill in the tester list and run `backend/scripts/check-testers.sh` (list, script and steps added 2026-12-01: `docs/runbooks/family-testers.md`); run the rollback drill (written 2026-12-01: `docs/runbooks/drill.md`, "Rollback drill").
-2. **Before any build goes to Apple review:** in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in.
+2. **Before any build goes to Apple review** (not yet: every tester is internal, 2026-12-01): in-app account deletion (Cognito user and backup partition), Apple token revocation, a privacy policy in the app, and a check that the app works fully without signing in.
 3. **Before the public App Store launch:** decide on public registration and the allowlist, test the account lifecycle and the deletion of backup data, and run a full backup, restore and rollback exercise.
 
 ## References
