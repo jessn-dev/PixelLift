@@ -74,7 +74,8 @@ struct SettingsView: View {
                         Label("Profile and backup", systemImage: "person.crop.circle.fill")
                     }
                     .accessibilityIdentifier("profileLink")
-                    LabeledContent("Signed in with Apple", value: auth.email.map(ProfileView.displayEmail) ?? "Email hidden")
+                    LabeledContent("Signed in with Apple",
+                                   value: auth.name ?? auth.email.map(ProfileView.displayEmail) ?? "Email hidden")
                     LogOutButton()
                 } else {
                     Button("Sign in with Apple") { showSignIn = true }

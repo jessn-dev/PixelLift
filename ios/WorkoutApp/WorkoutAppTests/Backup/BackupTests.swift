@@ -370,3 +370,22 @@ struct BackupThrownErrorTests {
         #expect(BackupEngine.result(forThrown: decoding) == .failed(code: "bad_reply"))
     }
 }
+
+/// The progress card after turning backup on or "Back up now"
+/// (JBN-decision, 2026-12-01).
+@MainActor
+struct BackupCardTests {
+    @Test func resultsReadClearly() {
+        let at = Date(timeIntervalSince1970: 1_790_000_000)
+        #expect(BackupCard(.init(status: .backedUp(at: at), entries: 12)) == .done(entries: 12, at: at))
+        #expect(BackupCard.done(entries: 12, at: at).title == "Backed up")
+        #expect(BackupCard.done(entries: 12, at: at).detail == "12 entries saved to your family backup.")
+        #expect(BackupCard.done(entries: 0, at: at).title == "Already backed up", "nothing differed")
+        #expect(BackupCard.working(entries: 3).detail == "Saving 3 entries.")
+        #expect(BackupCard.working(entries: 0).detail == "Checking your backup.")
+        let failed = BackupCard(.init(status: .notOnFamilyList(code: "not_invited"), entries: 5))
+        #expect(failed == .failed(.notOnFamilyList(code: "not_invited")))
+        #expect(failed.detail.hasPrefix("Not on the family list (not_invited)."))
+        #expect(BackupCard(.init(status: .entriesNotBackedUp(count: 1, at: at), entries: 2)) == .failed(.entriesNotBackedUp(count: 1, at: at)))
+    }
+}

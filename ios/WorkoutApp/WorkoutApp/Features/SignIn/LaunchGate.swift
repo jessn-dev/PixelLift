@@ -4,8 +4,11 @@ import SwiftUI
 /// the app. Logging never waits on it: the diary opens the moment the user
 /// continues.
 struct LaunchGate<Content: View>: View {
+    @Environment(AuthState.self) private var auth
     private let gate: SignInGate
     @State private var showsSignIn: Bool
+    /// Set by Log out: the sign-in screen then says "Welcome back".
+    @State private var loggedOut = false
     private let content: () -> Content
 
     init(gate: SignInGate, @ViewBuilder content: @escaping () -> Content) {
@@ -15,17 +18,28 @@ struct LaunchGate<Content: View>: View {
     }
 
     var body: some View {
-        if showsSignIn {
-            SignInScreen(variant: gate.initialVariant, showsContinueOffline: BetaFlags.showsContinueOffline) {
-                gate.recordSignedIn()
-                showsSignIn = false
-            } onContinueOffline: {
-                gate.recordContinuedOffline()
-                showsSignIn = false
+        Group {
+            if showsSignIn {
+                // After Log out the variant is "Welcome back" (this iPhone has signed in).
+                SignInScreen(variant: loggedOut ? .welcomeBack : gate.initialVariant,
+                             showsContinueOffline: BetaFlags.showsContinueOffline) {
+                    gate.recordSignedIn()
+                    showsSignIn = false
+                } onContinueOffline: {
+                    gate.recordContinuedOffline()
+                    showsSignIn = false
+                }
+                .transition(.opacity)
+            } else {
+                content()
             }
-            .transition(.opacity)
-        } else {
-            content()
+        }
+        // Log out ends on the sign-in screen (JBN-decision, 2026-12-01).
+        .onChange(of: auth.isSignedIn) { _, signedIn in
+            if !signedIn {
+                loggedOut = true
+                showsSignIn = true
+            }
         }
     }
 }
@@ -33,31 +47,44 @@ struct LaunchGate<Content: View>: View {
 /// The sign-in screen plus the work behind it: Sign in with Apple goes to the
 /// family user pool (`AppAuth.session`). The native sheet's token creates the
 /// user the first time and signs them in through the pool's Apple triggers.
-/// Used at launch and from Settings. Backup itself stays off until the backup
-/// Lambda is switched to Cognito identity (`BackupConfig.current`).
+/// Used at launch and from Settings. On an iPhone with no entries, signing in
+/// restores the account's backup (`AccountSwitch`, JBN-decision 2026-12-01).
 struct SignInScreen: View {
     @Environment(AuthState.self) private var auth
+    @Environment(EventStore.self) private var store
+    @Environment(BackupController.self) private var backup
     let variant: SignInVariant
     var showsContinueOffline = false
     let onSignedIn: () -> Void
     var onContinueOffline: () -> Void = {}
     @State private var notice: String?
     @State private var signingIn = false
+    @State private var restoring = false
+    /// Shown when the backup couldn't be restored after signing in.
+    @State private var restoreNotice: String?
 
     var body: some View {
         SignInView(variant: variant, showsContinueOffline: showsContinueOffline) { outcome in
             switch outcome {
             case .continueOffline:
                 onContinueOffline()
-            case .apple(let token, let user, let email, let rawNonce):
+            case .apple(let token, let user, let email, let name, let rawNonce):
                 guard !signingIn, let tokenString = String(data: token, encoding: .utf8) else { return }
                 signingIn = true
                 Task {
                     do {
                         try await AppAuth.session.signInWithApple(appleToken: tokenString, appleUser: user,
-                                                                  email: email, rawNonce: rawNonce)
+                                                                  email: email, name: name, rawNonce: rawNonce)
                         auth.didSignIn()
-                        onSignedIn()
+                        restoring = true
+                        let restore = await AccountSwitch.restoreAfterSignIn(store: store, backup: backup,
+                                                                             appVersion: AccountSwitch.appVersion)
+                        restoring = false
+                        if case .failed(let why) = restore {
+                            restoreNotice = why
+                        } else {
+                            onSignedIn()
+                        }
                     } catch {
                         notice = "Sign in didn't finish: \(error.localizedDescription)"
                     }
@@ -66,7 +93,21 @@ struct SignInScreen: View {
             }
         }
         .overlay {
-            if signingIn { ProgressView().controlSize(.large).tint(.white) }
+            if signingIn {
+                VStack(spacing: 12) {
+                    ProgressView().controlSize(.large).tint(.white)
+                    if restoring {
+                        Text("Restoring your workouts…").font(.headline).foregroundStyle(Theme.textPrimary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .alert("Couldn't restore your workouts", isPresented: Binding(get: { restoreNotice != nil },
+                                                                     set: { if !$0 { restoreNotice = nil } })) {
+            Button("OK") { onSignedIn() }
+        } message: {
+            Text("You're signed in, but your backup couldn't be restored: \(restoreNotice ?? ""). Nothing on this iPhone changed. Try again from More › My data › Restore from backup.")
         }
         .alert("Sign in with Apple", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("Try again", role: .cancel) {}
@@ -79,21 +120,54 @@ struct SignInScreen: View {
     }
 }
 
-/// "Log out" with a confirmation, used on Profile and in Settings. Logging out
-/// keeps every entry on this iPhone.
+/// "Log out" with a confirmation, used on Profile and in More (JBN-decision,
+/// 2026-12-01): backs up every entry, erases this iPhone, then shows the
+/// sign-in screen. If the backup can't confirm every entry, nothing is erased
+/// and the lifter chooses: try again, log out keeping the workouts here, or
+/// cancel.
 struct LogOutButton: View {
     @Environment(AuthState.self) private var auth
+    @Environment(EventStore.self) private var store
+    @Environment(BackupController.self) private var backup
     @State private var confirm = false
+    @State private var working = false
+    @State private var failed: BackupStatus?
 
     var body: some View {
-        Button("Log out", role: .destructive) { confirm = true }
-            .accessibilityIdentifier("logOut")
-            .confirmationDialog("Log out of PixelLift?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Log out", role: .destructive) {
-                    Task { await auth.signOut() }
+        Button(role: .destructive) { confirm = true } label: {
+            if working {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Backing up…")
                 }
-            } message: {
-                Text("Your workouts stay on this iPhone.")
+            } else {
+                Text("Log out")
             }
+        }
+        .disabled(working)
+        .accessibilityIdentifier("logOut")
+        .confirmationDialog("Log out of PixelLift?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Back up and log out", role: .destructive) { logOut() }
+        } message: {
+            Text("Your workouts are backed up to your account, then erased from this iPhone. Sign in again to get them back.")
+        }
+        .alert("Couldn't back up", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
+            Button("Try again") { logOut() }
+            Button("Log out, keep workouts on this iPhone", role: .destructive) {
+                Task { await AccountSwitch.logOutKeeping(backup: backup, auth: auth) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nothing was erased. Backup said: \(failed?.title ?? "")")
+        }
+    }
+
+    private func logOut() {
+        working = true
+        Task {
+            let result = await AccountSwitch.logOutErasing(store: store, backup: backup, auth: auth)
+            working = false
+            if case .notBackedUp(let status) = result { failed = status }
+        }
     }
 }

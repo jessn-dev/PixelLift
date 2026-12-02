@@ -24,6 +24,9 @@ nonisolated struct CognitoTokens: Codable, Sendable, Equatable {
     var expiresAt: Date
     /// Apple's `sub`, which is the Cognito username.
     var username: String
+    /// For calls on the user's own account (setting the name). Missing in
+    /// tokens saved before 2026-12-01.
+    var accessToken: String? = nil
 }
 
 nonisolated enum CognitoError: Error, Equatable, LocalizedError {
@@ -71,7 +74,7 @@ nonisolated struct CognitoAuthClient: Sendable {
     /// First sign-in with this Apple ID: create the user. The pre sign-up
     /// trigger verifies the token and confirms the user. A user who already
     /// exists is not an error here.
-    func signUp(username: String, email: String?, appleToken: String, rawNonce: String) async throws {
+    func signUp(username: String, email: String?, name: String? = nil, appleToken: String, rawNonce: String) async throws {
         var body: [String: Any] = [
             "ClientId": config.appClientId,
             "Username": username,
@@ -79,7 +82,10 @@ nonisolated struct CognitoAuthClient: Sendable {
             "Password": Self.throwawayPassword(),
             "ClientMetadata": ["apple_identity_token": appleToken, "apple_nonce": rawNonce],
         ]
-        if let email { body["UserAttributes"] = [["Name": "email", "Value": email]] }
+        var attributes: [[String: String]] = []
+        if let email { attributes.append(["Name": "email", "Value": email]) }
+        if let name { attributes.append(["Name": "name", "Value": name]) }
+        if !attributes.isEmpty { body["UserAttributes"] = attributes }
         do {
             _ = try await call("idp", "SignUp", body)
         } catch CognitoError.service(let type, _) where type == "UsernameExistsException" {
@@ -104,6 +110,14 @@ nonisolated struct CognitoAuthClient: Sendable {
         return try tokens(from: done, username: username, refreshToken: nil)
     }
 
+    /// Saves the Apple name on the user's account, so the ID token carries
+    /// it on every sign-in (Apple sends the name only once).
+    func setName(_ name: String, accessToken: String) async throws {
+        _ = try await call("idp", "UpdateUserAttributes", [
+            "AccessToken": accessToken, "UserAttributes": [["Name": "name", "Value": name]],
+        ])
+    }
+
     /// A new ID token from the refresh token (Cognito keeps the refresh token).
     func refresh(_ current: CognitoTokens) async throws -> CognitoTokens {
         do {
@@ -125,7 +139,7 @@ nonisolated struct CognitoAuthClient: Sendable {
         }
         let seconds = (result["ExpiresIn"] as? Int) ?? 3600
         return CognitoTokens(idToken: id, refreshToken: refresh, expiresAt: now().addingTimeInterval(TimeInterval(seconds)),
-                             username: username)
+                             username: username, accessToken: result["AccessToken"] as? String)
     }
 
     /// Identity-pool credentials for an ID token. Only `invited` members get
