@@ -11,6 +11,22 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-01
 
+#### Added (family tester list and rollback drill)
+
+* **Family tester list:** `backend/testers.tsv` (git-ignored; template `backend/testers.example.tsv`) is the one list behind the TestFlight group, the Cognito `invited` group and the alarm emails. `backend/scripts/check-testers.sh` compares it with `invited` and the alarm subscriptions (exit 1 on a difference) and prints the TestFlight emails to check by hand. Steps to add or remove a tester: `docs/runbooks/family-testers.md`.
+* **Rollback drill:** `docs/runbooks/drill.md`, "Rollback drill": redeploy a known-good commit, check, go forward again. Code only, never the table. Not run yet.
+
+#### Decided (Epic 1b open questions; JBN-decisions, 2026-12-01)
+
+* All seven Epic 1b open questions are closed (`docs/designs/epic1b_aws_backup.md`, "Open questions"):
+    * **Incomplete backup:** never restored. There is no partial restore. The existing refusal names the missing entries and points to Restore from file.
+    * **Refresh token:** 90 days (`backend/infra/data/cognito.tf`; not applied yet). Rotation is deferred: Cognito Lite doesn't offer it, and the app would have to switch to `GetTokensFromRefreshToken`.
+    * **Distribution:** TestFlight first, the App Store later. Any build sent to Apple review (Beta App Review or App Review) needs in-app account deletion, Apple token revocation and a privacy policy, because the app can create accounts (guideline 5.1.1(v)).
+    * **Rollback drill:** redeploy the previous known-good commit from the laptop. Code only, never the table or its data.
+    * **Family testers:** one git-ignored tester list drives the TestFlight group, the Cognito `invited` group and the alarm emails. The three are checked against it before each family build.
+    * **Continue offline:** stays on the launch screen permanently, public launch included.
+    * **Account deletion timing:** every family tester is an internal TestFlight tester, so no build is reviewed by Apple yet. Account deletion, Apple token revocation and the privacy policy wait until the first reviewed build (an external tester or the App Store).
+
 #### Changed (Log out backs up and erases; sign-in restores; Apple name; JBN-decisions, 2026-12-01)
 
 * **Log out** (More › Account, Profile): asks "Log out of PixelLift?", then backs up every entry (even with "Back up this iPhone" off), erases the diary, unfinished imports, shared items, the backup state and every setting from this iPhone, and shows the sign-in screen ("Welcome back").

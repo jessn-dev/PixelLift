@@ -70,10 +70,12 @@ resource "aws_cognito_user_pool_client" "app" {
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
 
-  # Open question 3 (refresh-token lifetime): Cognito's default of 30 days.
+  # Open question 3 (refresh-token lifetime), JBN-decision 2026-12-01: 90 days
+  # (Cognito's default is 30). Refresh-token rotation is deferred: Lite doesn't
+  # offer it, and it needs GetTokensFromRefreshToken in the app.
   id_token_validity      = 60
   access_token_validity  = 60
-  refresh_token_validity = 30
+  refresh_token_validity = 90
   token_validity_units {
     id_token      = "minutes"
     access_token  = "minutes"

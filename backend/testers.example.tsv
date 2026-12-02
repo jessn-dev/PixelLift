@@ -1,0 +1,7 @@
+# Family tester list (Epic 1b open question 6). Copy to backend/testers.tsv
+# (git-ignored: it holds personal email addresses) and keep one row per tester.
+# Tab-separated. cognito_username is the Username in the user pool (the Apple
+# user identifier, e.g. 000715.abc...). alarm_email may be empty.
+id	cognito_username	testflight_email	testflight_group	alarm_email
+owner	000000.00000000000000000000000000000000.0000	owner@example.com	Family	owner@example.com
+family_1	000001.00000000000000000000000000000000.0000	family1@example.com	Family	

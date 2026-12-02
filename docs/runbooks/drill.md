@@ -65,6 +65,39 @@ This test does not replace test 3.
 
    Wait until the alarm is `OK`.
 
+## Rollback drill
+
+Epic 1b open question 5 (JBN-decision 2026-12-01): roll back by redeploying the previous known-good commit from the laptop. There's no Lambda alias. **This rolls back code only.** Never roll back the DynamoDB table, delete data, or reverse an incompatible data-model change as part of it.
+
+Run it from the repository root, with a clean working tree (`git status`). The Terraform state and `terraform.tfvars` are git-ignored, so switching commits leaves them in place.
+
+1. **Record what is deployed now:**
+
+   ```sh
+   now="$(git rev-parse HEAD)"; echo "$now"
+   aws lambda get-function --function-name pixellift-backup \
+     --query 'Configuration.[CodeSha256,LastModified]' --output text
+   ```
+
+2. **Deploy a known-good earlier commit** (for example the one before the last backend change):
+
+   ```sh
+   git switch --detach <good-commit>
+   backend/scripts/deploy-code.sh
+   ```
+
+3. **Check it.** The `CodeSha256` from step 1 has changed. Then sign in on the iPhone and tap More › Back up now: the card shows "Backed up" or "Already backed up". A CLI call without a family member's ID token gets 403 `not_invited`, which also shows the function answers.
+4. **Go forward again:**
+
+   ```sh
+   git switch -
+   backend/scripts/deploy-code.sh
+   ```
+
+5. **Check again:** `CodeSha256` matches step 1, and Back up now works on the iPhone.
+
+**Pass:** both deploys answer, the iPhone backs up after each one, and no alarm fires. Record the date and both commits under "Results".
+
 ## Results
 
 **2026-11-24, first drill (`us-east-2`): all tests passed.**
