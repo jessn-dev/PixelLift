@@ -138,12 +138,23 @@ actor BackupEngine {
             // and this phone backs up one diary.
             if let bound = state.boundIdentity, bound != identity { return .otherDiary }
             if let known = state.diaryId, known != localDiary { return .otherDiary }
+            // Open question 8: once another device is found, stay stopped.
+            if state.otherDeviceAt != nil { return .otherDevice }
 
             if state.boundIdentity == nil || state.diaryId == nil {
                 guard takeCall(&state) else { return .dailyLimit }
                 switch try await client.head() {
                 case .success(let head):
                     if let cloud = head.diaryId, cloud != localDiary { return .otherDiary }
+                    // A fresh state file starts at the server's mark, so first
+                    // check the server's entries up to it are this phone's.
+                    if head.highWaterSeq > 0 {
+                        switch try await check(mark: head.highWaterSeq, state: &state) {
+                        case .same: break
+                        case .different: return otherDevice(&state)
+                        case .stopped(let r): return r
+                        }
+                    }
                     state.boundIdentity = identity
                     state.diaryId = localDiary
                     state.highWaterSeq = head.highWaterSeq
@@ -166,9 +177,19 @@ actor BackupEngine {
                         state.stubSeqs = Array(Set(state.stubSeqs).union(batch.stubSeqs)).sorted()
                         try? stateFile.save(state)
                     case .notNext(let mark):
-                        // The server knows better (D9). Move there and re-read.
+                        // The server knows better (D9). Move there and re-read,
+                        // but only after checking that the entries it has past
+                        // our cursor are ours (a lost reply), not another
+                        // device's (open question 8).
                         if lastNotNext == mark { return .failed(code: "not_next_loop") }
                         lastNotNext = mark
+                        if mark > state.highWaterSeq {
+                            switch try await check(mark: mark, state: &state) {
+                            case .same: break
+                            case .different: return otherDevice(&state)
+                            case .stopped(let r): return r
+                            }
+                        }
                         state.highWaterSeq = mark
                         break roundLoop
                     default:
@@ -183,6 +204,44 @@ actor BackupEngine {
             Log.backup.error("sync failed: \(String(describing: error), privacy: .public)")
             return result
         }
+    }
+
+    enum MarkCheck: Equatable {
+        case same
+        case different
+        /// A call failed or the daily ceiling was reached.
+        case stopped(SyncResult)
+    }
+
+    /// Whether the server's entry at `seq == mark` is this phone's entry at
+    /// that `seq` (same event ID). Two devices that share a restored diary and
+    /// then log different entries differ at every `seq` after the fork, so if
+    /// they fork anywhere at or below `mark`, they differ at `mark`. Missing
+    /// locally counts as different. Pages are read until the entry is found
+    /// (the server orders them by event ID, so it is usually near the end).
+    private func check(mark: Int, state: inout BackupState) async throws -> MarkCheck {
+        let local = try await reader.events(after: mark - 1, limit: 1).first
+        guard let local, local.seq == mark else { return .different }
+        var token: String?
+        repeat {
+            guard takeCall(&state) else { return .stopped(.dailyLimit) }
+            switch try await client.page(after: token) {
+            case .success(let page):
+                if let server = page.events.first(where: { $0.seq == mark }) {
+                    return server.id == local.id ? .same : .different
+                }
+                token = page.next
+            case .failure(let e):
+                return .stopped(await result(for: e.reply, state: state))
+            }
+        } while token != nil
+        return .different
+    }
+
+    private func otherDevice(_ state: inout BackupState) -> SyncResult {
+        state.otherDeviceAt = now()
+        Log.backup.error("another device backs up this diary; backup stopped")
+        return .otherDevice
     }
 
     /// What an error thrown on this phone means (2026-12-01: build 9 showed

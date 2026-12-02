@@ -118,7 +118,7 @@ final class BackupController {
         case .waitingForNetwork, .problem, .pausedByOwner:
             failures += 1
             syncSoon(after: BackupBackoff.delay(afterFailures: failures))
-        case .signInAgain, .notOnFamilyList, .dailyLimitReached:
+        case .signInAgain, .notOnFamilyList, .dailyLimitReached, .otherDevice:
             // Needs the user (or tomorrow): no automatic retry.
             break
         }

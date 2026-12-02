@@ -62,6 +62,8 @@ struct SignInScreen: View {
     @State private var restoring = false
     /// Shown when the backup couldn't be restored after signing in.
     @State private var restoreNotice: String?
+    /// Entries restored after signing in; backup stays off until turned on.
+    @State private var restoredEntries: Int?
 
     var body: some View {
         SignInView(variant: variant, showsContinueOffline: showsContinueOffline) { outcome in
@@ -80,10 +82,10 @@ struct SignInScreen: View {
                         let restore = await AccountSwitch.restoreAfterSignIn(store: store, backup: backup,
                                                                              appVersion: AccountSwitch.appVersion)
                         restoring = false
-                        if case .failed(let why) = restore {
-                            restoreNotice = why
-                        } else {
-                            onSignedIn()
+                        switch restore {
+                        case .failed(let why): restoreNotice = why
+                        case .restored(let n): restoredEntries = n
+                        case .nothingToRestore: onSignedIn()
                         }
                     } catch {
                         notice = "Sign in didn't finish: \(error.localizedDescription)"
@@ -108,6 +110,13 @@ struct SignInScreen: View {
             Button("OK") { onSignedIn() }
         } message: {
             Text("You're signed in, but your backup couldn't be restored: \(restoreNotice ?? ""). Nothing on this iPhone changed. Try again from More › My data › Restore from backup.")
+        }
+        .alert("Workouts restored", isPresented: Binding(get: { restoredEntries != nil },
+                                                        set: { if !$0 { restoredEntries = nil } })) {
+            Button("OK") { onSignedIn() }
+        } message: {
+            let n = restoredEntries ?? 0
+            Text("\(n == 1 ? "1 entry" : "\(n) entries") restored from your backup. \"Back up this iPhone\" is off. If this is the iPhone you log on now, turn it on in More › Profile and backup. Log workouts on one device only.")
         }
         .alert("Sign in with Apple", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("Try again", role: .cancel) {}

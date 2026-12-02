@@ -168,6 +168,8 @@ struct BackupStatusReducerTests {
         #expect(BackupStatusReducer.reduce(s, .forbidden(code: "iam_denied")).1 == .notOnFamilyList(code: "iam_denied"))
         #expect(BackupStatusReducer.reduce(s, .dailyLimit).1 == .dailyLimitReached)
         #expect(BackupStatusReducer.reduce(s, .otherDiary).1 == .problem(code: "other_diary"))
+        #expect(BackupStatusReducer.reduce(s, .otherDevice).1 == .otherDevice)
+        #expect(BackupStatus.otherDevice.title == "Another device backs up this diary")
         #expect(BackupStatusReducer.reduce(s, .offline(waiting: 3)).1.title == "Waiting for network (3 entries)")
     }
 }
@@ -185,6 +187,16 @@ struct BackupStateFileTests {
         #expect(file.load() == s)
         try file.delete()
         #expect(file.load() == BackupState())
+    }
+
+    /// A state file written before `otherDeviceAt` existed still loads.
+    @Test func anOlderFileStillLoads() throws {
+        let file = tempStateFile()
+        try FileManager.default.createDirectory(at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"bound_identity":"id","high_water_seq":65,"calls_today":2,"throttled_attempts":0,"stub_seqs":[]}"#.utf8)
+            .write(to: file.url)
+        let s = file.load()
+        #expect(s.highWaterSeq == 65 && s.boundIdentity == "id" && s.otherDeviceAt == nil)
     }
 
     @Test func aCorruptFileIsAFreshStart() throws {
@@ -297,6 +309,58 @@ struct BackupEngineTests {
         let status = await BackupEngine(client: testClient(server), reader: reader, stateFile: file).sync()
         guard case .backedUp = status else { Issue.record("got \(status)"); return }
         #expect(file.load().highWaterSeq == 30)
+    }
+
+    /// Open question 8: two devices hold one restored diary, both log, and
+    /// the second one's upload gets 412. It must stop, not skip its entries.
+    @Test func aSecondDeviceThatForkedStopsAtThe412() async throws {
+        let server = FakeBackupServer()
+        let shared = FakeDiaryReader(count: 10)
+        let fileA = tempStateFile(), fileB = tempStateFile()
+        _ = await BackupEngine(client: testClient(server), reader: shared, stateFile: fileA).sync()
+        // B restored the diary and backs up at mark 10 (its entry 10 matches).
+        let first = await BackupEngine(client: testClient(server), reader: shared, stateFile: fileB).sync()
+        guard case .backedUp = first else { Issue.record("got \(first)"); return }
+        #expect(fileB.load().highWaterSeq == 10)
+
+        _ = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 2), stateFile: fileA).sync()
+        #expect(server.highWaterSeq == 12)
+        let status = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 3), stateFile: fileB).sync()
+        #expect(status == .otherDevice)
+        #expect(server.highWaterSeq == 12, "nothing of B's stored")
+        #expect(fileB.load().highWaterSeq == 10, "B's cursor didn't skip its entries")
+        #expect(fileB.load().otherDeviceAt != nil)
+        #expect(!AccountSwitch.mayErase(after: status), "Log out must not erase B's entries")
+
+        // It stays stopped: no more calls until the diary is erased.
+        let (uploads, pages, heads) = (server.uploads, server.pages, server.heads)
+        let again = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 4), stateFile: fileB).sync()
+        #expect(again == .otherDevice)
+        #expect(server.uploads == uploads && server.pages == pages && server.heads == heads)
+    }
+
+    /// The same fork found on the first sync (a fresh state file starts at
+    /// the server's mark, so it checks that entry first).
+    @Test func aForkedDeviceWithAFreshStateFileStopsAtTheHead() async throws {
+        let server = FakeBackupServer()
+        let shared = FakeDiaryReader(count: 10)
+        _ = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 2), stateFile: tempStateFile()).sync()
+        let file = tempStateFile()
+        let status = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 3), stateFile: file).sync()
+        #expect(status == .otherDevice)
+        #expect(server.highWaterSeq == 12)
+        #expect(file.load().otherDeviceAt != nil)
+    }
+
+    /// Fewer entries than the server holds, with a fresh state file: the
+    /// server's entries can't all be this phone's.
+    @Test func aDeviceBehindTheServerIsAnotherDevice() async throws {
+        let server = FakeBackupServer()
+        let shared = FakeDiaryReader(count: 10)
+        _ = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 5), stateFile: tempStateFile()).sync()
+        let status = await BackupEngine(client: testClient(server), reader: shared.forked(adding: 1), stateFile: tempStateFile()).sync()
+        #expect(status == .otherDevice)
+        #expect(server.highWaterSeq == 15)
     }
 
     @Test func aDifferentDiaryInTheCloudIsRefused() async throws {
