@@ -7,7 +7,10 @@ import Foundation
 ///   backup can't confirm every entry, nothing is erased: the lifter can
 ///   cancel, or log out and keep the workouts on this iPhone.
 /// * **Sign in:** on an iPhone with no entries, download the account's backup
-///   and restore it, then turn on "Back up this iPhone".
+///   and restore it. "Back up this iPhone" stays off (JBN-decision 2026-12-02,
+///   open question 8): if the original device still logs, two devices would
+///   back up one diary. The lifter turns it on once this is the iPhone they
+///   log on.
 @MainActor
 enum AccountSwitch {
     enum LogOutResult: Equatable {
@@ -58,7 +61,6 @@ enum AccountSwitch {
         do {
             let file = try await backup.downloadForRestore(appVersion: appVersion)
             try store.restore(from: file)
-            backup.setEnabled(true, store: store, signedIn: true)
             return .restored(entries: file.events.count)
         } catch BackupRestoreError.nothingBackedUp {
             return .nothingToRestore

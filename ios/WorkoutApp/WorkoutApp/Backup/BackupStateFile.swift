@@ -20,6 +20,11 @@ nonisolated struct BackupState: Codable, Equatable, Sendable {
     var throttledAttempts = 0
     /// Events sent as stubs, shown as "N entries couldn't be backed up".
     var stubSeqs: [Int] = []
+    /// When this phone found another device backing up the same diary
+    /// (open question 8, 2026-12-02). Backup stays stopped while it is set;
+    /// erasing the diary deletes this file and clears it. Optional, so state
+    /// files written before it still decode.
+    var otherDeviceAt: Date?
 }
 
 /// Reads and writes `Application Support/Backup/state.json` atomically.

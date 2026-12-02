@@ -15,6 +15,10 @@ nonisolated enum BackupStatus: Equatable, Sendable {
     case dailyLimitReached
     case problem(code: String)
     case entriesNotBackedUp(count: Int, at: Date)
+    /// Another device backs up this diary (open question 8): both hold the
+    /// same diary, restored from the backup, and logged different entries.
+    /// Backup stops so it never skips or mixes entries.
+    case otherDevice
 
     var title: String {
         switch self {
@@ -27,6 +31,7 @@ nonisolated enum BackupStatus: Equatable, Sendable {
         case .dailyLimitReached: "Daily limit reached"
         case .problem(let code): "Backup problem (\(code))"
         case .entriesNotBackedUp(let n, _): n == 1 ? "1 entry couldn't be backed up" : "\(n) entries couldn't be backed up"
+        case .otherDevice: "Another device backs up this diary"
         }
     }
 }
@@ -42,6 +47,8 @@ nonisolated enum SyncResult: Equatable, Sendable {
     case dailyLimit
     /// 409, or a different identity than the one bound to this diary (D7).
     case otherDiary
+    /// The backup holds entries this phone doesn't have at the same `seq`.
+    case otherDevice
     case failed(code: String)
 }
 
@@ -77,6 +84,8 @@ nonisolated enum BackupStatusReducer {
             return (s, .dailyLimitReached)
         case .otherDiary:
             return (s, .problem(code: "other_diary"))
+        case .otherDevice:
+            return (s, .otherDevice)
         case .failed(let code):
             return (s, .problem(code: code))
         }

@@ -11,6 +11,24 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Fixed (two devices backing up one restored diary; JBN-decision A + C, 2026-12-02)
+
+* **The problem:** a restore copies the diary's event IDs, so a second device signed in with the same account held the same diary and backed up to the same place. If both logged after the restore, the second device's backup skipped its own new entries (a 412 moved its cursor past them), still said "Backed up", and Log out there would have erased them.
+* **Detect and stop (A):** before trusting the server's mark (on a 412, or on the first sync with a fresh state file), the backup compares the server's entry at that mark with this phone's. If they differ, or this phone doesn't have it, the status says **"Another device backs up this diary"**, backup stops and makes no more calls, and Log out won't erase. A lost reply (the same entry) carries on as before. Code: `BackupEngine.check(mark:)`, `BackupStatus.otherDevice`, `BackupState.otherDeviceAt` (optional, so older state files still load).
+* **Backup off after a sign-in restore (C):** signing in on an empty iPhone still restores the backup, but "Back up this iPhone" stays off. An alert says how many entries were restored and to turn backup on in More › Profile and backup if this is now the iPhone you log on.
+* **Cost:** finding the server's entry reads restore pages (about one call per 100 entries), only on a 412 or a first sync. Fine at today's sizes; at about 5,000 entries, a restore plus this check could reach the kill-switch threshold (100 calls in 5 minutes).
+* **Not covered:** merging two histories or choosing a winner. The stopped device keeps every entry on the phone.
+* Tests: `BackupEngineTests.aSecondDeviceThatForkedStopsAtThe412`, `aForkedDeviceWithAFreshStateFileStopsAtTheHead`, `aDeviceBehindTheServerIsAnotherDevice`, `BackupStateFileTests.anOlderFileStillLoads`. 182 unit tests pass.
+
+#### Decided (M7 waits until 2027-01-01; JBN-decision, 2026-12-02)
+
+* M7 (review the project spend limits, the production drill, a calendar month at $0.00, the 2-week real-use gate) is checked on 2027-01-01.
+
+#### Verified (M6.5: restore on a second device)
+
+* **M6.5 exit check (G3) passed:** signing in on a second device restored the same history (author's report, TestFlight build 12).
+* **Gap found and fixed the same day:** see "Fixed (two devices backing up one restored diary)" above.
+
 #### Changed (refresh token 90 days, applied)
 
 * Applied the data stack: the Cognito app client's refresh token now lasts 90 days (`refresh_token_validity`, plan: 1 change in place, nothing else). Tokens issued before today keep their 30-day expiry; the next sign-in gets a 90-day token.

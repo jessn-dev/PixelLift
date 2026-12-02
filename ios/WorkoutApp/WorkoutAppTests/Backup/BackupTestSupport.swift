@@ -35,6 +35,7 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
     private(set) var stored: [Int: [String: Any]] = [:]
     private(set) var uploads = 0
     private(set) var heads = 0
+    private(set) var pages = 0
     /// Answer every call with this status instead (e.g. 429, 503).
     var forcedStatus: Int?
     /// Fail every call with this transport error.
@@ -61,6 +62,7 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
                 uploads += 1
                 return upload(url, request.httpBody ?? Data())
             case ("GET", "/v1/events"):
+                pages += 1
                 return page(url)
             default:
                 return reply(url, 404, ["error": "not_found"])
@@ -112,6 +114,20 @@ nonisolated struct FakeDiaryReader: BackupDiaryReader {
                         createdAtUtc: Date(timeIntervalSince1970: 1_790_000_000 + Double(seq)), tzOffsetMinutes: 480,
                         payload: Data(#"{"n":\#(seq)}"#.utf8))
         }
+    }
+
+    init(events: [BackupEvent]) { all = events }
+
+    /// This diary plus `extra` new entries with fresh IDs: what a device logs
+    /// after a restore. Two forks of one diary differ at every new `seq`.
+    func forked(adding extra: Int) -> FakeDiaryReader {
+        let last = all.last?.seq ?? 0
+        let more = (0..<extra).map { i in
+            BackupEvent(seq: last + 1 + i, id: UUID(), type: "SyntheticTestEvent", schemaVersion: 1,
+                        createdAtUtc: Date(timeIntervalSince1970: 1_790_100_000 + Double(i)), tzOffsetMinutes: 480,
+                        payload: Data(#"{"fork":\#(i)}"#.utf8))
+        }
+        return FakeDiaryReader(events: all + more)
     }
 
     func diaryId() async throws -> UUID? { all.first?.id }
