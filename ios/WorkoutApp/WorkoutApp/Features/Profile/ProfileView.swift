@@ -7,6 +7,8 @@ struct ProfileView: View {
     @Environment(AuthState.self) private var auth
     @Environment(BackupController.self) private var backup
     @Environment(EventStore.self) private var store
+    /// The progress card shown while turning backup on or "Back up now".
+    @State private var card: BackupCard?
 
     var body: some View {
         Form {
@@ -18,8 +20,9 @@ struct ProfileView: View {
                         .foregroundStyle(Theme.accent)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Signed in with Apple")
+                        Text(auth.name ?? "Signed in with Apple")
                             .font(.headline)
+                            .accessibilityIdentifier("profileName")
                         Text(auth.email.map(Self.displayEmail) ?? "Email hidden")
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
@@ -32,7 +35,10 @@ struct ProfileView: View {
             Section {
                 Toggle("Back up this iPhone", isOn: Binding(
                     get: { backup.isEnabledByUser },
-                    set: { backup.setEnabled($0, store: store, signedIn: auth.isSignedIn) }))
+                    set: { on in
+                        backup.setEnabled(on, store: store, signedIn: auth.isSignedIn)
+                        if on { runBackup() }
+                    }))
                     .accessibilityIdentifier("backupToggle")
                 if backup.isEnabledByUser {
                     LabeledContent("Status", value: backup.syncing ? "Backing up…" : backup.status.title)
@@ -40,8 +46,8 @@ struct ProfileView: View {
                     if let at = backup.lastBackupAt {
                         LabeledContent("Last backup", value: at.formatted(date: .abbreviated, time: .shortened))
                     }
-                    Button("Back up now") { Task { await backup.syncNow() } }
-                        .disabled(backup.syncing)
+                    Button("Back up now") { runBackup() }
+                        .disabled(backup.syncing || card != nil)
                         .accessibilityIdentifier("backUpNowButton")
                 }
             } header: {
@@ -62,6 +68,22 @@ struct ProfileView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.screenBackground)
         .navigationTitle("Profile")
+        .overlay {
+            if let card {
+                BackupCardView(card: card) { self.card = nil } retry: { runBackup() }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: card)
+    }
+
+    /// Shows "Backing up N entries…", runs the backup, then shows the result.
+    private func runBackup() {
+        Task {
+            card = .working(entries: await backup.pendingEntries())
+            let run = await backup.backUpNow()
+            card = BackupCard(run)
+        }
     }
 
     /// A Hide My Email relay is long and random; say so instead of showing it.

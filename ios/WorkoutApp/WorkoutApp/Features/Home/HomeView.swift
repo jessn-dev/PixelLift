@@ -23,6 +23,7 @@ struct HomeView: View {
     /// a pushed screen's bottom buttons (Save program, Finish session).
     @Binding var showTabBar: Bool
     @Environment(EventStore.self) private var store
+    @Environment(AuthState.self) private var auth
     @Environment(ImportCoordinator.self) private var importer
     @Environment(\.floatingBarInset) private var barInset
     @State private var drafts: [ImportDraftFile] = []
@@ -135,17 +136,13 @@ struct HomeView: View {
             Text(Date(), format: .dateTime.weekday(.wide).day().month(.wide))
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
-            Text(greeting).font(.title.bold())
+            Text(Greeting.text(name: auth.name, hour: Calendar.current.component(.hour, from: Date())))
+                .font(.title.bold())
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("homeGreeting")
         }
         .padding(.top, 12)
-    }
-
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 5..<12: "Good morning"
-        case 12..<17: "Good afternoon"
-        default: "Good evening"
-        }
     }
 
     private var rings: [RingValue] {
