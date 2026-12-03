@@ -33,7 +33,7 @@ The brief's habit layer answers it with reminders and rewards. It never punishes
 | # | Brief item | Replaced by | Reason | Tag |
 | :--- | :--- | :--- | :--- | :--- |
 | S1 | Ideal Final Result: the app "never punishes a missed day". Alternatives: daily streaks rejected because "nothing decays". | Vitality declines with weekly shortfall. A single bad week heals; sustained absence leads to Dying and, after the release gate, death. | The author wants absence to have a consequence (PDF spec, D2, D3). Weekly settlement, not daily, keeps it from being a streak. | Decided |
-| S2 | G2: XP is "never reduced because of time". Non-goal: "XP penalties". OQ-RULES-CHANGE: "XP never drops for missed days". | A modest, explicit XP deduction for a week's shortfall, charged once per settled week. | D5: a missed workout should have both a vitality loss and an XP loss. | Decided (D5, JBN-decision 2026-12-02): a shortfall costs XP. The amount, floor and level rule are Proposed. Not in force: the brief's no-XP-penalty rule stands until R0b confirms them (Open question 1, see "XP deduction"). |
+| S2 | G2: XP is "never reduced because of time". Non-goal: "XP penalties". OQ-RULES-CHANGE: "XP never drops for missed days". | A modest, explicit XP deduction for a week's shortfall, charged once per settled week. | D5: a missed workout should have both a vitality loss and an XP loss. | Decided (D5, JBN-decision 2026-12-02): a shortfall costs XP. Amount, floor and level rule Decided in R0b (Q5, Q6, JBN-decision 2026-12-02); see "XP deduction". Ships with the R1 scorer (Blocked: G-M7). |
 | S3 | Non-goal: "Stored RPG data or XP events in the diary". | Still true for derived state. Two new user-intent events are added: `JourneyStarted` and `GameDisabled`. They follow the A14/A15 pattern. | A journey start and a game-off period are user intent, which the scorer cannot compute. | Decided (D3, D7); implementation Blocked: M7 gate (see "Engine changes") |
 | S4 | OQ-START-LEVEL: switching the game off and on "does not reset" it. A15 records only `GameEnabled`. | Unchanged, plus: time with the game off is left out of vitality. | D7: an off period must not count against the character. | Decided |
 | S5 | Alternatives: "A class or stance that changes with attendance" was rejected, because training less must never look like a demotion. | Class and job tier still never drop for attendance. Vitality is the one attendance signal that declines. | The author accepted decline (S1) but kept the job derived from training (D6). | Decided |
@@ -56,28 +56,28 @@ These items from the PDF spec are **not adopted**, and the brief's version stand
 * **Which weeks count:** only weeks that are settled (the week has ended), unpaused, and inside a game-on period.
 * **What counts:** a session moved from Monday to Tuesday counts if it lands in the same week. Rest days never count against the user [Decided].
 * **Partial first week** [Decided]: not assessed. The window starts with the first complete ISO week after the game is switched on.
-* **Formula** [Proposed]: vitality = 100 × the mean of min(1, sessions / target) over the last N counted weeks. The target and N are set in R0b.
-    * Example: target = ceil(P / 2), N = 4.
+* **Formula** [Proposed]: vitality = 100 × the mean of min(1, sessions / target) over the last N counted weeks.
+    * Target and N [Decided in R0b, JBN-decision 2026-12-02]: target P/2, not rounded (R0b-Q1); N = 6 counted weeks (R0b-Q2).
     * Consequence: one empty week costs the same on every program, heals as it leaves the window, and needs no calendar, rescheduling or grace timer.
-* **Deload weeks** [Proposed]: a week the program marks as deload is judged against its own planned sessions. It is never a failure for being lighter. Open: how the program marks a deload (Open question 3).
+* **Deload weeks** [Decided in R0b-Q8, JBN-decision 2026-12-02]: no deload rule in v1. Vitality counts sessions, not load, so a normal deload week scores in full. This replaces the earlier proposal that a program marks deload weeks (Open question 3, now answered).
 * **States** [Proposed]: Healthy 76-100, Wounded 51-75, Critical 26-50, Dying 1-25, Dead 0. Each state is shown with words and an icon, never by colour or animation alone.
 * **Before the permanent-death release:** vitality stops at 1 (Dying) and recovers as the user trains [Decided: D3].
 
-### XP deduction [Proposed]
+### XP deduction [Decided]
 
-**Decided (D5, JBN-decision 2026-12-02):** a week's shortfall costs XP as well as vitality. The amount, the floor and the level rule are **not decided**. The author proposed values on 2026-12-02 (below), and said they stay proposals until confirmed. Do not implement the deduction, or show it to users as final, before R0b answers Open question 1.
+**Decided (D5, JBN-decision 2026-12-02):** a week's shortfall costs XP as well as vitality. The amount, the floor and the level rule were decided in R0b (Q5, Q6, JBN-decision 2026-12-02). R0b holds the numbers; this table only records the status.
 
 | Rule | Status |
 | :--- | :--- |
 | A shortfall costs XP as well as vitality | Decided (D5) |
 | One penalty per weekly shortfall: never per missed day, never charged again in a later week | Decided |
-| The deduction amount | Proposed by the author: 10 XP per missed session. Open until confirmed (question 1) |
-| The minimum XP floor | Proposed by the author: the balance never goes below 0 XP. Open until confirmed (question 1) |
-| Whether a deduction can lower the character's level (the brief allows level drops only for rules changes and corrections) | Proposed by the author: never. Open until confirmed (question 1) |
-| XP debt | Proposed by the author: not used |
+| The deduction amount | Decided: 10 XP per missed session, counted against P (R0b-Q5) |
+| The minimum XP floor | Decided: never below 0 XP (R0b-Q6) |
+| Whether a deduction can lower the character's level (the brief allows level drops only for rules changes and corrections) | Decided: never (R0b-Q6) |
+| XP debt | Decided: not used (R0b-Q6) |
 
-* **Release rule** [Decided]: the deduction may ship in R1 only after R0b confirms the amount, the floor and the level-loss behaviour.
-* Once confirmed, it shows in "Explain my XP" with its real reason, per OQ-RULES-CHANGE wording ("Week of 12 Jan: 1 of 3 sessions. −30 XP.") [Proposed].
+* **Release rule** [Decided]: the deduction ships with the R1 scorer. R0b has confirmed the amount, the floor and the level-loss behaviour; the code is Blocked: G-M7.
+* It shows in "Explain my XP" with its real reason, per OQ-RULES-CHANGE wording ("Week of 12 Jan: 1 of 3 sessions. −30 XP.") [Proposed].
 * XP debt is the fallback only if visible subtraction proves unworkable [Proposed].
 * The shipped `XPPreview` on Home has no deductions. It changes only when R0b replaces it.
 
@@ -111,8 +111,8 @@ These items from the PDF spec are **not adopted**, and the brief's version stand
 
 * **Tiers:** Jobless → Starter → Advanced → Master. A tier upgrades automatically when its threshold is met.
 * **Job family:** the brief's classifier, with its priority list and hysteresis, decides the family from logged training. The user never picks it.
-* **Threshold** [Proposed]: tier thresholds are levels only. The PDF's "qualifying weeks" gate never binds before the level gate, so it is dropped.
-* **Jobless** [Proposed]: the classifier's Squire period, before 8 gym sessions.
+* **Thresholds** [Decided in R0b-Q7, JBN-decision 2026-12-02]: Starter on leaving Squire, Advanced at level 20, Master at level 35. The PDF's "qualifying weeks" gate is dropped.
+* **Jobless** [Decided with R0b-Q7]: the classifier's Squire period, before 8 gym sessions. Starter appears at the weekly review after the 8th gym session (Q-G7).
 * **Attributes** (Strength, Endurance, Mobility from the PDF) [Proposed: cut]. This is a separate proposal, not part of D6, and the author has not decided it. The reason: the PDF gives the three stats no rules, and they gate nothing. The class card already explains how the user trains.
 
 ### Game off and on [Decided]
@@ -162,7 +162,8 @@ These tests must exist before any of this ships.
     * 6 empty weeks;
     * return after a long break.
 * Pause tests and game-off/on tests: the excluded interval leaves no trace in vitality.
-* Correction and undo tests: a backfilled session before a new journey restores the character; after a new journey, Legacy is fixed.
+* Correction and undo tests: a correction (`SetCorrected` or `SetVoided`) before a new journey restores the character; after a new journey, Legacy is fixed. The diary has no past-dated session, so corrections stand in for backfill (Q-G10, JBN-decision 2026-12-02).
+* The cases are written out with expected values in [pixellift_golden_diaries.md](pixellift_golden_diaries.md) (G1 to G14, Decided).
 * Boundary tests: the partial first week, ISO week edges across timezones and DST, P changing mid-week (the brief's lower-P rule).
 * A single-penalty property test: no shortfall is charged twice.
 
@@ -171,7 +172,7 @@ These tests must exist before any of this ships.
 The brief's staging stands, with these additions:
 
 1. **R0b** (rules spec): vitality formula, target and N; the XP deduction size, floor and de-level rule; tier thresholds; golden diaries.
-2. **R1:** habit layer, XP and levels (brief). It adds vitality states with the Dying floor at 1. The weekly XP deduction joins R1 only if R0b has answered Open question 1. No permanent death. The new events' code waits for the M7 gate (2027-01-01).
+2. **R1:** habit layer, XP and levels (brief). It adds vitality states with the Dying floor at 1. The weekly XP deduction joins R1 (R0b answered Open question 1 on 2026-12-02). No permanent death. The new events' code waits for the M7 gate (2027-01-01).
 3. **R2:** class, tiers and the Character tab with Legacy (brief R2, extended).
 4. **Permanent-death release:** only after the OQ-SUCCESS test passes. In the meantime, Dying stays recoverable.
 
@@ -184,8 +185,8 @@ The brief's staging stands, with these additions:
 
 ## Open questions
 
-1. **XP deduction:** the size, the floor, and whether it can lower the level. (Needed before R1 ships deductions.)
+1. ~~**XP deduction:** the size, the floor, and whether it can lower the level.~~ Answered in R0b-Q5 and Q6 (JBN-decision, 2026-12-02).
 2. **Injury alternatives (future):** should PixelLift suggest alternative workouts later? If yes, what reliable exercise and injury data would it need? Today it has no exercise-to-body-area mapping, and any suggestion must not read as medical advice.
-3. **Deload weeks:** how a program marks a deload week, so it is judged against its own plan.
-4. **Vitality formula:** the target per week and the window length N. To be tuned in R0b against the golden diaries.
-5. **Tier thresholds:** which levels unlock Starter, Advanced and Master.
+3. ~~**Deload weeks:** how a program marks a deload week.~~ Answered in R0b-Q8: no rule in v1 (JBN-decision, 2026-12-02).
+4. ~~**Vitality formula:** the target per week and the window length N.~~ Answered in R0b-Q1 and Q2: P/2 not rounded, N = 6 (JBN-decision, 2026-12-02).
+5. ~~**Tier thresholds:** which levels unlock Starter, Advanced and Master.~~ Answered in R0b-Q7 (JBN-decision, 2026-12-02).

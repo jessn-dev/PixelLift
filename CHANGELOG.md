@@ -11,6 +11,31 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Added (User Profile proposal; 2026-12-02)
+
+* **`docs/designs/user_profile.md`:** a proposal for a UserProfile with a username, an avatar and public RPG information. All Proposed. It lists four conflicts (the brief's no-social non-goal, derived state against a stored snapshot, Apple Guideline 1.2 for user content, honour-based data) and six decisions, UP-Q1 to UP-Q6, each with an example and options. Recommendations: invite-only friends, first name rather than a unique handle, the character sprite as the avatar, vitality and Legacy hidden, a snapshot published by the phone, after R2. Code is Blocked: G-M7; anything other users see is Blocked: public beta.
+
+#### Changed (Home greeting: daily, plus a daily fitness message; 2026-12-02)
+
+* **`Domain/Greeting.swift`:** the greeting is now picked once per local day instead of once per launch. The next build shows this with no Home change.
+* **Daily fitness message:** 30 encouraging lines (never shaming, never medical advice), one per local day, changing at midnight. No line repeats until all 30 have been shown. The day number is built from the local year, month and day, because `Calendar.ordinality(of: .day, in: .era)` ignores the calendar's time zone (a new test caught this). 2 new tests; 192 unit tests pass.
+* **JBN-decision:** the message goes on Home after the M7 check (2027-01-01), because `HomeView.swift` is frozen until then. Until it's wired in, it doesn't show.
+* **Missing name on build 12 (JBN-decision, no code):** Apple shares the full name only on the first Sign in with Apple, and the author first signed in on build 9, before the app asked for it. Fix: iPhone Settings → Sign in with Apple → PixelLift → Stop Using, then Log out and sign in again so Apple offers the name.
+
+#### Decided (golden diaries and R0b-Q1 to Q8; 2026-12-02)
+
+* **JBN-decision:** the author accepted parameter set R, the common setup, golden diaries G1 to G14 as written, and Q-G1 to Q-G10 as recommended.
+* **R0b-Q1 to Q8 decided:** vitality target P/2 not rounded; window N = 6; a partly paused or game-off week is left out; free sessions count (and Saturday no longer excluded); 10 XP per missed session counted against P; the deduction never lowers the level or goes below 0, with no debt; Starter on leaving Squire, Advanced level 20, Master level 35; no deload rule.
+* **Rules from the golden diaries:** only gym sessions earn per-session XP; a pause ends at 00:00 on `until_date`; the quota is paid in paused or game-off weeks; game-off days are left out of a comeback gap; sessions while the game is off earn XP; only a correction revives a Dead character; Starter appears at the weekly review after the 8th session; each event's own offset decides its week; pauses over 21 days are capped; corrections stand in for backfill.
+* **Requirements recorded** (injury protection, no XP farming, deterministic corrections, final death, no program-switch manipulation, gradual recovery, history kept): each maps to an existing decided rule and golden diary. Injury protection is covered by D4; no recovery mode is added.
+* **Still open:** R0b-Q9 (preview level at opt-in), Q10 (success-test baseline), new Q11 (confirm the XP, quota, level-curve, comeback, padding and state-band numbers the diaries already use), and the Beat, activity, class and notification numbers. All code stays Blocked: G-M7.
+* Amendment 1 updated: XP deduction, vitality target and N, deload and tier thresholds marked decided; Open questions 1, 3, 4 and 5 answered; the backfill test reworded.
+
+#### Added (Epic 2 E2.0.5: golden diary specs draft; 2026-12-02)
+
+* **`docs/designs/pixellift_golden_diaries.md`:** 14 golden diaries (G1 to G14) with hand-worked expected values. They cover steady users, one empty week, six empty weeks and the XP floor, return after a break, pause and game-off, a mid-week program switch, time zones and DST, corrections and Legacy, undo, the single-penalty property, rules version 0 against `XPPreview`, the partial first week, free sessions and a user who never trains. All values use parameter set R (R0b recommendations plus the author's XP proposal) and stay Proposed. They become JSON fixtures in E2.1 (Blocked: G-M7).
+* **Ten new open questions (Q-G1 to Q-G10)** came out of working the numbers. Examples: whether non-gym sessions earn Finish and Work XP, whether a pause's `until_date` is paused, whether training revives a Dead character, and whether week membership uses each event's own offset (Swift's `WeekStats` uses the phone's zone today).
+
 #### Changed (RPG review answers: D5 status and the author's XP proposal; 2026-12-02)
 
 * **D5 status corrected:** the amendment had marked the whole XP deduction as Proposed. The author's answers mark the principle as Decided (JBN-decision): a shortfall costs XP as well as vitality. The amendment's Supersedes row S2 and its XP deduction section now say so. The deduction stays not in force until R0b confirms the values.
