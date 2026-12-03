@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import WorkoutApp
 
@@ -12,6 +13,30 @@ struct GreetingTests {
         }
         #expect(Greeting.text(name: "Jesse Ngolab", hour: 9, seed: 0) == "Good morning, Jesse")
         #expect(Greeting.text(name: "Jesse", hour: 20, seed: 1) == "Ready to lift, Jesse?")
+    }
+
+    @Test func theFitnessMessageStaysAllDayAndChangesAtMidnight() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3600))
+        let morning = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 0, minute: 1)))
+        let night = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 23, minute: 59)))
+        let tomorrow = try #require(cal.date(byAdding: .day, value: 1, to: morning))
+        #expect(Greeting.dailyMessage(on: morning, calendar: cal) == Greeting.dailyMessage(on: night, calendar: cal))
+        #expect(Greeting.dailyMessage(on: morning, calendar: cal) != Greeting.dailyMessage(on: tomorrow, calendar: cal))
+        #expect(Greeting.daySeed(morning, calendar: cal) == Greeting.daySeed(night, calendar: cal))
+        // 2026-12-02 is day 20,789 since 1970-01-01.
+        #expect(Greeting.daySeed(morning, calendar: cal) == 20_789)
+    }
+
+    @Test func everyFitnessMessageShowsOnceBeforeAnyRepeats() throws {
+        let cal = Calendar(identifier: .gregorian)
+        let start = try #require(cal.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))
+        let count = Greeting.fitnessMessages.count
+        let shown = try (0..<count).map { offset in
+            Greeting.dailyMessage(on: try #require(cal.date(byAdding: .day, value: offset, to: start)), calendar: cal)
+        }
+        #expect(Set(shown).count == count)
+        #expect(Set(Greeting.fitnessMessages).count == count, "no duplicate messages")
     }
 
     @Test func withoutANameTheTimeOfDay() {

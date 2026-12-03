@@ -2,7 +2,7 @@
 
 * **Author:** Jesse Ngolab
 * **Date:** 2026-12-02
-* **Status:** Draft (Epic 2, E2.0.4). Every number in this file is **[Proposed]** unless it is marked as already decided in the brief or the amendment.
+* **Status:** Draft (Epic 2, E2.0.4), partly decided. **R0b-Q1 to Q8 are Decided** (JBN-decision, 2026-12-02), together with the golden-diary rules Q-G1 to Q-G10 ([pixellift_golden_diaries.md](pixellift_golden_diaries.md)). R0b-Q9 to Q11 are still **[Open]**. Every other number is **[Proposed]** unless it is marked as decided in the brief or the amendment.
 * **Sources:** the brief [pixellift_rpg_concepts.md](pixellift_rpg_concepts.md), [Amendment 1](pixellift_rpg_amendment_1.md), the epic plan [epic2_pixellift_rpg.md](epic2_pixellift_rpg.md), the shipped `Domain/XPPreview.swift`, and the vitality sim `tools/rpg-vitality-sim/`.
 
 This file states every rule and number that the scorer (`score_diary`) and the notification planner (`plan_notifications`) need for **rules v1**. The brief and the amendment say *what* the game does; this file says *how much* and *exactly when*. Where this file restates a brief or amendment rule, the source keeps its status, and this file only adds detail.
@@ -18,20 +18,21 @@ Statuses are the amendment's four. Nothing here moves to [Decided] without a JBN
 
 ## Decisions needed
 
-Each row links to a section with a worked example and options. The recommendation is Claude's, except where a row names the author's proposal. None of them is decided.
+Each row links to a section with a worked example and options. Rows R0b-Q1 to Q8 are decided (JBN-decision, 2026-12-02); the other rows show Claude's recommendation.
 
 | # | Question | Options | Recommendation | Section |
 | :--- | :--- | :--- | :--- | :--- |
-| R0b-Q1 | Vitality target per week | ceil(P/2), P/2 unrounded, P | **P/2 unrounded** | [Vitality](#vitality) |
-| R0b-Q2 | Vitality window N | 4, 6, 8 weeks | **6** | [Vitality](#vitality) |
-| R0b-Q3 | A week that is only partly paused or game-off | Leave the whole week out, or scale the target | **Leave it out** | [Counted weeks](#counted-weeks) |
-| R0b-Q4 | Do free sessions count toward vitality and the quota? (the amendment's injury rule says alternative sessions count; the brief's gym session excludes free sessions) | Program days only; program days and free sessions | **Both count** | [Gym session](#gym-session-for-rules-v1) |
-| R0b-Q5 | XP deduction amount (amendment Open question 1) | Flat per short week; per missing session; from the weekly score; 10 XP per missed session (author's proposal) | **Author proposed 10 XP per missed session.** Still open: missed against P or against the vitality target (see the section) | [XP deduction](#xp-deduction) |
-| R0b-Q6 | XP deduction floor and level loss (amendment Open question 1) | Never lowers the level; can lower the level; XP debt | **Author proposed: never lowers the level, never below 0 XP, no debt** (Option A) | [XP deduction](#xp-deduction) |
-| R0b-Q7 | Job tier thresholds (amendment Open question 5) | Three sets of levels | **Starter on leaving Squire, Advanced level 20, Master level 35** | [Job tiers](#job-tiers) |
-| R0b-Q8 | Deload weeks (amendment Open question 3) | No rule; program marks them; user marks them | **No rule in v1** | [Deload weeks](#deload-weeks) |
+| R0b-Q1 | Vitality target per week | ceil(P/2), P/2 unrounded, P | **Decided: P/2 unrounded** | [Vitality](#vitality) |
+| R0b-Q2 | Vitality window N | 4, 6, 8 weeks | **Decided: 6** | [Vitality](#vitality) |
+| R0b-Q3 | A week that is only partly paused or game-off | Leave the whole week out, or scale the target | **Decided: leave it out** | [Counted weeks](#counted-weeks) |
+| R0b-Q4 | Do free sessions count toward vitality and the quota? (the amendment's injury rule says alternative sessions count; the brief's gym session excludes free sessions) | Program days only; program days and free sessions | **Decided: both count** | [Gym session](#gym-session-for-rules-v1) |
+| R0b-Q5 | XP deduction amount (amendment Open question 1) | Flat per short week; per missing session; from the weekly score; 10 XP per missed session (author's proposal) | **Decided: 10 XP per missed session, missed = max(0, P − gym sessions)** | [XP deduction](#xp-deduction) |
+| R0b-Q6 | XP deduction floor and level loss (amendment Open question 1) | Never lowers the level; can lower the level; XP debt | **Decided: never lowers the level, never below 0 XP, no debt** | [XP deduction](#xp-deduction) |
+| R0b-Q7 | Job tier thresholds (amendment Open question 5) | Three sets of levels | **Decided: Starter on leaving Squire, Advanced level 20, Master level 35** | [Job tiers](#job-tiers) |
+| R0b-Q8 | Deload weeks (amendment Open question 3) | No rule; program marks them; user marks them | **Decided: no rule in v1** | [Deload weeks](#deload-weeks) |
 | R0b-Q9 | The XP preview's level when the game skin ships | Start at level 1 (brief rule); count from the first logged session | **Start at level 1, and say so** | [From the preview to rules v1](#from-the-preview-to-rules-v1) |
 | R0b-Q10 | Success-test baseline | From the diary; from the OQ-PROXY text tally | **From the diary, with the tally as a cross-check** | [Success test](#success-test) |
+| R0b-Q11 | The numbers the decided golden diaries already use: show-up, Finish and Work XP, the quota, the level curve, comeback, the full-start padding and the state bands | Confirm as written; change some | **Confirm as written.** The golden diaries' expected values depend on them, so changing one re-works those diaries | [Golden diaries](#golden-diaries-this-spec-needs) |
 
 ## Shared definitions
 
@@ -40,21 +41,25 @@ These are the brief's glossary terms, made exact for the scorer.
 ### Week [Proposed in the brief; confirmed here]
 
 * A local ISO week, Monday 00:00 to Sunday 24:00.
-* An event's local time is its `created_at_utc` plus its own `tz_offset_minutes`. A session logged while travelling falls in the week of the place it was logged.
-* The app's one definition is `WeekStats.weekInterval(containing:timeZone:)` in Swift; the scorer uses the same rule in Rust, and a shared golden diary proves they agree.
+* An event's local time is its `created_at_utc` plus its own `tz_offset_minutes`. A session logged while travelling falls in the week of the place it was logged. **[Decided, Q-G8, JBN-decision 2026-12-02].**
+* Week edges follow local calendar dates, never "start + 168 hours", so a DST week has 167 or 169 hours (golden diary G8b).
+* The app's one definition is `WeekStats.weekInterval(containing:timeZone:)` in Swift. It uses the phone's current zone today, so it moves to each event's own offset after the M7 gate. Until then, the travel diary G8a is a Rust-only test.
 * A week is **settled** once it has ended in the phone's current time zone. Vitality and the XP deduction look only at settled weeks, so the current week can never lower either one.
 
 ### P for a week [Proposed]
 
 * P is the number of non-rest days on the training sheet of the active program version (brief glossary).
-* **Each week uses its own P**: the P of the version active during that week. If the version changes during the week, the lower P of the two applies (brief, quota section), so a switch never makes the week harder.
+* **Each week uses its own P**: the P of the version active during that week. If the version changes during the week, the lower P of the two applies (brief, quota section), so a switch never makes the week harder. Every session that week, including show-up XP, uses that lower P **[Decided through golden diary G7]**.
 * A week with no active program, or with P = 0, is not counted for the quota, vitality or the deduction.
 * Difference from the shipped preview: `XPPreview` uses today's P for every past week. Rules v1 corrects this.
 
 ### Gym session for rules v1
 
 * **[Decided, brief]:** a finished session with at least 3 working sets (`SetProgress.isWorking`), at most one per local date.
-* **[Open, R0b-Q4]:** whether a free session (`day_index: null`) counts.
+* **[Decided, R0b-Q4, JBN-decision 2026-12-02]:** a free session (`day_index: null`) counts, like a program day (Option B). One definition applies to every rule (rings, quota, vitality, XP), so a real 3-set free workout counts on any day, Saturday included; the brief's "Saturday never counts" no longer holds (golden diary G13).
+* **[Decided, Q-G1]:** only gym sessions earn per-session XP (show up, Finish, Work, Beat). A finished session with fewer than 3 working sets, or a second session on the same local date, earns none.
+
+The options as they were presented:
 
 The conflict: the brief's glossary says a gym session is on a program day. The amendment's injury rule (D4, Decided) says an alternative workout "logged as a free session or a program session ... counts toward the week's total like any session".
 
@@ -77,7 +82,11 @@ A week is **counted** for vitality and the deduction only if all of these hold [
 1. It is settled.
 2. It is inside the current journey and on or after the journey's first full week. The partial first week after `GameEnabled` or `JourneyStarted` is never assessed [Decided, amendment].
 3. P for the week is at least 1.
-4. No day of the week is paused (A14) or game-off (A16 to A15) **[Open, R0b-Q3]**.
+4. No day of the week is paused (A14) or game-off (A16 to A15) **[Decided, R0b-Q3, JBN-decision 2026-12-02: Option A]**.
+
+Pause details **[Decided, JBN-decision 2026-12-02]**:
+* A pause ends at 00:00 local on its `until_date`; that date is not paused (Q-G2).
+* A pause longer than 21 days, which the app never writes, is treated as ending 21 days after its local start date. The diary is never rejected (Q-G9).
 
 On item 4, a 3-week pause that starts on a Wednesday touches 4 ISO weeks.
 
@@ -93,6 +102,7 @@ The window then holds the last N counted weeks. Weeks not counted are skipped, n
 ### Journey [Decided, amendment; detail Proposed]
 
 * The first journey starts at the first `GameEnabled`. Each `JourneyStarted` starts a new one.
+* **[Decided, Q-G6, JBN-decision 2026-12-02]:** after the permanent-death release, a character is Dead from the first counted week at 0. Training, waiting or switching programs never revives it. Only a diary correction that changes that history can, and only before the next `JourneyStarted`. A correction written after a new journey starts belongs to the new journey's slice, so it never changes Legacy (golden diary G9b).
 * XP, level, class, tier and vitality are computed from the current journey's events only. Earlier journeys are Legacy.
 * The habit layer (quota, comeback, notifications) ignores journeys and uses all history (brief, OQ-START-LEVEL).
 
@@ -105,7 +115,8 @@ The window then holds the last N counted weeks. Weeks not counted are skipped, n
 
 * Examples: P = 3: tier 1 at 2, tier 2 at 3. P = 5: tier 1 at 3, tier 2 at 5.
 * The bonus is paid for any week inside the journey, including the current week once it is reached. It never depends on vitality.
-* Paused weeks have no quota (brief, OQ-PAUSE).
+* A paused or game-off week has no quota target, so it can't miss one (brief, OQ-PAUSE). A bonus reached in such a week is still paid **[Decided, Q-G3]**.
+* Sessions logged while the game is off earn XP and quota like any other **[Decided, Q-G5]**. Those weeks still get no deduction.
 * The tiers are cumulative, as in the shipped `XPPreview`.
 
 ## XP (rules v1) [Decided: attendance-first, brief; numbers Proposed]
@@ -142,9 +153,15 @@ These are estimates by hand, not a simulation: a second copy of the XP rules in 
 
 ## XP deduction
 
-**[Decided, D5, JBN-decision 2026-12-02]:** a shortfall costs XP as well as vitality. **[Decided, amendment]:** one penalty per weekly shortfall, never per day, never charged again later. **[Proposed]:** the amount and the floor, below. Not in force. The brief's "XP never drops for missed days" stands until the author answers R0b-Q5 and R0b-Q6. The shipped preview has no deduction.
+**[Decided, D5, JBN-decision 2026-12-02]:** a shortfall costs XP as well as vitality. **[Decided, amendment]:** one penalty per weekly shortfall, never per day, never charged again later. **[Decided, R0b-Q5 and Q6, JBN-decision 2026-12-02]:**
+* Each settled, counted week is charged 10 XP × max(0, P − gym sessions). A week with P or more gym sessions is charged nothing, and extra sessions never offset another week.
+* The charge never takes XP below the start of the current level or below 0. Whatever doesn't fit is waived, and there is no debt.
 
-### Amount (R0b-Q5) [Open]
+This replaces the brief's "XP never drops for missed days" for rules v1. It ships with the R1 scorer (Blocked: G-M7). The shipped preview has no deduction.
+
+The options as they were presented follow.
+
+### Amount (R0b-Q5) [Decided: Option D, counted against P]
 
 Example: a settled week with 1 gym session.
 
@@ -181,7 +198,7 @@ Recommendation for Option D: count against P (D-P). It uses whole sessions and f
 
 Under every option the amount still waits for the author's confirmation.
 
-### Floor and level loss (R0b-Q6) [Open]
+### Floor and level loss (R0b-Q6) [Decided: Option A]
 
 Example: level 6 with 40 XP into the level, then a −100 week.
 
@@ -223,7 +240,7 @@ Under every option:
 
 Each state is shown with words and an icon, never by colour alone.
 
-### Target (R0b-Q1) [Open]
+### Target (R0b-Q1) [Decided: P/2, not rounded]
 
 These figures come from `cargo run --manifest-path tools/rpg-vitality-sim/Cargo.toml -- 4 6`. Each cell is the lowest vitality over 52 weeks for a user who completes that share of the plan every week, with N = 6.
 
@@ -244,7 +261,7 @@ These figures come from `cargo run --manifest-path tools/rpg-vitality-sim/Cargo.
 
 Vitality measures sustained absence, not adherence. A user at 50% stays Healthy. Adherence is the quota's and the success test's job.
 
-### Window N (R0b-Q2) [Open]
+### Window N (R0b-Q2) [Decided: 6]
 
 | N | Empty weeks to Dying | Empty weeks to Dead | One empty week, lowest | Weeks back to 100 after it |
 | :--- | :--- | :--- | :--- | :--- |
@@ -270,6 +287,7 @@ N = 6 leaves a week of margin past the third gap alert (21 days) and the 3-week 
 
 * A **gap** is the number of days since the last gym session. Activities don't end a gap (brief glossary).
 * After a gap of 8 or more days, the next 3 gym sessions earn +50 XP each. A new gap of 8 or more days restarts the count.
+* Game-off days are left out of a gap, like paused days **[Decided, Q-G4, JBN-decision 2026-12-02]**.
 * Paused days are not part of a gap (brief, OQ-PAUSE).
 * Comeback is XP only. It doesn't change vitality: vitality recovers through the window, so a comeback week already counts in full.
 
@@ -277,7 +295,9 @@ N = 6 leaves a week of margin past the third gap alert (21 days) and the 3-week 
 
 **[Decided, amendment]:** Jobless → Starter → Advanced → Master, automatic, never chosen, never lowered for attendance. **[Proposed, amendment]:** thresholds are levels only; Jobless is the classifier's Squire period (fewer than 8 gym sessions).
 
-### Thresholds (R0b-Q7) [Open]
+### Thresholds (R0b-Q7) [Decided: Option B]
+
+**[Decided, Q-G7]:** Starter, and the first class, appear at the weekly review that follows the 8th gym session, not at the session itself. The 2-review hysteresis doesn't apply to the first class.
 
 Weeks are for a full P = 3 week / 2 of 3 sessions, from the level table above.
 
@@ -333,6 +353,8 @@ R0b confirms the brief's table unchanged, with these details:
 
 ## Deload weeks
 
+**[Decided, R0b-Q8, JBN-decision 2026-12-02]:** no deload rule in v1 (Option A).
+
 Amendment Open question 3 asks how a program marks a deload, so that the week is judged against its own plan.
 
 | | Option A: no rule in v1 (recommended) | Option B: the program marks them | Option C: the user marks them |
@@ -384,7 +406,7 @@ The output adds, per the amendment's Engine changes: vitality and its state, the
 
 ## Golden diaries this spec needs
 
-E2.0.5 writes these out with expected numbers once the author answers the decisions above. Each one checks a rule in this file.
+E2.0.5 wrote these out with expected numbers in [pixellift_golden_diaries.md](pixellift_golden_diaries.md) (G1 to G14, Decided, JBN-decision 2026-12-02). They are the scorer's acceptance tests. "Backfilled session" tests use `SetCorrected` and `SetVoided`, because the diary has no past-dated session (Q-G10). Each one checks a rule in this file.
 
 1. Steady P = 3 user and steady P = 6 user for 52 weeks: never below Healthy.
 2. One empty week: lowest value and recovery week match the window table.
