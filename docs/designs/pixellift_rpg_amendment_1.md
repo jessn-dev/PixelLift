@@ -33,7 +33,7 @@ The brief's habit layer answers it with reminders and rewards. It never punishes
 | # | Brief item | Replaced by | Reason | Tag |
 | :--- | :--- | :--- | :--- | :--- |
 | S1 | Ideal Final Result: the app "never punishes a missed day". Alternatives: daily streaks rejected because "nothing decays". | Vitality declines with weekly shortfall. A single bad week heals; sustained absence leads to Dying and, after the release gate, death. | The author wants absence to have a consequence (PDF spec, D2, D3). Weekly settlement, not daily, keeps it from being a streak. | Decided |
-| S2 | G2: XP is "never reduced because of time". Non-goal: "XP penalties". OQ-RULES-CHANGE: "XP never drops for missed days". | A modest, explicit XP deduction for a week's shortfall, charged once per settled week. | D5: a missed workout should have both a vitality loss and an XP loss. | Proposed. Not in force: the brief's no-XP-penalty rule stands until R0b answers Open question 1 (see "XP deduction"). |
+| S2 | G2: XP is "never reduced because of time". Non-goal: "XP penalties". OQ-RULES-CHANGE: "XP never drops for missed days". | A modest, explicit XP deduction for a week's shortfall, charged once per settled week. | D5: a missed workout should have both a vitality loss and an XP loss. | Decided (D5, JBN-decision 2026-12-02): a shortfall costs XP. The amount, floor and level rule are Proposed. Not in force: the brief's no-XP-penalty rule stands until R0b confirms them (Open question 1, see "XP deduction"). |
 | S3 | Non-goal: "Stored RPG data or XP events in the diary". | Still true for derived state. Two new user-intent events are added: `JourneyStarted` and `GameDisabled`. They follow the A14/A15 pattern. | A journey start and a game-off period are user intent, which the scorer cannot compute. | Decided (D3, D7); implementation Blocked: M7 gate (see "Engine changes") |
 | S4 | OQ-START-LEVEL: switching the game off and on "does not reset" it. A15 records only `GameEnabled`. | Unchanged, plus: time with the game off is left out of vitality. | D7: an off period must not count against the character. | Decided |
 | S5 | Alternatives: "A class or stance that changes with attendance" was rejected, because training less must never look like a demotion. | Class and job tier still never drop for attendance. Vitality is the one attendance signal that declines. | The author accepted decline (S1) but kept the job derived from training (D6). | Decided |
@@ -65,14 +65,16 @@ These items from the PDF spec are **not adopted**, and the brief's version stand
 
 ### XP deduction [Proposed]
 
-The author's intent (D5) is that a week's shortfall costs XP as well as vitality. The deduction itself is **not decided**. Do not implement it, or show it to users as final, before R0b answers Open question 1.
+**Decided (D5, JBN-decision 2026-12-02):** a week's shortfall costs XP as well as vitality. The amount, the floor and the level rule are **not decided**. The author proposed values on 2026-12-02 (below), and said they stay proposals until confirmed. Do not implement the deduction, or show it to users as final, before R0b answers Open question 1.
 
 | Rule | Status |
 | :--- | :--- |
+| A shortfall costs XP as well as vitality | Decided (D5) |
 | One penalty per weekly shortfall: never per missed day, never charged again in a later week | Decided |
-| The deduction amount | Open (question 1) |
-| The minimum XP floor | Open (question 1) |
-| Whether a deduction can lower the character's level (the brief allows level drops only for rules changes and corrections) | Open (question 1) |
+| The deduction amount | Proposed by the author: 10 XP per missed session. Open until confirmed (question 1) |
+| The minimum XP floor | Proposed by the author: the balance never goes below 0 XP. Open until confirmed (question 1) |
+| Whether a deduction can lower the character's level (the brief allows level drops only for rules changes and corrections) | Proposed by the author: never. Open until confirmed (question 1) |
+| XP debt | Proposed by the author: not used |
 
 * **Release rule** [Decided]: the deduction may ship in R1 only after R0b confirms the amount, the floor and the level-loss behaviour.
 * Once confirmed, it shows in "Explain my XP" with its real reason, per OQ-RULES-CHANGE wording ("Week of 12 Jan: 1 of 3 sessions. −30 XP.") [Proposed].

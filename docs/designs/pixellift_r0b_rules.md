@@ -18,7 +18,7 @@ Statuses are the amendment's four. Nothing here moves to [Decided] without a JBN
 
 ## Decisions needed
 
-Each row links to a section with a worked example and options. The recommendation is Claude's. None of them is decided.
+Each row links to a section with a worked example and options. The recommendation is Claude's, except where a row names the author's proposal. None of them is decided.
 
 | # | Question | Options | Recommendation | Section |
 | :--- | :--- | :--- | :--- | :--- |
@@ -26,8 +26,8 @@ Each row links to a section with a worked example and options. The recommendatio
 | R0b-Q2 | Vitality window N | 4, 6, 8 weeks | **6** | [Vitality](#vitality) |
 | R0b-Q3 | A week that is only partly paused or game-off | Leave the whole week out, or scale the target | **Leave it out** | [Counted weeks](#counted-weeks) |
 | R0b-Q4 | Do free sessions count toward vitality and the quota? (the amendment's injury rule says alternative sessions count; the brief's gym session excludes free sessions) | Program days only; program days and free sessions | **Both count** | [Gym session](#gym-session-for-rules-v1) |
-| R0b-Q5 | XP deduction amount (amendment Open question 1) | Flat per short week; per missing session; from the weekly score | **From the weekly score: up to 100 XP** | [XP deduction](#xp-deduction) |
-| R0b-Q6 | XP deduction floor and level loss (amendment Open question 1) | Never lowers the level; can lower the level; XP debt | **Never lowers the level** | [XP deduction](#xp-deduction) |
+| R0b-Q5 | XP deduction amount (amendment Open question 1) | Flat per short week; per missing session; from the weekly score; 10 XP per missed session (author's proposal) | **Author proposed 10 XP per missed session.** Still open: missed against P or against the vitality target (see the section) | [XP deduction](#xp-deduction) |
+| R0b-Q6 | XP deduction floor and level loss (amendment Open question 1) | Never lowers the level; can lower the level; XP debt | **Author proposed: never lowers the level, never below 0 XP, no debt** (Option A) | [XP deduction](#xp-deduction) |
 | R0b-Q7 | Job tier thresholds (amendment Open question 5) | Three sets of levels | **Starter on leaving Squire, Advanced level 20, Master level 35** | [Job tiers](#job-tiers) |
 | R0b-Q8 | Deload weeks (amendment Open question 3) | No rule; program marks them; user marks them | **No rule in v1** | [Deload weeks](#deload-weeks) |
 | R0b-Q9 | The XP preview's level when the game skin ships | Start at level 1 (brief rule); count from the first logged session | **Start at level 1, and say so** | [From the preview to rules v1](#from-the-preview-to-rules-v1) |
@@ -142,7 +142,7 @@ These are estimates by hand, not a simulation: a second copy of the XP rules in 
 
 ## XP deduction
 
-**[Decided, amendment]:** one penalty per weekly shortfall, never per day, never charged again later. **[Proposed, amendment]:** not in force. The brief's "XP never drops for missed days" stands until the author answers R0b-Q5 and R0b-Q6. The shipped preview has no deduction.
+**[Decided, D5, JBN-decision 2026-12-02]:** a shortfall costs XP as well as vitality. **[Decided, amendment]:** one penalty per weekly shortfall, never per day, never charged again later. **[Proposed]:** the amount and the floor, below. Not in force. The brief's "XP never drops for missed days" stands until the author answers R0b-Q5 and R0b-Q6. The shipped preview has no deduction.
 
 ### Amount (R0b-Q5) [Open]
 
@@ -161,6 +161,26 @@ Example: a settled week with 1 gym session.
 
 Option C ties the two consequences the author asked for (D5) to one weekly number, so they can never disagree. Its example is close to the amendment's own wording ("1 of 3 sessions. −30 XP").
 
+**Author's proposal (2026-12-02), Option D: 10 XP per missed session.** The author stated it is a proposal, not a decision. It leaves one question open: what a "missed session" is counted against.
+
+Example: P = 4, and the user trains 2 times. With the recommended vitality target P/2, vitality scores the week as full (w = 1).
+
+| | D-P: missed = P − sessions | D-T: missed = vitality target − sessions |
+| :--- | :--- | :--- |
+| P = 4, 2 sessions | −20, while vitality is full | 0 |
+| P = 3, 1 session | −20 | −5 with target 1.5 (−10 with target 2) |
+| P = 3, 0 sessions | −30 | −15 with target 1.5 (−20 with target 2) |
+| P = 5, 1 session | −40 | −15 with target 2.5 |
+| P = 5, 0 sessions | −50 | −25 with target 2.5 |
+| Largest weekly cost compared with a full week's XP | 4% | 2% |
+| Matches D2 ("completed sessions against the planned number") | Yes | No: it counts against half the plan |
+| Explains itself | "Week of 12 Jan: 2 of 4 sessions. −20 XP." | Needs fractional sessions with an unrounded target ("0.5 sessions missed") |
+| Agrees with vitality | Not always: a week can be Healthy and still cost XP | Yes |
+
+Recommendation for Option D: count against P (D-P). It uses whole sessions and follows the D2 wording. The cost of a mixed signal is small: at most 50 XP, and "Explain my XP" names the planned sessions.
+
+Under every option the amount still waits for the author's confirmation.
+
 ### Floor and level loss (R0b-Q6) [Open]
 
 Example: level 6 with 40 XP into the level, then a −100 week.
@@ -171,6 +191,8 @@ Example: level 6 with 40 XP into the level, then a −100 week.
 | Matches the brief's "level drops only for rules changes and corrections" | Yes | No | Yes |
 | Shared cards stay true | Yes | A shared "Level 6" can become level 5 for missed time | Yes |
 | Complexity | Weekly clamp, in time order | None | A second number to show and explain |
+
+**Author's proposal (2026-12-02):** the balance never goes below 0 XP, a deduction never lowers the level, and there is no XP debt. This is Option A. At level 1, the 0 XP balance and the level floor are the same thing. The author stated it is a proposal until confirmed.
 
 Under every option:
 * No deduction for a week that isn't counted (see [Counted weeks](#counted-weeks)), so no deduction for paused, game-off, partial or programme-less weeks.

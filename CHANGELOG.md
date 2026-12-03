@@ -11,6 +11,12 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-02
 
+#### Changed (RPG review answers: D5 status and the author's XP proposal; 2026-12-02)
+
+* **D5 status corrected:** the amendment had marked the whole XP deduction as Proposed. The author's answers mark the principle as Decided (JBN-decision): a shortfall costs XP as well as vitality. The amendment's Supersedes row S2 and its XP deduction section now say so. The deduction stays not in force until R0b confirms the values.
+* **Author's proposal recorded, not decided:** 10 XP per missed session, the balance never below 0 XP, never lowers the level, no XP debt. It is written in the amendment and in R0b-Q5 (as Option D) and R0b-Q6 (as Option A). R0b-Q5 now also asks whether a missed session counts against P or against the vitality target, with a worked example.
+* The rest of the answers (D1 to D4, D6, D7, R8, R12) match the amendment as written; no other change.
+
 #### Added (Epic 2 E2.0.4: R0b rules spec draft; 2026-12-02)
 
 * **`docs/designs/pixellift_r0b_rules.md`:** rules v1 for the scorer and the notification planner: shared definitions (week, P per week, gym session, counted weeks, journey), quota, the XP table and level curve, the XP deduction, vitality, comeback, job tiers, class numbers, notifications, deload, the success test, the move from the XP preview, the order of evaluation and the golden diaries it needs. Every number is Proposed. Ten decisions (R0b-Q1 to Q10) each have a worked example, options and a recommendation.
