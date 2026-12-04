@@ -275,6 +275,31 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertEqual(ring.value as? String, "2")
     }
 
+    /// Option C (JBN-decision 2026-12-04), TestFlight build 9 feedback: after a
+    /// picked set is logged and the app relaunches, Resume carries on with the
+    /// picked exercise instead of going back to the bench press.
+    @MainActor
+    func testPickedSetContinuesAfterRelaunch() {
+        tapLogSet() // bench set 1
+        pick("Barbell squat · set 1")
+        XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell squat")
+        replace(weight, with: "135")
+        tapLogSet()
+        XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
+        XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell squat")
+
+        app.terminate()
+        // Launching again before the old process is gone can kill the test run.
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
+        app.launch()
+        let resume = app.buttons["resumeButton"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
+        XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
+        XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell squat")
+    }
+
     /// D5 / CUJ 3: an out-of-order Undo survives a relaunch with its values.
     @MainActor
     func testUndoCorrectionSurvivesRelaunch() {
