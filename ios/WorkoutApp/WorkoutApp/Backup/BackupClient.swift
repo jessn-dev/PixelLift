@@ -59,11 +59,15 @@ nonisolated struct URLSessionTransport: BackupTransport {
 nonisolated struct BackupClient: Sendable {
     static let batchIdHeader = "X-Pixellift-Batch-Id"
     static let idTokenHeader = "X-Pixellift-Id-Token"
+    /// One active phone per account (2026-12-04): this iPhone's `DeviceID`.
+    static let deviceHeader = "X-Pixellift-Device"
 
     let config: BackupConfig
     let credentials: any BackupCredentialsProvider
     let transport: any BackupTransport
     var now: @Sendable () -> Date = { Date() }
+    /// Sent as `X-Pixellift-Device` on every call; nil sends none.
+    var deviceId: String? = DeviceID.current
 
     private var signer: SigV4Signer { SigV4Signer(region: config.region, service: "lambda") }
 
@@ -83,6 +87,9 @@ nonisolated struct BackupClient: Sendable {
         request.timeoutInterval = 30
         if let token = try await credentials.currentIdToken() {
             request.setValue(token, forHTTPHeaderField: Self.idTokenHeader)
+        }
+        if let deviceId {
+            request.setValue(deviceId, forHTTPHeaderField: Self.deviceHeader)
         }
         let signed = signer.sign(request, credentials: try await credentials.credentials(), now: now())
         return try await transport.send(signed)
@@ -157,4 +164,27 @@ extension BackupClient {
 
 nonisolated struct BackupReplyError: Error, Equatable {
     let reply: BackupReply
+}
+
+/// The reply to `POST /v1/device/claim` when this iPhone is (now) active.
+nonisolated struct DeviceClaimReply: Decodable, Equatable, Sendable {
+    let active: Bool
+}
+
+extension BackupClient {
+    /// `POST /v1/device/claim`: makes this iPhone the account's active
+    /// device. Without `takeOver`, another active iPhone gets 409
+    /// `device_not_active` (`BackupReply.deviceNotActive`); with it, this
+    /// iPhone replaces that one. Returns the reply for any non-200 status.
+    func claim(takeOver: Bool) async throws -> Result<DeviceClaimReply, BackupReplyError> {
+        var r = URLRequest(url: config.endpoint.appending(path: "v1/device/claim"))
+        r.httpMethod = "POST"
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["take_over": takeOver])
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await send(r)
+        guard response.statusCode == 200 else {
+            return .failure(BackupReplyError(reply: BackupReply.from(status: response.statusCode, body: data)))
+        }
+        return .success(try JSONDecoder().decode(DeviceClaimReply.self, from: data))
+    }
 }

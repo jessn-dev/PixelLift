@@ -8,6 +8,7 @@
 //! | :--- | :--- | :--- | :--- |
 //! | Event ([`event_item`]) | the caller's partition ([`crate::auth::partition_key`]) | event id, lower case | `seq` (N), `type`, `schema_version` (N), `created_at_utc`, `tz_offset_minutes` (N), then `payload` (exact string, never a map) **or** `stub = true` |
 //! | Head ([`Head`]) | same | [`HEAD_SK`] (`#head`) | `diary_id`, `high_water_seq` (N), `format`, `format_version` (N) |
+//! | Active device ([`Device`]) | same | [`DEVICE_SK`] (`#device`) | `device_id`, `claimed_at`, `last_backup_at` (optional) |
 //!
 //! Event writes are plain overwrites keyed by event id, so a retried batch
 //! stores nothing twice. `#` sorts before every hex digit, so the head is
@@ -51,6 +52,24 @@ pub struct Head {
     /// The highest `seq` up to which every event is stored with no gap. Moved
     /// only by [`Store::advance_head`].
     pub high_water_seq: i64,
+}
+
+/// Sort key of the active-device item (see [`Device`]). `#device` sorts
+/// before [`HEAD_SK`], so it is never inside a restore page.
+pub const DEVICE_SK: &str = "#device";
+
+/// The account's active phone (one active phone per account, JBN-decision
+/// 2026-12-02; API decided 2026-12-04). Only this device's calls are served;
+/// any other device gets HTTP 409 `device_not_active` until it takes over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// The phone's random device id (lower-case UUID), sent in
+    /// [`crate::DEVICE_HEADER`].
+    pub device_id: String,
+    /// When this device became active (RFC 3339, UTC).
+    pub claimed_at: String,
+    /// When this device last stored a batch (RFC 3339, UTC), if it has.
+    pub last_backup_at: Option<String>,
 }
 
 /// Why a table call failed. The handler answers 503 for
@@ -126,6 +145,39 @@ pub trait Store {
         after: &str,
         limit: i32,
     ) -> impl Future<Output = Result<Page, StoreError>>;
+
+    /// The partition's active device, read with strong consistency. The
+    /// default (a store with no device item) is `None`.
+    fn get_device(&self, _pk: &str) -> impl Future<Output = Result<Option<Device>, StoreError>> {
+        async { Ok(None) }
+    }
+
+    /// Makes `device_id` the active device in one conditional update. Without
+    /// `take_over` it succeeds only when there is no active device yet or it
+    /// is already `device_id` (then `claimed_at` is kept). With `take_over` it
+    /// always succeeds and clears `last_backup_at`. Returns `false` when
+    /// another device is active and `take_over` is off.
+    fn claim_device(
+        &self,
+        _pk: &str,
+        _device_id: &str,
+        _now: &str,
+        _take_over: bool,
+    ) -> impl Future<Output = Result<bool, StoreError>> {
+        async { Ok(true) }
+    }
+
+    /// Sets `last_backup_at` to `now`, only while `device_id` is still the
+    /// active device (a takeover in between wins). Not being active is not an
+    /// error.
+    fn touch_device(
+        &self,
+        _pk: &str,
+        _device_id: &str,
+        _now: &str,
+    ) -> impl Future<Output = Result<(), StoreError>> {
+        async { Ok(()) }
+    }
 }
 
 /// The DynamoDB item for one event in partition `pk` (layout in the
@@ -218,6 +270,19 @@ pub fn item_event(item: &Item) -> Result<WireEvent, StoreError> {
         tz_offset_minutes: n("tz_offset_minutes")?,
         payload,
         stub,
+    })
+}
+
+fn device_from_item(item: &Item) -> Result<Device, StoreError> {
+    let text = |k: &str| match item.get(k) {
+        Some(AttributeValue::S(v)) => Some(v.clone()),
+        _ => None,
+    };
+    Ok(Device {
+        device_id: text("device_id")
+            .ok_or_else(|| StoreError::Corrupt("device has no device_id".into()))?,
+        claimed_at: text("claimed_at").unwrap_or_default(),
+        last_backup_at: text("last_backup_at"),
     })
 }
 
@@ -347,7 +412,7 @@ pub async fn delete_all<S: Store>(
 /// Uses `GetItem` (strongly consistent) for the head, `BatchWriteItem` for
 /// events (puts, and deletes when an account is deleted), a conditional
 /// `UpdateItem` for the high-water mark, and `Query` (eventually consistent,
-/// half the read units) for restore pages. The Lambda role allows exactly
+/// half the read units) for restore pages. The active device uses `GetItem` and conditional `UpdateItem` too. The Lambda role allows exactly
 /// these four actions on the table (Terraform:
 /// [`backend/infra/code/lambdas.tf`](https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/code/lambdas.tf)).
 pub struct DynamoStore {
@@ -501,6 +566,81 @@ impl Store for DynamoStore {
             last_sk,
         })
     }
+
+    async fn get_device(&self, pk: &str) -> Result<Option<Device>, StoreError> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(DEVICE_SK.into()))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        out.item.as_ref().map(device_from_item).transpose()
+    }
+
+    async fn claim_device(
+        &self,
+        pk: &str,
+        device_id: &str,
+        now: &str,
+        take_over: bool,
+    ) -> Result<bool, StoreError> {
+        let update = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(DEVICE_SK.into()))
+            .expression_attribute_values(":me", AttributeValue::S(device_id.into()))
+            .expression_attribute_values(":now", AttributeValue::S(now.into()));
+        let update = if take_over {
+            update.update_expression("SET device_id = :me, claimed_at = :now REMOVE last_backup_at")
+        } else {
+            update
+                .update_expression(
+                    "SET device_id = :me, claimed_at = if_not_exists(claimed_at, :now)",
+                )
+                .condition_expression("attribute_not_exists(sk) OR device_id = :me")
+        };
+        match update.send().await {
+            Ok(_) => Ok(true),
+            Err(e)
+                if e.as_service_error()
+                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(sdk_err(e)),
+        }
+    }
+
+    async fn touch_device(&self, pk: &str, device_id: &str, now: &str) -> Result<(), StoreError> {
+        let result = self
+            .client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(DEVICE_SK.into()))
+            .update_expression("SET last_backup_at = :now")
+            .condition_expression("device_id = :me")
+            .expression_attribute_values(":me", AttributeValue::S(device_id.into()))
+            .expression_attribute_values(":now", AttributeValue::S(now.into()))
+            .send()
+            .await;
+        match result {
+            Ok(_) => Ok(()),
+            Err(e)
+                if e.as_service_error()
+                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(sdk_err(e)),
+        }
+    }
 }
 
 /// In-memory [`Store`] for unit tests, with the same conditions as DynamoDB.
@@ -518,6 +658,8 @@ pub mod memory {
         pub items: RefCell<BTreeMap<(String, String), Item>>,
         /// Partition key to head.
         pub heads: RefCell<HashMap<String, Head>>,
+        /// Partition key to active device.
+        pub devices: RefCell<HashMap<String, Device>>,
         /// For call `n` of `write_batch`, leave the first `drop[n]` items unprocessed.
         pub drop: Vec<usize>,
         /// The batch size of every `write_batch` call, in order.
@@ -582,6 +724,9 @@ pub mod memory {
                 if sk == HEAD_SK {
                     self.heads.borrow_mut().remove(pk);
                 }
+                if sk == DEVICE_SK {
+                    self.devices.borrow_mut().remove(pk);
+                }
                 self.items.borrow_mut().remove(&(pk.to_string(), sk));
             }
             Ok(Vec::new())
@@ -605,6 +750,52 @@ pub mod memory {
                 .then(|| items.last().map(|i| i["sk"].as_s().unwrap().clone()))
                 .flatten();
             Ok(Page { items, last_sk })
+        }
+
+        async fn get_device(&self, pk: &str) -> Result<Option<Device>, StoreError> {
+            Ok(self.devices.borrow().get(pk).cloned())
+        }
+
+        async fn claim_device(
+            &self,
+            pk: &str,
+            device_id: &str,
+            now: &str,
+            take_over: bool,
+        ) -> Result<bool, StoreError> {
+            let mut devices = self.devices.borrow_mut();
+            match devices.get_mut(pk) {
+                Some(d) if !take_over && d.device_id != device_id => Ok(false),
+                Some(d) if !take_over => {
+                    d.device_id = device_id.into();
+                    Ok(true)
+                }
+                _ => {
+                    devices.insert(
+                        pk.into(),
+                        Device {
+                            device_id: device_id.into(),
+                            claimed_at: now.into(),
+                            last_backup_at: None,
+                        },
+                    );
+                    Ok(true)
+                }
+            }
+        }
+
+        async fn touch_device(
+            &self,
+            pk: &str,
+            device_id: &str,
+            now: &str,
+        ) -> Result<(), StoreError> {
+            if let Some(d) = self.devices.borrow_mut().get_mut(pk)
+                && d.device_id == device_id
+            {
+                d.last_backup_at = Some(now.into());
+            }
+            Ok(())
         }
     }
 }

@@ -25,6 +25,16 @@ nonisolated struct BackupState: Codable, Equatable, Sendable {
     /// erasing the diary deletes this file and clears it. Optional, so state
     /// files written before it still decode.
     var otherDeviceAt: Date?
+    /// Set when the backend says another iPhone is this account's active
+    /// device (409 `device_not_active`, 2026-12-04). Backup makes no calls
+    /// while it is set; Take over clears it. Optional, so older files decode.
+    var activeElsewhere: ActiveElsewhere?
+}
+
+/// The other iPhone that is this account's active device.
+nonisolated struct ActiveElsewhere: Codable, Equatable, Sendable {
+    /// That iPhone's last stored batch, if it has backed up.
+    var lastBackupAt: Date?
 }
 
 /// Reads and writes `Application Support/Backup/state.json` atomically.

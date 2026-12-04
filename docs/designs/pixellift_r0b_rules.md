@@ -43,7 +43,7 @@ These are the brief's glossary terms, made exact for the scorer.
 * A local ISO week, Monday 00:00 to Sunday 24:00.
 * An event's local time is its `created_at_utc` plus its own `tz_offset_minutes`. A session logged while travelling falls in the week of the place it was logged. **[Decided, Q-G8, JBN-decision 2026-12-02].**
 * Week edges follow local calendar dates, never "start + 168 hours", so a DST week has 167 or 169 hours (golden diary G8b).
-* The app's one definition is `WeekStats.weekInterval(containing:timeZone:)` in Swift. It uses the phone's current zone today, so it moves to each event's own offset after the M7 gate. Until then, the travel diary G8a is a Rust-only test.
+* The app's one definition is `WeekStats.weekInterval(containing:timeZone:)` in Swift. It used the phone's current zone; since 2026-12-04 (built ahead of the M7 gate on JBN's request, "finish up 3-8"; not shipped yet) the Home rings and week bars put each entry in the week and on the date of its own offset (`WeekStats.weekStart`, `EntryZones`). `weekInterval` stays as the query window. The Swift test `anEntryFallsInTheWeekOfThePlaceItWasLogged` covers the G8a case; G8a itself stays a Rust test of the scorer.
 * A week is **settled** once it has ended in the phone's current time zone. Vitality and the XP deduction look only at settled weeks, so the current week can never lower either one.
 
 ### P for a week [Proposed]
@@ -70,7 +70,7 @@ Example: P = 3. In week 12 the user hurts a shoulder, does one program day, then
 | Week 12 count | 1 of 3 | 3 of 3 |
 | Vitality (target 1.5) | Week score 0.67 | Week score 1.0 |
 | Matches D4 | No: the alternative training is ignored | Yes |
-| Home rings and XP preview | Unchanged | `WeekStats.isGymSession` drops the program-day condition, so the rings change too (after G-M7) |
+| Home rings and XP preview | Unchanged | `WeekStats.isGymSession` drops the program-day condition, so the rings change too. Built 2026-12-04 ahead of G-M7 on JBN's request ("finish up 3-8"); not shipped yet, and the build that ships it restarts the M7 clock |
 | Risk | Punishes the injured user the amendment means to protect | A Saturday abs session with 3 working sets now counts as a gym day. The brief says Saturday never counts toward the gym tiers. |
 
 If Option B is chosen, the brief's "Saturday never counts" rule needs a ruling. Claude's suggestion: keep one definition for every rule (rings, quota, vitality, XP), and accept that a real 3-set free workout counts on any day.

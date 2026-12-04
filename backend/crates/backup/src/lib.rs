@@ -1,17 +1,25 @@
 //! The PixelLift backup Lambda: one-way backup and restore of a phone's diary.
 //!
 //! It runs behind a [Lambda Function URL] with auth `AWS_IAM`, so unsigned
-//! calls never reach it. [`App::handle`] routes four calls:
+//! calls never reach it. [`App::handle`] routes five calls:
 //!
 //! | Route | What it does | Replies |
 //! | :--- | :--- | :--- |
 //! | `POST /v1/events` | Stores a batch ([`wire`]); moves the high-water mark | 200 `{stored, high_water_seq, stubs}`, 409 `other_diary`, 412 `not_next` + the mark, 400/413 [`wire::WireError`], 503 `incomplete` |
 //! | `GET /v1/head` | The partition's diary id and mark | 200 `{diary_id, high_water_seq}` (`null` and 0 when empty) |
 //! | `GET /v1/events?after=<token>` | One restore page, up to [`PAGE_LIMIT`] events | 200 `{events, next}`, 400 `bad_token` |
+//! | `POST /v1/device/claim` | Makes the caller's phone ([`DEVICE_HEADER`]) the account's active device; with `{"take_over": true}` it replaces another one | 200 `{active, claimed_at, last_backup_at}`, 409 `device_not_active` + `claimed_at`, `last_backup_at`, 400 `bad_device`/`bad_body` |
 //! | `DELETE /v1/account` | Deletes the partition: the head first, then up to [`DELETE_LIMIT`] events per call; revokes Apple's grant when the body carries `apple_authorization_code` ([`apple`]) | 200 `{deleted, more, apple_revoked}`, 400 `bad_body`, 503 `incomplete` |
 //!
 //! Every route first takes the partition key from the authenticated caller
-//! ([`auth::partition_key`]): never from the body. Errors: 401/403
+//! ([`auth::partition_key`]): never from the body. One active phone per
+//! account (JBN-decisions 2026-12-02 and 2026-12-04): once a phone has
+//! claimed, the three backup routes answer only that phone's
+//! [`DEVICE_HEADER`] and give everyone else, builds without the header
+//! included, 409 `device_not_active`. Before any claim, the first phone that
+//! uploads with the header claims (reads never claim); builds without it are
+//! served. `DELETE /v1/account`
+//! works from any phone. Errors: 401/403
 //! ([`auth::AuthError`]), 500 `store_error`.
 //!
 //! Modules: [`wire`] (format and checks), [`store`] (DynamoDB), [`auth`]
@@ -73,12 +81,17 @@ use serde::Serialize;
 use serde_json::json;
 
 use apple::{RevokeError, Revoker};
-use store::{HEAD_SK, Head, Retry, Store, StoreError};
+use store::{DEVICE_SK, Device, HEAD_SK, Head, Retry, Store, StoreError};
 use wire::{FORMAT_NAME, FORMAT_VERSION, MAX_BODY_BYTES, WireError, WireEvent};
 
 /// Header the client may send so one upload can be traced across retries. Its
 /// first 64 characters go into the call's log line.
 pub const BATCH_ID_HEADER: &str = "x-pixellift-batch-id";
+
+/// Header carrying the phone's random device id (a UUID kept in the iPhone's
+/// Keychain). One active phone per account: see [`Device`] and
+/// `POST /v1/device/claim`. Builds before 16 don't send it.
+pub const DEVICE_HEADER: &str = "x-pixellift-device";
 
 /// Items per restore page. DynamoDB also stops a page at 1 MB, which keeps a
 /// response far under the 6 MB Function URL limit.
@@ -135,21 +148,51 @@ impl<S: Store, R: Revoker> App<S, R> {
             .map(|s| s.chars().take(64).collect::<String>())
             .unwrap_or_default();
 
+        let now = rfc3339(ctx.time_epoch);
         let mut log = CallLog::default();
         let (status, outcome, body) = match (method, path) {
             ("POST", "/v1/events")
             | ("GET", "/v1/events")
             | ("GET", "/v1/head")
+            | ("POST", "/v1/device/claim")
             | ("DELETE", "/v1/account") => {
                 match auth::partition_key(&self.identity, ctx, &req.headers) {
                     Err(e) => error(e.status(), e.code(), "caller has no valid backup identity"),
                     Ok(pk) => {
                         log.identity_hash = Some(caller::identity_hash(&pk));
-                        match method {
-                            "POST" => self.upload(&pk, &req, &mut log).await,
-                            "DELETE" => self.delete_account(&pk, &req, &mut log).await,
-                            _ if path == "/v1/head" => self.head(&pk).await,
-                            _ => self.restore_page(&pk, &req, &mut log).await,
+                        match device_header(&req) {
+                            Err(r) => r,
+                            // Account deletion works from any signed-in phone.
+                            Ok(_) if method == "DELETE" => {
+                                self.delete_account(&pk, &req, &mut log).await
+                            }
+                            Ok(device) if path == "/v1/device/claim" => match device {
+                                None => error(400, "bad_device", "send the device id header"),
+                                Some(d) => self.claim(&pk, &d, &req, &now).await,
+                            },
+                            Ok(device) => {
+                                match self
+                                    .check_device(&pk, device.as_deref(), &now, method == "POST")
+                                    .await
+                                {
+                                    Some(r) => r,
+                                    None => match method {
+                                        "POST" => {
+                                            let reply = self.upload(&pk, &req, &mut log).await;
+                                            if reply.0 == 200
+                                                && let Some(d) = &device
+                                                && let Err(e) =
+                                                    self.store.touch_device(&pk, d, &now).await
+                                            {
+                                                tracing::warn!(error = ?e, "last_backup_at not updated");
+                                            }
+                                            reply
+                                        }
+                                        _ if path == "/v1/head" => self.head(&pk).await,
+                                        _ => self.restore_page(&pk, &req, &mut log).await,
+                                    },
+                                }
+                            }
                         }
                     }
                 }
@@ -172,6 +215,94 @@ impl<S: Store, R: Revoker> App<S, R> {
             "call"
         );
         response(status, body)
+    }
+
+    /// One active phone per account (JBN-decisions 2026-12-02 and 2026-12-04).
+    /// `None` lets the call through; otherwise the 409 or error reply.
+    ///
+    /// * No active device yet: an upload (`claims`) with a device id makes
+    ///   that phone the active device (first to back up wins). Reads (head,
+    ///   restore pages) never claim, so signing in and restoring on a new
+    ///   iPhone doesn't stop the old one. A caller without a device id (builds
+    ///   before 16) is let through.
+    /// * An active device: only a caller with that device id is served.
+    ///   Everyone else, a caller without a device id included, gets 409
+    ///   `device_not_active` (decision A, 2026-12-04).
+    async fn check_device(
+        &self,
+        pk: &str,
+        device: Option<&str>,
+        now: &str,
+        claims: bool,
+    ) -> Option<Reply> {
+        let active = match self.store.get_device(pk).await {
+            Ok(d) => d,
+            Err(e) => return Some(store_failure(e)),
+        };
+        match (active, device) {
+            (Some(a), Some(me)) if a.device_id == me => None,
+            (Some(a), _) => Some(not_active(&a)),
+            (None, None) => None,
+            (None, Some(_)) if !claims => None,
+            (None, Some(me)) => match self.store.claim_device(pk, me, now, false).await {
+                Ok(true) => None,
+                // Another phone claimed between the read and the update.
+                Ok(false) => match self.store.get_device(pk).await {
+                    Ok(Some(a)) => Some(not_active(&a)),
+                    Ok(None) => Some(error(503, "incomplete", "try again")),
+                    Err(e) => Some(store_failure(e)),
+                },
+                Err(e) => Some(store_failure(e)),
+            },
+        }
+    }
+
+    /// `POST /v1/device/claim` with `{"take_over": bool}`: makes the caller's
+    /// device active. Without `take_over`, another active device gets 409
+    /// `device_not_active` with its `claimed_at` and `last_backup_at`, so the
+    /// app can ask "Take over?". With it, the caller replaces that device.
+    async fn claim(
+        &self,
+        pk: &str,
+        device: &str,
+        req: &LambdaFunctionUrlRequest,
+        now: &str,
+    ) -> Reply {
+        #[derive(serde::Deserialize)]
+        struct Body {
+            #[serde(default)]
+            take_over: bool,
+        }
+        let text = req.body.as_deref().unwrap_or("").trim();
+        let take_over = if text.is_empty() {
+            false
+        } else {
+            match serde_json::from_str::<Body>(text) {
+                Ok(b) => b.take_over,
+                Err(_) => return error(400, "bad_body", "the body is not a claim request"),
+            }
+        };
+        match self.store.claim_device(pk, device, now, take_over).await {
+            Ok(true) => match self.store.get_device(pk).await {
+                Ok(d) => (
+                    200,
+                    if take_over { "taken_over" } else { "claimed" },
+                    json!({
+                        "active": true,
+                        "claimed_at": d.as_ref().map(|d| d.claimed_at.clone()),
+                        "last_backup_at": d.and_then(|d| d.last_backup_at),
+                    })
+                    .to_string(),
+                ),
+                Err(e) => store_failure(e),
+            },
+            Ok(false) => match self.store.get_device(pk).await {
+                Ok(Some(a)) => not_active(&a),
+                Ok(None) => error(503, "incomplete", "try again"),
+                Err(e) => store_failure(e),
+            },
+            Err(e) => store_failure(e),
+        }
     }
 
     async fn upload(&self, pk: &str, req: &LambdaFunctionUrlRequest, log: &mut CallLog) -> Reply {
@@ -357,8 +488,13 @@ impl<S: Store, R: Revoker> App<S, R> {
             },
         };
 
-        if let Err(e) =
-            store::delete_all(&self.store, pk, vec![HEAD_SK.to_string()], self.retry).await
+        if let Err(e) = store::delete_all(
+            &self.store,
+            pk,
+            vec![HEAD_SK.to_string(), DEVICE_SK.to_string()],
+            self.retry,
+        )
+        .await
         {
             return delete_failure(e, log);
         }
@@ -467,6 +603,67 @@ fn page_reply(head: Option<&Head>, events: Vec<WireEvent>, next: Option<String>)
         Ok(s) => (200, "page", s),
         Err(e) => store_failure(StoreError::Corrupt(e.to_string())),
     }
+}
+
+/// The caller's device id from [`DEVICE_HEADER`], lower case. `Ok(None)`
+/// when the header is missing (builds before 16); 400 `bad_device` when it
+/// isn't a UUID.
+fn device_header(req: &LambdaFunctionUrlRequest) -> Result<Option<String>, Reply> {
+    match req.headers.get(DEVICE_HEADER).map(|v| v.to_str()) {
+        None => Ok(None),
+        Some(Ok(v)) => match wire::normalize_uuid(v.trim()) {
+            Some(id) => Ok(Some(id)),
+            None => Err(error(400, "bad_device", "the device id is not a UUID")),
+        },
+        Some(Err(_)) => Err(error(400, "bad_device", "the device id is not a UUID")),
+    }
+}
+
+/// 409 `device_not_active`: another phone is the account's active device.
+fn not_active(active: &Device) -> Reply {
+    (
+        409,
+        "device_not_active",
+        json!({
+            "error": "device_not_active",
+            "message": "this account is active on another iPhone; take over to back up here",
+            "claimed_at": active.claimed_at,
+            "last_backup_at": active.last_backup_at,
+        })
+        .to_string(),
+    )
+}
+
+/// `epoch_ms` (the request's `timeEpoch`) as RFC 3339 UTC with
+/// milliseconds, e.g. `2026-12-04T21:06:00.000Z`.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(backup::rfc3339(0), "1970-01-01T00:00:00.000Z");
+/// assert_eq!(backup::rfc3339(1_796_418_360_123), "2026-12-04T21:06:00.123Z");
+/// ```
+pub fn rfc3339(epoch_ms: i64) -> String {
+    let ms = epoch_ms.rem_euclid(1000);
+    let secs = epoch_ms.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{ms:03}Z",
+        sod / 3600,
+        sod % 3600 / 60,
+        sod % 60
+    )
 }
 
 fn store_failure(e: StoreError) -> Reply {

@@ -19,6 +19,10 @@ nonisolated enum BackupStatus: Equatable, Sendable {
     /// same diary, restored from the backup, and logged different entries.
     /// Backup stops so it never skips or mixes entries.
     case otherDevice
+    /// Another iPhone is this account's active device (one active phone per
+    /// account, JBN-decisions 2026-12-02 and 2026-12-04). Backup makes no calls
+    /// until the lifter taps Take over.
+    case notActiveDevice(lastBackupAt: Date?)
 
     var title: String {
         switch self {
@@ -32,6 +36,7 @@ nonisolated enum BackupStatus: Equatable, Sendable {
         case .problem(let code): "Backup problem (\(code))"
         case .entriesNotBackedUp(let n, _): n == 1 ? "1 entry couldn't be backed up" : "\(n) entries couldn't be backed up"
         case .otherDevice: "Another device backs up this diary"
+        case .notActiveDevice: "Signed in on another iPhone"
         }
     }
 }
@@ -49,6 +54,8 @@ nonisolated enum SyncResult: Equatable, Sendable {
     case otherDiary
     /// The backup holds entries this phone doesn't have at the same `seq`.
     case otherDevice
+    /// 409 `device_not_active`: another iPhone is the active device.
+    case notActiveDevice(lastBackupAt: Date?)
     case failed(code: String)
 }
 
@@ -86,6 +93,9 @@ nonisolated enum BackupStatusReducer {
             return (s, .problem(code: "other_diary"))
         case .otherDevice:
             return (s, .otherDevice)
+        case .notActiveDevice(let at):
+            s.activeElsewhere = ActiveElsewhere(lastBackupAt: at)
+            return (s, .notActiveDevice(lastBackupAt: at))
         case .failed(let code):
             return (s, .problem(code: code))
         }

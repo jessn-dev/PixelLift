@@ -140,6 +140,8 @@ actor BackupEngine {
             if let known = state.diaryId, known != localDiary { return .otherDiary }
             // Open question 8: once another device is found, stay stopped.
             if state.otherDeviceAt != nil { return .otherDevice }
+            // One active phone per account: stay stopped until Take over.
+            if let other = state.activeElsewhere { return .notActiveDevice(lastBackupAt: other.lastBackupAt) }
 
             if state.boundIdentity == nil || state.diaryId == nil {
                 guard takeCall(&state) else { return .dailyLimit }
@@ -274,6 +276,7 @@ actor BackupEngine {
         switch reply {
         case .stored, .notNext: return .upToDate(at: now())
         case .otherDiary: return .otherDiary
+        case .deviceNotActive(let at): return .notActiveDevice(lastBackupAt: at)
         case .throttled: return .throttled(at: now(), waiting: await waiting(state))
         case .unauthorized: return .unauthorized
         case .forbidden(let code): return .forbidden(code: code)

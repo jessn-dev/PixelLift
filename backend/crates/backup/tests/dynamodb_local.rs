@@ -247,3 +247,73 @@ async fn stubs_round_trip_on_dynamodb_local() {
     assert_eq!(stub["stub"], true);
     assert!(stub.get("payload").is_none());
 }
+
+/// One active phone per account: the claim, take-over and touch expressions.
+#[tokio::test]
+async fn one_active_phone_on_dynamodb_local() {
+    let Some(a) = app("device").await else { return };
+    let on = |device: &str, epoch_ms: i64, mut r: LambdaFunctionUrlRequest| {
+        r.headers.insert(
+            backup::DEVICE_HEADER,
+            aws_lambda_events::http::HeaderValue::from_str(device).unwrap(),
+        );
+        r.request_context.time_epoch = epoch_ms;
+        r
+    };
+    const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+    let r = a
+        .handle(on(
+            A,
+            1_000,
+            request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    let r = a
+        .handle(on(B, 2_000, request("GET", "/v1/head", None, "")))
+        .await;
+    assert_eq!(r.status_code, 409);
+    assert_eq!(body(&r)["claimed_at"], "1970-01-01T00:00:01.000Z");
+    assert_eq!(body(&r)["last_backup_at"], "1970-01-01T00:00:01.000Z");
+    let r = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(r.status_code, 409, "no device id after a claim");
+
+    let r = a
+        .handle(on(B, 3_000, request("POST", "/v1/device/claim", None, "")))
+        .await;
+    assert_eq!(r.status_code, 409);
+    let r = a
+        .handle(on(
+            B,
+            4_000,
+            request("POST", "/v1/device/claim", None, r#"{"take_over":true}"#),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["claimed_at"], "1970-01-01T00:00:04.000Z");
+    assert_eq!(body(&r)["last_backup_at"], Value::Null);
+
+    let r = a
+        .handle(on(
+            A,
+            5_000,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 4)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 409);
+    let r = a
+        .handle(on(
+            B,
+            6_000,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 4)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200);
+    let r = a
+        .handle(on(B, 7_000, request("POST", "/v1/device/claim", None, "")))
+        .await;
+    assert_eq!(body(&r)["claimed_at"], "1970-01-01T00:00:04.000Z", "kept");
+    assert_eq!(body(&r)["last_backup_at"], "1970-01-01T00:00:06.000Z");
+}

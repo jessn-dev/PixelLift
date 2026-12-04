@@ -18,6 +18,8 @@ nonisolated enum BackupRestoreError: Error, Equatable, LocalizedError {
         case .gap(let seq): "The backup is incomplete near entry #\(seq)."
         case .pagesDisagree: "The backup changed while it was downloading. Try again."
         case .unreadableEntry(let seq): "Entry #\(seq) in the backup can't be read."
+        case .server(.deviceNotActive):
+            "This account is active on another iPhone. To restore here, take over in More › Profile and backup, then try again."
         case .server(let reply): "The backup server refused the download (\(reply))."
         }
     }
