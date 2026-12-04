@@ -64,6 +64,9 @@ nonisolated struct AccountDeletion: Sendable {
         case .unauthorized: "Your sign-in has expired. Sign in again, then delete your account."
         case .forbidden: "This account isn't on the family list."
         case .serverError(let status): "The server had a problem (error \(status)). Try again."
+        // 404: the server doesn't have the delete endpoint yet (its deploy
+        // waits for the public beta, JBN-decision 2026-12-02).
+        case .rejected(404, _): "Deleting an account isn't switched on in this test build yet. Nothing was deleted: your account, backup and workouts are unchanged."
         case .rejected(let status, let code): "The server refused the request (\(status) \(code))."
         default: "The server sent an unexpected answer."
         }

@@ -94,17 +94,35 @@ struct SignInScreen: View {
                 }
             }
         }
+        // A full-screen cover while signing in and restoring: the bare spinner
+        // and text used to sit on top of "Welcome back" and stayed over a
+        // tappable Sign in button (TestFlight feedback, build 13, 2026-12-04).
         .overlay {
             if signingIn {
-                VStack(spacing: 12) {
-                    ProgressView().controlSize(.large).tint(.white)
-                    if restoring {
-                        Text("Restoring your workouts…").font(.headline).foregroundStyle(Theme.textPrimary)
+                ZStack {
+                    Theme.background.opacity(0.94).ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        ProgressView().controlSize(.large).tint(Theme.accent)
+                        Text(restoring ? "Restoring your workouts…" : "Signing in…")
+                            .font(.headline).foregroundStyle(Theme.textPrimary)
+                        if restoring {
+                            Text("Keep PixelLift open until this finishes.")
+                                .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
                     }
+                    .padding(28)
+                    .frame(maxWidth: 320)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.cardStroke))
+                    .padding(Theme.gutter)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("signInProgress")
                 }
-                .accessibilityElement(children: .combine)
+                .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: signingIn)
         .alert("Couldn't restore your workouts", isPresented: Binding(get: { restoreNotice != nil },
                                                                      set: { if !$0 { restoreNotice = nil } })) {
             Button("OK") { onSignedIn() }

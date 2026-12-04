@@ -70,4 +70,13 @@ struct AccountDeletionTests {
                                          from: Data(#"{"deleted":12,"more":false,"apple_revoked":null}"#.utf8))
         #expect(r == AccountDeleteReply(deleted: 12, more: false, appleRevoked: nil))
     }
+
+    /// Build 13 showed "404 not_found": the server has no delete endpoint yet.
+    /// The alert says so and that nothing was deleted.
+    @Test func a404SaysDeletionIsNotOnYet() {
+        let text = AccountDeletion.describe(.rejected(status: 404, code: "not_found"))
+        #expect(text.contains("isn't switched on"))
+        #expect(text.contains("Nothing was deleted"))
+        #expect(AccountDeletion.describe(.rejected(status: 409, code: "x")) == "The server refused the request (409 x).")
+    }
 }
