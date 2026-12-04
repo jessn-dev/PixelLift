@@ -82,7 +82,10 @@ struct SessionScreen: View {
     /// An exercise added during the session (takes precedence while active).
     @State private var adHoc: NowItem?
     /// A set picked in All sets; suppresses the Undo hold while active.
+    /// Saved per session in `PickMemory` (option C, 2026-12-04).
     @State private var picked: PlannedSet?
+    /// The saved pick is read back once, on the first reload with a plan.
+    @State private var pickRestored = false
     @State private var hold: (planned: PlannedSet, voidId: UUID, targetId: UUID)?
     @State private var holdHasValues = false
     @State private var hideLastLogged = false
@@ -238,6 +241,7 @@ struct SessionScreen: View {
         .sensoryFeedback(.error, trigger: errorCount)
         .task(id: store.revision) { reload() }
         .onChange(of: nowItem?.draftKey, initial: true) { suggestion = suggestion(for: nowItem) }
+        .onChange(of: picked) { if pickRestored { PickMemory.save(picked, session: sessionId) } }
         .sheet(isPresented: $showList) {
             SessionListView(plan: plan, logged: logged, locked: locked, onSelect: { p in
                 picked = p
@@ -668,6 +672,12 @@ struct SessionScreen: View {
                     plan = SetSequence.plan(program: try CoreBridge.program(json: json), dayIndex: day)
                 }
             }
+            // Option C (JBN-decision 2026-12-04): after the screen was rebuilt
+            // or the app relaunched, carry on from the saved pick.
+            if !pickRestored, !plan.isEmpty {
+                pickRestored = true
+                if picked == nil { picked = PickMemory.load(session: sessionId, plan: plan) }
+            }
             logged = try store.sets(in: sessionId)
             activities = try store.activities(in: sessionId)
             lastLogged = logged.filter { !$0.voided }.max { $0.loggedAt < $1.loggedAt }
@@ -938,6 +948,7 @@ struct SessionScreen: View {
                     return
                 }
                 try store.append(.sessionFinished(SessionFinished(sessionId: sessionId)))
+                PickMemory.save(nil, session: sessionId)
                 succeeded()
                 completion = WorkoutSummary.compute(sessionId: sessionId, sets: try store.sets(in: sessionId),
                                                     startedAt: started.startedAt, finishedAt: Date(),

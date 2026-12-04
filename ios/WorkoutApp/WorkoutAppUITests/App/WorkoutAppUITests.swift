@@ -24,10 +24,14 @@ final class GuidedSessionUITests: XCTestCase {
         XCTAssertTrue(logSet.waitForExistence(timeout: 5))
         // The 700 ms lock disables Log set after each save: wait for the set
         // chip to move on and the button to come back before the next tap.
+        // On the slower hosted runner (2026-12-04) the chip didn't move within
+        // 5 s of the first tap (a fresh store's first save): tap only once Log
+        // set is enabled, and allow 15 s. The tap scrolls Log set into view.
         for n in 1...3 {
+            XCTAssertTrue(logSet.waitForEnabled())
             logSet.tap()
             if n < 3 {
-                XCTAssertTrue(app.descendants(matching: .any)["setChip"].waitForLabel(containing: "Set \(n + 1) of 3"))
+                XCTAssertTrue(app.descendants(matching: .any)["setChip"].waitForLabel(containing: "Set \(n + 1) of 3", timeout: 15))
             }
             XCTAssertTrue(logSet.waitForEnabled())
         }
