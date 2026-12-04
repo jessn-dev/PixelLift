@@ -75,6 +75,26 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(kg.isSelected)
     }
 
+    /// TestFlight feedback (build 12): the plate "−" took no taps. Its tap area
+    /// was the glyph only (under 2 pt tall). A tap near its top edge now works.
+    @MainActor
+    func testPlateMinusTakesTapsAcrossItsWholeArea() {
+        let platesButton = app.buttons["platesButton"]
+        XCTAssertTrue(platesButton.waitForExistence(timeout: 5))
+        if platesButton.label != "Hide plates" { platesButton.tap() }
+        let plus = app.buttons.matching(identifier: "platePlus").firstMatch
+        let minus = app.buttons.matching(identifier: "plateMinus").firstMatch
+        for _ in 0..<3 where !plus.isHittable { app.swipeUp() }
+        XCTAssertTrue(plus.waitForHittable())
+        XCTAssertGreaterThanOrEqual(minus.frame.height, 30, "minus tap area is the whole cell")
+
+        plus.tap()
+        XCTAssertTrue(minus.waitForEnabled())
+        minus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: minus)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed, "a tap near the top edge removed the plate")
+    }
+
     /// One Add button opens a menu with both entry types (JBN-decision, 2026-11-29).
     @MainActor
     func testAddMenuOffersExerciseAndActivity() {

@@ -9,6 +9,17 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-04
+
+#### Decided
+
+* **JBN-decision (2026-12-04): the M7 2-week real-use gate restarts** from the TestFlight build that carries the fixes below. Builds 12 and 13 no longer count toward it. The gate can pass 14 days after that build's upload; M7 is still checked on 2027-01-01.
+
+#### Fixed
+
+* **UI tests on CI failed on every main run since 2026-12-02. They were not flaky.** The shared setup action took the last iPhone simulator in the list, which on the hosted image is "iPhone Duo", a foldable with a 466 × 678 pt inner screen. On it, the Session back button moves into a side toolbar, the All sets sheet doesn't close on a swipe, and All sets stays off screen. Four tests failed every time: `testUndoRestoresSetAndKeepsOtherDraft`, `testHomeShowsUpdatedNumbersAfterSession`, `testSkippedSetIsPassedOverAndCounted` and `testBrokenProgramNeedsFixesBeforeSaving`. `.github/actions/setup-xcode` now picks iPhone 18 Pro Max (the local test phone), else another Pro Max, else any iPhone that is not a foldable. All four pass on iPhone 18 Pro Max.
+* **The plate "−" button took no taps** (TestFlight feedback, build 12). With the plain button style only drawn pixels take taps, and the minus glyph is 1.7 pt tall. Both stepper buttons in `PlatePanel.swift` now take taps across their whole 36 × 32 pt cell. New UI test `testPlateMinusTakesTapsAcrossItsWholeArea` taps near the top edge; it fails without the fix (tap area 1.67 pt). No phone has this fix until the next TestFlight build.
+
 ### 2026-12-03
 
 #### Released: TestFlight build 13 (version 1.0, commit `14f77cd`)
