@@ -1,6 +1,7 @@
 # Shared by ci.yml and release.yml on GitHub's hosted `xcode-27` image.
 # Selects the newest installed Xcode at or above `min-version`, and exports
-# DESTINATION: an available iPhone simulator on an iOS 27 runtime.
+# DESTINATION: an available iPhone simulator on an iOS 27 runtime
+# (iPhone 18 Pro Max if present, never a foldable).
 name: Set up Xcode and a simulator
 description: Select Xcode >= min-version and export DESTINATION for an iOS 27 iPhone simulator
 inputs:
@@ -29,9 +30,17 @@ runs:
         [ -n "$best" ] || { echo "::error::No Xcode >= $XCODE_MIN on this image"; exit 1; }
         sudo xcode-select -s "$best/Contents/Developer"
         xcodebuild -version
+        # Prefer the phone the UI tests are written for (the local test
+        # device). Never pick a foldable ("iPhone Duo", "Fold"): its 466 x 678
+        # inner screen moves the back button into a side toolbar and leaves
+        # the All sets button off screen, which failed four UI tests on every
+        # main run from 2026-12-02 (fixed 2026-12-04).
         udid=$(xcrun simctl list devices available -j | jq -r '
           [.devices | to_entries[] | select(.key | test("iOS-27")) | .value[]
-           | select(.name | startswith("iPhone"))] | last | .udid // empty')
-        [ -n "$udid" ] || { echo "::error::No iPhone simulator with iOS 27"; exit 1; }
+           | select(.name | startswith("iPhone"))
+           | select(.name | test("Duo|Fold") | not)] as $phones
+          | ([ $phones[] | select(.name == "iPhone 18 Pro Max") ] + [ $phones[] | select(.name | test("Pro Max")) ] + $phones)
+          | first | .udid // empty')
+        [ -n "$udid" ] || { echo "::error::No non-foldable iPhone simulator with iOS 27"; exit 1; }
         xcrun simctl list devices available | grep "$udid"
         echo "DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"

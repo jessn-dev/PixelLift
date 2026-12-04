@@ -96,15 +96,20 @@ struct PlatePanel: View {
     private func stepper(_ plate: Decimal, right: Bool) -> some View {
         let n = load.count(of: plate, right: right)
         let label = "\(Weight(value: plate, unit: unit).display) \(right ? "right" : (load.isIndependent ? "left" : "each side"))"
+        // `.contentShape(.rect)`: with the plain style only drawn pixels take
+        // taps, and the minus glyph is under 2 pt tall, so "−" seemed dead on
+        // the phone (TestFlight feedback, build 12, 2026-12-02).
         return HStack(spacing: 0) {
             Button { load.set(plate, count: max(0, n - 1), right: right) } label: {
-                Image(systemName: "minus").frame(width: 36, height: 32)
+                Image(systemName: "minus").frame(width: 36, height: 32).contentShape(.rect)
             }
             .disabled(n == 0)
+            .accessibilityIdentifier("plateMinus")
             Text("\(n)").font(.body.monospacedDigit().weight(.semibold)).frame(minWidth: 28)
             Button { load.set(plate, count: n + 1, right: right) } label: {
-                Image(systemName: "plus").frame(width: 36, height: 32)
+                Image(systemName: "plus").frame(width: 36, height: 32).contentShape(.rect)
             }
+            .accessibilityIdentifier("platePlus")
         }
         .buttonStyle(.plain)
         .background(Theme.raised, in: Capsule())
