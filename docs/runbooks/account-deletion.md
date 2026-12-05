@@ -10,7 +10,7 @@ What happens when a lifter deletes their account:
 
 The diary on the phone stays. Without the Apple key, steps 2 and 3 still delete everything, but Apple's grant stays: the reply says `apple_revoked: false`, and the app tells the lifter to remove PixelLift under Settings › their name › Sign in with Apple. Apple review expects revocation to work, so set up the key before the first reviewed build.
 
-**When:** at the public beta release (JBN-decision 2026-12-02), together with publishing the privacy policy on GitHub Pages once the repository is public.
+**When:** the route itself is deployed since 2026-12-05T01:10Z (JBN-decision 2026-12-04, option A), without the key, so deletion works and Apple's grant stays. The key (steps 1 to 3) and the test (step 4) wait for the public beta release (JBN-decision 2026-12-02), together with publishing the privacy policy on GitHub Pages.
 
 Cost: $0.00. An SSM standard parameter is free, and the calls to Apple cost nothing.
 
