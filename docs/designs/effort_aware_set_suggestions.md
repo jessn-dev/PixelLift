@@ -58,9 +58,9 @@ That's why the release is phased:
 
 ## Non-Goals
 
-*   **Suggesting a lighter weight.** Need A wasn't reported (Q3). Revisit it if the v0 data shows sets above RPE 9.5 on later sets.
+*   **Suggesting a lighter weight.** Need A wasn't reported (Q3). Revisit it if the v0 data shows sets above RPE 9.5 on later sets. *Superseded where the lifter turns on a deload in a progression rule ([automated_progression.md](./automated_progression.md) Q5, JBN-decision 2026-12-04; not built).*
 *   **Weighted history over 3-5 sessions, and comparability checks.** v1 uses last time only (Q10). The app keys history by exercise name and doesn't record variation, equipment or warm-up flags.
-*   **Equipment increments as settings.** One fixed step: 5 lb or 2.5 kg (Q5).
+*   **Equipment increments as settings.** One fixed step: 5 lb or 2.5 kg (Q5). *Superseded for exercises with a progression rule, which has its own step ([automated_progression.md](./automated_progression.md) Q4, JBN-decision 2026-12-04; not built).*
 *   **RIR as a stored value.** RIR is help text only: "RPE 8 ≈ 2 reps left" (Q12).
 *   **Half-step RPE or RPE below 6** (Q14).
 *   **Manual "recalculate", stored suggestion snapshots, algorithm versions, feedback records, a working-plan entity.** The suggestion is a pure function of the diary, so any past suggestion can be recomputed (Q6).

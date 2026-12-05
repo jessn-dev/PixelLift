@@ -1,7 +1,7 @@
 # Automated Progression Rules
 
 *   **Author:** Jesse Ngolab
-*   **Status:** Proposed. Nothing here is decided except the request itself: JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
+*   **Status:** **Decided** (JBN-decisions 2026-12-04): Q1 B (RPE required), Q2 to Q6 A, and the five rules in "Decisions". One detail is **Open**: whether a workout with a pain flag counts toward the deload streak. Not built: building waits for the M7 check on 2027-01-01 (Q6 A). JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
 *   **Date:** 2026-12-04
 *   **Builds on:**
     *   [Effort-Aware Set Suggestions](./effort_aware_set_suggestions.md): the heavier pre-fill (§5), the pain flag (§6), readiness (§4). Built and live.
@@ -18,7 +18,28 @@ Today PixelLift suggests one step heavier (5 lb or 2.5 kg) for set 1 of an exerc
 
 This design lets the lifter choose a progression rule per exercise in a program. The rule says when the weight goes up, by how much, and when it comes down. The reference app offers three rule types (linear, top set, rep total), an optional deload ("drop 10% after 3 failed workouts in a row"), a preview, and a way to skip the change during a workout.
 
-This document separates what is already built, what is proposed, and what you need to decide. It ends with open questions; none is answered yet.
+JBN answered every question on 2026-12-04. The rule's result is a pre-fill that needs an RPE on every set (like Heavier v1), the program never changes, rules are kept in the diary, each rule has its own step, and a deload is optional and off by default.
+
+## Decisions (JBN, 2026-12-04)
+
+| Question | Decision |
+| :--- | :--- |
+| Q1. Up without RPE? | **B. RPE required, as Heavier v1.** A missing RPE is not evidence of an easy workout: no increase. |
+| Q2. Program or pre-fill? | **A. Pre-fill only.** The imported program never changes. |
+| Q3. Where is a rule kept? | **A. A diary event per program and exercise name.** It survives restarts, backup and restore, a new imported version, and a new iPhone. |
+| Q4. Step per exercise? | **A. A step per rule**, default 5 lb or 2.5 kg, any multiple of 0.5. |
+| Q5. Deload? | **A. Optional per rule, off by default.** 10% after 3 missed targets in a row; both settable. |
+| Q6. When to build? | **A. After the M7 check, 2027-01-01.** |
+
+**Rules that come with these decisions (JBN, 2026-12-04):**
+
+1.  **Progression respects autoregulation.** Pain, Low readiness and an RPE above the limit each stop an increase.
+2.  **A missing RPE means no increase.** The effort check never assumes a set was easy.
+3.  **A deload is a suggestion.** It pre-fills like any other result and never changes the program.
+4.  **A workout started with Low readiness is not a miss.** It doesn't count toward the deload streak, so a bad day isn't punished.
+5.  **Pain comes before progression.** A pain flag stops an increase (as Heavier v1 today).
+
+**Open:** does a workout with a pain flag count toward the deload streak, or is it left out like Low readiness?
 
 ## The Problem
 
@@ -51,7 +72,7 @@ This document separates what is already built, what is proposed, and what you ne
 | Program weights | core grammar, `@ 100 kg` (JBN-decision 2026-12-02) | The program's weight pre-fills the first time the lift is logged (`WeightSource.program`). |
 | Write a program | `Features/Import/ProgramWriterView.swift` (2026-12-04, option B) | A form that writes program text, including one weight per exercise. |
 
-## Proposed design
+## Design (Decided 2026-12-04)
 
 ### The rule types
 
@@ -64,9 +85,11 @@ Each rule reads last time's working sets of the exercise (the same "last time" a
 | **Rep total** | The reps of all working sets add up to at least a total the lifter sets | Total 28: 10, 9, 9 = 28 → 102.5 kg |
 | **None** | Never; Heavier v1 still applies | as today |
 
-**Deload (optional, any rule):** after N workouts in a row with no "up" and at least one set below the bottom of the range, suggest the last weight minus a share (default 10%, N = 3), rounded down to the step. This is the first "go lighter" behaviour, so it supersedes an effort-design non-goal (see Q5).
+**Deload (optional, any rule):** after N workouts in a row with no "up" and at least one set below the bottom of the range (a workout started with Low readiness doesn't count), suggest the last weight minus a share (default 10%, N = 3), rounded down to the step. This is the first "go lighter" behaviour, so it supersedes an effort-design non-goal (see Q5).
 
 **Step:** default 5 lb or 2.5 kg (today's fixed step). Per-exercise steps would supersede the effort-design non-goal "Equipment increments as settings" (see Q4).
+
+**Effort check (Q1 B):** a rule goes up only when every working set it reads has an RPE at or below the limit: 8, or the top of the program's target RPE, as Heavier v1. A missing RPE, a pain flag, or Low readiness today means no increase.
 
 ### What the lifter sees
 
@@ -78,11 +101,13 @@ Each rule reads last time's working sets of the exercise (the same "last time" a
 
 When an exercise has a rule, the rule replaces Heavier v1 for that exercise. Pain and Low readiness still turn an "up" into "same" (P5). With no rule, Heavier v1 runs unchanged.
 
-## Open Questions
+## Questions (answered 2026-12-04)
 
-All are open. Each has a scenario and options; the recommended option is listed first, but none is decided.
+Each question keeps its scenario and options for the record. JBN's answer is under each heading.
 
 ### Q1. May a rule go up without RPE?
+
+**Decided (JBN-decision 2026-12-04): B.** RPE required, as Heavier v1. This keeps the effort design's rejection of double progression without RPE.
 
 The effort design rejected "double progression without RPE" as an alternative: "Ignores how hard the sets were. A grinding top-rep set would trigger the same jump as an easy one." The reference app's Linear rule is that rule.
 
@@ -96,6 +121,8 @@ The effort design rejected "double progression without RPE" as an alternative: "
 
 ### Q2. Does the rule change the program, or only the pre-fill?
 
+**Decided (JBN-decision 2026-12-04): A.** Pre-fill only.
+
 The reference app writes the new numbers into the template when the workout finishes. PixelLift's program decision is Locked: editing means importing a new version, and versions are kept.
 
 *Scenario:* 12 weeks of 3 workouts a week, 5 exercises with rules.
@@ -107,6 +134,8 @@ The reference app writes the new numbers into the template when the workout fini
 
 ### Q3. Where is the rule kept?
 
+**Decided (JBN-decision 2026-12-04): A.** A diary event per program and exercise name.
+
 *Scenario:* the lifter sets "Linear, 2.5 kg" on squat, then imports an updated spreadsheet as a new version.
 
 | Option | After the new import | Cost |
@@ -117,6 +146,8 @@ The reference app writes the new numbers into the template when the workout fini
 
 ### Q4. Per-exercise step?
 
+**Decided (JBN-decision 2026-12-04): A.** A step per rule. This supersedes the effort-design non-goal "Equipment increments as settings" for exercises with a rule.
+
 *Scenario:* curls at 12.5 kg; the fixed 2.5 kg step is a 20% jump.
 
 | Option | Effect |
@@ -126,6 +157,8 @@ The reference app writes the new numbers into the template when the workout fini
 
 ### Q5. Deload?
 
+**Decided (JBN-decision 2026-12-04): A.** Optional per rule, off by default, with the safeguards in "Decisions". This supersedes the effort-design non-goal "Suggesting a lighter weight" where the lifter turns a deload on.
+
 *Scenario:* squat at 140 kg, three workouts in a row at 5, 4, 3 against 3 × 5.
 
 | Option | Fourth workout | Effect |
@@ -134,6 +167,8 @@ The reference app writes the new numbers into the template when the workout fini
 | B. No deload | 140 kg | Keeps the non-goal. |
 
 ### Q6. When to build?
+
+**Decided (JBN-decision 2026-12-04): A.** After the M7 check, 2027-01-01.
 
 | Option | Effect |
 | :--- | :--- |
