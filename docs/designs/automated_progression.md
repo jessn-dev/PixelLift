@@ -1,7 +1,7 @@
 # Automated Progression Rules
 
 *   **Author:** Jesse Ngolab
-*   **Status:** **Decided** (JBN-decisions 2026-12-04): Q1 B (RPE required), Q2 to Q6 A, and the five rules in "Decisions". One detail is **Open**: whether a workout with a pain flag counts toward the deload streak. Not built: building waits for the M7 check on 2027-01-01 (Q6 A). JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
+*   **Status:** **Decided** (JBN-decisions 2026-12-04): Q1 B (RPE required), Q2 to Q6 A, and the six rules in "Decisions". The pain-flag rule for the deload streak is Decided too (rule 6). Not built: building waits for the M7 check on 2027-01-01 (Q6 A). JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
 *   **Date:** 2026-12-04
 *   **Builds on:**
     *   [Effort-Aware Set Suggestions](./effort_aware_set_suggestions.md): the heavier pre-fill (§5), the pain flag (§6), readiness (§4). Built and live.
@@ -39,7 +39,15 @@ JBN answered every question on 2026-12-04. The rule's result is a pre-fill that 
 4.  **A workout started with Low readiness is not a miss.** It doesn't count toward the deload streak, so a bad day isn't punished.
 5.  **Pain comes before progression.** A pain flag stops an increase (as Heavier v1 today).
 
-**Open:** does a workout with a pain flag count toward the deload streak, or is it left out like Low readiness?
+6.  **A pain-flagged workout is left out of the deload streak** (JBN-decision 2026-12-04). It neither adds a miss nor resets the streak, and it isn't judged for progression; the pain rules apply on their own. The streak counts consecutive eligible workouts without a pain flag.
+
+    | Workout | Result | Deload streak |
+    | :--- | :--- | :--- |
+    | 1 | Missed target | 1 |
+    | 2 | Missed target | 2 |
+    | 3 | Pain flagged | 2 |
+    | 4 | Missed target | 3 |
+    | 5 | | Deload suggested |
 
 ## The Problem
 
@@ -85,7 +93,7 @@ Each rule reads last time's working sets of the exercise (the same "last time" a
 | **Rep total** | The reps of all working sets add up to at least a total the lifter sets | Total 28: 10, 9, 9 = 28 → 102.5 kg |
 | **None** | Never; Heavier v1 still applies | as today |
 
-**Deload (optional, any rule):** after N workouts in a row with no "up" and at least one set below the bottom of the range (a workout started with Low readiness doesn't count), suggest the last weight minus a share (default 10%, N = 3), rounded down to the step. This is the first "go lighter" behaviour, so it supersedes an effort-design non-goal (see Q5).
+**Deload (optional, any rule):** after N workouts in a row with no "up" and at least one set below the bottom of the range (a workout started with Low readiness doesn't count; a workout with a pain flag on the exercise neither counts nor resets the streak), suggest the last weight minus a share (default 10%, N = 3), rounded down to the step. This is the first "go lighter" behaviour, so it supersedes an effort-design non-goal (see Q5).
 
 **Step:** default 5 lb or 2.5 kg (today's fixed step). Per-exercise steps would supersede the effort-design non-goal "Equipment increments as settings" (see Q4).
 
