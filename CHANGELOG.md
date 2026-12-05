@@ -11,6 +11,201 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-04
 
+#### Released: TestFlight build 17 (version 1.0, commit `ae93e0d`)
+
+* Uploaded by `release.yml` run #17 (2026-12-05T05:13Z) on the GitHub-hosted `xcode-27` runner.
+* Contains PR #65: the "Write a program" form (option B) and the fix for its Link tab; the automated progression design (Proposed, no code).
+* **The M7 gate does not restart.** The nine confirmed writer files have the same checksums as in build 16; only `ImportTextView.swift`, `WorkoutAppApp.swift` and the new form, draft and test files changed. The gate still runs from build 16 and can pass from 2026-12-19.
+* E6 checksum inventory for this build:
+
+#### TestFlight build 17 (2026-12-05T05:13Z)
+
+Write a program: a form with days, exercises and one row per set (Programs › New program › Write your own)
+
+Confirmed writer/builder files (`store.append(`, `store.restore(`, `store.rebuild(`):
+
+* `ios/WorkoutApp/WorkoutApp/Features/History/HistoryView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Home/HomeView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Program/ProgramDetailView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Program/ProgramsView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Review/ReviewView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Session/GuidedSetView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Settings/DebugFixtureLoader.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/Settings/SettingsView.swift`
+* `ios/WorkoutApp/WorkoutApp/Features/SignIn/AccountSwitch.swift`
+
+<details><summary>Checksum inventory</summary>
+
+```text
+d9dcbaaa6069b33287bdd1a5cca782e2c16f466b49600f478ac456a31912431d  Cargo.lock
+24b8a6bcf4632801398aeeb1c6389e022a5a9f1e650e101dd43f9dfe3619aedf  Cargo.toml
+c25105876a89b85b02dc6d721191af946f8c085219c68d5b1905aa2677b4f2fe  core/src/assemble.rs
+407deeef3a675815520b902fad5685852aec6b79c645f73d8ac9775e58568b98  core/src/codec.rs
+bf374ca5320bbcf15a52ccd5a4d8a51250e4b51c76ca265a003305bd05a7e832  core/src/diagnostics.rs
+96a0fb4c067d2dc4ff8d8d744961b9e33b84a281d98c2290962b2244bd7b2b22  core/src/error.rs
+4b119b11020467dc05872e458023cc1cbf034670be4303c13f1d109d1cf93d09  core/src/grammar/canonical.rs
+8f0b0a01d50f5c867ebb6bd1986fa2b1b50c44fb7d389431392ac4a971c727d6  core/src/grammar/exercise.rs
+a93ca930c77d52c30bb9fe2ee54313c84bda34ea91182f5cf73cbc45e873d30e  core/src/grammar/mod.rs
+0a25bea4eb0d093a38edd90074dcf7da7d230e5de0035f5ab32551f25628241f  core/src/grammar/prescription.rs
+3e087ba8f52f1b5ae25097ffd13459a5bf11c38b2b32beee3aec58b7b597e8cf  core/src/grid.rs
+fb6cf27531ca3f0e371ef335625c08c3c039f8fb8247a4b239b4e2c4cc8ba78a  core/src/lib.rs
+703ffa888ac69127a334c3dba038c859fe0a4e56894259917ce1b13d5bded26e  core/src/model.rs
+82549467febad4be5c656eb628b63c48cc28aa6a243b39a99475297586cf4b78  core/src/preview.rs
+08c84ce4483406bd518b105f1d9688f8e9fdad00099e0bc5a05bc4f712b204b4  core/src/reader/mod.rs
+b48f5935b6297757725d43c9216a3ed659bccc1619f255465e3a22ab9fc3c3e7  core/src/reader/ocr.rs
+459049c5207b4040abbbc2b2c2c61d7423c19fa4802f5fde5d2a7f1f4dbdf2d9  core/src/reader/text.rs
+c4cef231cc9f6e2bbb0f90c9ee1bf7b562cb0a53ed39336a0bc32c041376ee8e  core/src/recognize/fallback.rs
+e6ae9a0f272af87076c6a1bbcbb3b07b4b36d13cd15b545eb185b99d64837cc9  core/src/recognize/header_table.rs
+b3ca8a22082884aaae174cfc0f237d908d33ff8b4769a67695de0aa8ac1326aa  core/src/recognize/mod.rs
+7a15bae0ddd3d3de547933b0dde2aff9e4ba676bf9e764226d7d38757f889b1b  core/src/recognize/packed_day_rows.rs
+e348f66f4d96583ac00e085026767052fa44911571c6d056181ec6122d92cfc8  core/src/report.rs
+e99aa51f52caa47dfd96de451a84bb44fe36f9e74e4415f3d32afb9f266d19e7  core/src/rewrite.rs
+a24088c90c3985f3e76a5070247135a207a3bab3b78b70ef058256ce4421e0f2  core/src/sheet_score.rs
+82896b200911de64a4e609c295ae28b5e4ffabe749f1ac793edad91ba34584ee  core/tests/codec.rs
+9a4c343d743dd276130c31b41afdfa053b2230112f728051d544078ea962ee26  core/tests/common/mod.rs
+23a90720350aaa1cc9206f7074975eb1a2249299fe9c27b35022f097ddbd329d  core/tests/csv_import.rs
+632ad3ac4be020878e8868a3ca0aab183e9399609213d4a31916d037c9e9c32e  core/tests/limits.rs
+7e0d10422596bf65237ad3f8b15b010d0e3ebd86b4c346988eaa04423141bf6d  core/tests/packed_day_rows.rs
+3d445a81eeba566ccaee342423c73abe74945128cf63f0244bfbb05c39038749  core/tests/personal_xlsx.rs
+484c8f6cd4e397d1c767b73c3bf7ea0cdc6d733a92381c5f7c0993c9489242d7  core/tests/text_lines.rs
+ca65809d13946b3709554474eab6861fc29b9f4597030995a835adac8ad22922  ffi/src/bin/uniffi-bindgen.rs
+8dc215b7bd3fa87d1b54edf982313dc646f049a3973717b945ee348a3ed70427  ffi/src/lib.rs
+3a9beb27a023bcb0a6e23f793c4ed0127fdc6b30ef1abc300ef8b2968a83897e  ffi/src/types.rs
+f007b5d4a891a5da675afbae2910336e2a6bc022d808b7befec4b923f66d1ab9  ios/WorkoutApp/PixelLiftShare/ShareViewController.swift
+d5d7ca7a8f8ddfbc4f2c6945f88aad68ee56f4d322d0af25f6e8c340330ba33f  ios/WorkoutApp/WorkoutApp/Backup/AccountDeletion.swift
+b84033ac97e28aeb6dfd885b5a97716a115cfd75f2ccc0bc2514a3d8c1d6b91f  ios/WorkoutApp/WorkoutApp/Backup/Auth/AppAuth.swift
+1bb31ca23cac14439c4624c841fdb1d7d42a720d3e338b9d16c404dd30e5b1b2  ios/WorkoutApp/WorkoutApp/Backup/Auth/AuthState.swift
+f27db82a527429f542e882b1e0ad5fa348043a7a7b96ad7fdb344e4a0d6c3a1d  ios/WorkoutApp/WorkoutApp/Backup/Auth/CognitoAuthClient.swift
+a5c6a932db8330a6cb722f336c930f7a4bf63e2fa56e0c7dace0a9ccb619b55e  ios/WorkoutApp/WorkoutApp/Backup/Auth/CognitoSession.swift
+29ea2db10573f345d5b67145226033ed62a321dd9d84015e4df2ba52126feaa0  ios/WorkoutApp/WorkoutApp/Backup/BackupClient.swift
+f3989ceb58f336173bd265366d1f452b8a875fa07daa4088541e5083432914b4  ios/WorkoutApp/WorkoutApp/Backup/BackupController.swift
+83012988fe03fc3de44f08dfea51e7027ab10853eba47fda6a8ed7e3c8941aeb  ios/WorkoutApp/WorkoutApp/Backup/BackupEngine.swift
+0a980a8f7a4a658deeee1f8e6f43a7c339498a17af0973fc2f6e82e7514dec4d  ios/WorkoutApp/WorkoutApp/Backup/BackupStateFile.swift
+4fa13ad509e934998503863921c9339bda30e1b21622dd4da703901cfeadd44f  ios/WorkoutApp/WorkoutApp/Backup/BackupStatus.swift
+6799bda3e94d5152e432c2585ccde1d19cb57012e64fcb9030fecc7c1c6da296  ios/WorkoutApp/WorkoutApp/Backup/BackupWire.swift
+b8b8235f1ae0d9ffbebf8fd581da119a4563ac5bff2e312f904a0915274fc56f  ios/WorkoutApp/WorkoutApp/Backup/DeviceID.swift
+8ce0a627a6074d5a44949dfa1cb5d449e3c19b489bc4c688a69965dbdf6ec866  ios/WorkoutApp/WorkoutApp/Backup/RestorePlanner.swift
+913a452d413d9ea2b2103f6bec2673ee4b245224582544b8f3477f964616b378  ios/WorkoutApp/WorkoutApp/Backup/SigV4Signer.swift
+aa1511df725bb758d72c7465f9bc7a897f17b636f677709c0e5a56721db0a0b4  ios/WorkoutApp/WorkoutApp/Backup/TakeOver.swift
+ef165576cff9bb9dbeba9c50f6557dfc85370568cfdc3312d7b07b466a7b7664  ios/WorkoutApp/WorkoutApp/Core/CoreBridge.swift
+06d2a217e53fb2a5cc6d44550d6868fa55351f8ef139d158b92ecc6c41b77513  ios/WorkoutApp/WorkoutApp/Domain/DayLabel.swift
+1da84025c07ebda7513c10c5425a7bb127c83b5848e186b92a514b5ac909933f  ios/WorkoutApp/WorkoutApp/Domain/DiaryFile.swift
+50a46d3403de141299c4ab9e5f2a98bc3fa19ee789fee267ce07e0b79da1c07c  ios/WorkoutApp/WorkoutApp/Domain/DraftBook.swift
+b7e299b6e48996e9178db99ef10891fa72f55fd4e8af4183550dea2f44d61714  ios/WorkoutApp/WorkoutApp/Domain/Greeting.swift
+f2f6d5d9a5899758bee62120f196d56498b3081606e31713f77a9a366dd1e512  ios/WorkoutApp/WorkoutApp/Domain/HeavierSuggestion.swift
+a4f73b6191bbaf73d4fd085332601624abe04f35a7daaae9fffabe5b3a80655b  ios/WorkoutApp/WorkoutApp/Domain/HomeFocus.swift
+388bcbe7beb0b5912095eff251899590ca0d17aced01b232a78b6a5acd4c0127  ios/WorkoutApp/WorkoutApp/Domain/PersonalRecords.swift
+dcccf78392069e2a907271044cc31871e5cb971a1ea45a73c9b70b2f8bc9c72c  ios/WorkoutApp/WorkoutApp/Domain/PickMemory.swift
+ab70047e2b3a52ccd7309e48094c9e32cad08bfee67522eda39935cf0cfe7bff  ios/WorkoutApp/WorkoutApp/Domain/Plates.swift
+cc2dbb763d8f4b7fe7dac7821a8bdb70280cf33c430e7c26ced0a1e2d61376c1  ios/WorkoutApp/WorkoutApp/Domain/ProgramDraft.swift
+99baff691d9fcdab23425648b10fe4a94f4b0209bfdcfa11b10e48a11a9298fb  ios/WorkoutApp/WorkoutApp/Domain/ProgramTemplates.swift
+44a12179dcea55dab8124fe869573cbaf40e6faa17ca54d135dc7d45fc0211cc  ios/WorkoutApp/WorkoutApp/Domain/RecentExercises.swift
+93771e5b01f099eb26a11ec21f365bec12485173b74f49fb9989e55f5d1ff324  ios/WorkoutApp/WorkoutApp/Domain/RepsLeft.swift
+54537d864863a2324433f422a88712b3e88619b51884b6af63cbbabd45d7832b  ios/WorkoutApp/WorkoutApp/Domain/ReviewRows.swift
+cfd52e01088206d90865ab77aff359ae4aabfeba42e4ac1b06089910d0bea266  ios/WorkoutApp/WorkoutApp/Domain/Rotation.swift
+201b8bd1ca1395e3d78baad7b3af62f8f01768c32845e039cd461239e960fbb1  ios/WorkoutApp/WorkoutApp/Domain/SetProgress.swift
+ee2277494f996ed0c52f97caf68d11c0836bbff1caea019f292d739b29869175  ios/WorkoutApp/WorkoutApp/Domain/SetSequence.swift
+f48e8cfc759dc5e403756e2ab9a9db395c912b7c303ad7cbd1b09581de2451ec  ios/WorkoutApp/WorkoutApp/Domain/Strength.swift
+7587baba7514c62e92108ae40f00096b0e2b78080d27b892efac0021354507f8  ios/WorkoutApp/WorkoutApp/Domain/UndoHold.swift
+0a8d2af55c5f07c8436faae6cd6e361d57812bb29d571bc3e2f009c34896bb7a  ios/WorkoutApp/WorkoutApp/Domain/Units.swift
+b08069f5e0f7cc8de776785056e31dc7c383605b8082678d34b97190e0590d8f  ios/WorkoutApp/WorkoutApp/Domain/WeekStats.swift
+8abb2e1d25ec2b37e9d783c2226e799c17f2f7e15a6f63cb1be588e7e498324f  ios/WorkoutApp/WorkoutApp/Domain/XPPreview.swift
+8f1f927da1f3750bf47079cfdcf4fd4fbcd7339a4c95907377d89bb450d09be0  ios/WorkoutApp/WorkoutApp/Features/Diagnostics/DiagnosticsExport.swift
+d69dd0188966a059b20114fec929edb057072714ddaeed488f656a972845fc8c  ios/WorkoutApp/WorkoutApp/Features/History/ExerciseRecordsView.swift
+bea42b178e30dabf31fe530b94b071a5f1366678ba4e006cf6490ffd61fe78da  ios/WorkoutApp/WorkoutApp/Features/History/HistoryView.swift
+c6e7e6193917d93a1b1cb3eadff6c04a6b30d7d7b5d70f77a2772e6b99a65532  ios/WorkoutApp/WorkoutApp/Features/History/TrainingCalendar.swift
+806fad4ae59f6b5851d77e886fa167993266115e12543a32f66d59cfadc75f29  ios/WorkoutApp/WorkoutApp/Features/Home/HomeView.swift
+f691733c323284376c3a34795cf35b81da38163a3fb9a253a2061046ea7668ea  ios/WorkoutApp/WorkoutApp/Features/Home/RootView.swift
+58d5e38af545249f2a26ed884be4aaa11616a78dd89dfe4e75811f41ec024f35  ios/WorkoutApp/WorkoutApp/Features/Home/StartActionsSheet.swift
+c7ab13189a5d6fc6c23049dcc644e80e12a19aecdaff0c23c63cfe5bbd0ef9a5  ios/WorkoutApp/WorkoutApp/Features/Import/ImportFlow.swift
+73d296fd412ce143044aceddbb70079b1a3b8d559389abec8b6744e1b51ca815  ios/WorkoutApp/WorkoutApp/Features/Import/ImportTextView.swift
+d76d19b97c19419c5d845b4d549f2958c1bc32f7e6b8206ca440d250ceb1fed2  ios/WorkoutApp/WorkoutApp/Features/Import/ProgramWriterView.swift
+90b8785be103851ab24c02f2d5fa7bc48ad90e84434670e7d48766b748524cd0  ios/WorkoutApp/WorkoutApp/Features/Import/SharedInbox.swift
+11835ca1a41d2e3494568bf10b171001e0e07d56da248b82d9918773ba17b357  ios/WorkoutApp/WorkoutApp/Features/Import/TextExtractor.swift
+6958e7554b9c733f6b75c11c6b4ad48f4bdc44d8b93da7615fbf526229e50242  ios/WorkoutApp/WorkoutApp/Features/Profile/BackupCard.swift
+756c5131438f4b817f3778a5f6d979142a1a7aa5d59f7d1f1f41ed803d11b759  ios/WorkoutApp/WorkoutApp/Features/Profile/ProfileView.swift
+8b50fad43ac2442be16d61bbf4b98dab3c7bcfac4857c728359d767fdb2c7705  ios/WorkoutApp/WorkoutApp/Features/Program/ProgramDetailView.swift
+6d4d544df81e553e80823d425a64a52975416dd93e491ae545e25d40e902bb90  ios/WorkoutApp/WorkoutApp/Features/Program/ProgramsView.swift
+2afab9c7898c2cbabf5b538652d6c3b71a62005764dd1b8e9c35ef7b05775696  ios/WorkoutApp/WorkoutApp/Features/Review/ReviewView.swift
+08d757f2f5c3210917a4861f65904a36dec87e913d71053a170fdef683600194  ios/WorkoutApp/WorkoutApp/Features/Review/RowEditorView.swift
+dcbe43c206fd53a2e9bd6e47cc6f55f79383005ba39655e554f42ede6b744c70  ios/WorkoutApp/WorkoutApp/Features/Review/VersionSwitchView.swift
+0e275d101e095350582bf49299749a3e7fcdf0ebf7cccb081b223f3b725b96a8  ios/WorkoutApp/WorkoutApp/Features/Session/AddActivityView.swift
+74686e580098e7e992657256ade7ae7f836bb428b6fa8d7b47fe3b6eb6fff688  ios/WorkoutApp/WorkoutApp/Features/Session/AddExerciseView.swift
+e58de0398574e77cefb2af6b1394d36732d9c098d5e920ba13d76d99f416a3d6  ios/WorkoutApp/WorkoutApp/Features/Session/GuidedSetView.swift
+8604329068c0632b964afb8a7194ffe18eb299287b646bdc7fb135e53bb0efb2  ios/WorkoutApp/WorkoutApp/Features/Session/PlatePanel.swift
+763eb20b4c08bf4f5ca3860ead37d9081c05ae4951d911c0f83765a6c664e5cb  ios/WorkoutApp/WorkoutApp/Features/Session/SessionListView.swift
+345b29233fc18ffbf94a65a424da641bfc66d15652a3fd01d21ebdbf4b76fa1f  ios/WorkoutApp/WorkoutApp/Features/Session/WorkoutCompleteView.swift
+ec07c087321b31785b79a76b8eadd54d400d29ca04ac98d3b38ce7767bbfbe2c  ios/WorkoutApp/WorkoutApp/Features/Settings/DebugFixtureLoader.swift
+659b64bc1e4d6b45d1e153ae5e1c34e82c99447146d3e825a44f082b47c20d02  ios/WorkoutApp/WorkoutApp/Features/Settings/DeleteAccountButton.swift
+729d4e02f35bcef844e2bcc91300a0f214630fdd9bef664a90e578496d73da0d  ios/WorkoutApp/WorkoutApp/Features/Settings/PrivacyView.swift
+98a81d0c96eb415413b647daa85aee0bec865bdd56cb56d85be946aeee5b3844  ios/WorkoutApp/WorkoutApp/Features/Settings/SettingsView.swift
+11c3af62a75115314d302b6b4f1bdc18f2c83a1a75740d874b5da27728b44714  ios/WorkoutApp/WorkoutApp/Features/SignIn/AccountSwitch.swift
+cecd41b220484587b9ed510ce81a5dc9fa747f9e2c2215d59c44799ee56bca95  ios/WorkoutApp/WorkoutApp/Features/SignIn/LaunchGate.swift
+23890fa28f77b5aa8ea53aadf7e7166a878bc0576f6c3ee0ccceb2e3d2ce6e92  ios/WorkoutApp/WorkoutApp/Features/SignIn/PixelWordmark.swift
+bcf2f3ea507c2d4bb9d1a2f72179538f2af8f887cc0ff6ee2a52c17ecf271543  ios/WorkoutApp/WorkoutApp/Features/SignIn/SignInGate.swift
+a7b564db116ec7ea819fc62e5c78c2d3c27ba35814ade3e9b246451d185b6921  ios/WorkoutApp/WorkoutApp/Features/SignIn/SignInView.swift
+1bb6c97624adb8dbf0129cc9725af1c851969788b498f2f8f119dcdf9ae925c7  ios/WorkoutApp/WorkoutApp/Storage/DiaryCheck.swift
+f2efab3b3cf894c0478b89353d357a3dbab40aed235d5f9de90401f4cf0f99cf  ios/WorkoutApp/WorkoutApp/Storage/EventStore.swift
+82180104f5b49724f683e0e6c5de6c33f4571b3ec8528190479548b88947ed29  ios/WorkoutApp/WorkoutApp/Storage/Events.swift
+bd11d69ca90e6ab7f50b0b3ef668611305376e3490041010a801ac1d5566936b  ios/WorkoutApp/WorkoutApp/Storage/ImportDraftStore.swift
+1a60b50678f51f2b087d1bbc5c1c6570d49f7d24203d2969b2bbebbf39d967b4  ios/WorkoutApp/WorkoutApp/Storage/ImportInbox.swift
+59424d90a66f844730476dae84d9194b572e359a4fd9dfde1689af53a2e2480e  ios/WorkoutApp/WorkoutApp/Storage/JSON.swift
+e47d614b4eb189e220d12888abd59a97c1bce7f2499e8d93e43f573683d2ffa0  ios/WorkoutApp/WorkoutApp/Storage/Models.swift
+8c3feda45b704d4db4ef6091f7c6dec08e3640376d2f956851112bb952a70d65  ios/WorkoutApp/WorkoutApp/Storage/Projector.swift
+f09e4e82d02d11a60f225183c9b3dcf182853e350b7f0d4fc3439a8f9174f48d  ios/WorkoutApp/WorkoutApp/Storage/Schema.swift
+7617b0c4aa2af37f1c51b937290eb4c9e95b8c0e159eeb2b6d3773d26b8d6001  ios/WorkoutApp/WorkoutApp/Support/DiaryCheckStatus.swift
+6275a65c5c73bc161572cff15a8d325ddb7cc75dd51ad8975151dd50e940d2cc  ios/WorkoutApp/WorkoutApp/Support/Log.swift
+dc5d9a87368f0abe58b919d7badab2f2537448c0e2243f6de4d9f1162489b0f9  ios/WorkoutApp/WorkoutApp/Support/Theme.swift
+2c9be0cb02221f409550c2a386cbfffd86d54e14cf2a3a0d29e86d4a261b54bc  ios/WorkoutApp/WorkoutApp/WorkoutAppApp.swift
+89d6afbdec1a4c46baaf799450d5fa71320803c8bfff2e628282c6b92ce4b247  ios/WorkoutApp/WorkoutAppTests/Backup/AccountDeletionTests.swift
+38de2b56d6ed78c9d4ba9ff877f497fd8fdc51e860bc72bb53c3a18c59160d3a  ios/WorkoutApp/WorkoutAppTests/Backup/BackupControllerTests.swift
+3735bb2c1b946535501c5e64c7c01fd4a318353020f6eaf708837d6fbe4b4c9b  ios/WorkoutApp/WorkoutAppTests/Backup/BackupTestSupport.swift
+f53dc8ee993888dfcfa58fe3180e7c2b07e8fb3d69ebd55d9f8cdd81cdc036dd  ios/WorkoutApp/WorkoutAppTests/Backup/BackupTests.swift
+e1aad01da93bbde10e9d31480a86ca61bafee33285ec9bed4f7b58b43fb36674  ios/WorkoutApp/WorkoutAppTests/Backup/CognitoAuthTests.swift
+8938512ea61bd550a72f138c4b6af11fe8b7bd9c01c3ce4fbe114b43b47bb22d  ios/WorkoutApp/WorkoutAppTests/Backup/OneActivePhoneTests.swift
+30bba22833e8176e818d0c020bead658017d45fab8549c497a8b981453265a29  ios/WorkoutApp/WorkoutAppTests/Core/CoreBridgeTests.swift
+c67a3b1a0642ba7cfffc6128d24b28b3e34818d2b00dee8e57d60da32f93d479  ios/WorkoutApp/WorkoutAppTests/Domain/DiaryFileTests.swift
+797c778dd5a36bc30ccc0c07a326f842cd19db77b06b749a35991ea7660d15b7  ios/WorkoutApp/WorkoutAppTests/Domain/GreetingTests.swift
+10d513765734a664583e73a255087e72a20ad0e5c2c1b02f446a8531e4c8df55  ios/WorkoutApp/WorkoutAppTests/Domain/HeavierSuggestionTests.swift
+9da6f9cd22b6730ee1deeb3c657d683373caeef12abb23e849dacf1d7f815682  ios/WorkoutApp/WorkoutAppTests/Domain/HomeFocusTests.swift
+39632543f8e48229acda4090f79f56002196e1e582fafd982bdc1140c2b1916d  ios/WorkoutApp/WorkoutAppTests/Domain/PersonalRecordsTests.swift
+e8c7fa14f116bf4ce0a8b31e2bc6229f7d286fe4808effbf58ea7b06417d3adb  ios/WorkoutApp/WorkoutAppTests/Domain/PickMemoryTests.swift
+c8d3933080666ef31498a8840d6b6cd824f21faaf00292c9ee40b8a4481e062d  ios/WorkoutApp/WorkoutAppTests/Domain/PlatesTests.swift
+ed19e6ed1004e3f459f00ad33f42b71602378d01428e83043f705d36873f33b5  ios/WorkoutApp/WorkoutAppTests/Domain/ProgramDraftTests.swift
+eb389dae2abffd863d952cf0918e7101afb6b9a54f7387c5fda5c2c4669037a9  ios/WorkoutApp/WorkoutAppTests/Domain/RecentExercisesTests.swift
+bf11274489338ef3919c2fccb179e2d16de972cce90b30fa6eebca756dd8148d  ios/WorkoutApp/WorkoutAppTests/Domain/ReviewRowsTests.swift
+c20b8bb337a2dacdc6e866db2d233d9c94c0bee8e95ddfe16ce2d84379623af4  ios/WorkoutApp/WorkoutAppTests/Domain/RotationTests.swift
+c07121f8087df2d45d89065fc3257ba9b4db6082faf4ed7acc5c7dc10638596b  ios/WorkoutApp/WorkoutAppTests/Domain/SessionLogicTests.swift
+c6443bb1ea4933c7f2a375e47a4686d35087932bad120191fba7a6b3ced998c1  ios/WorkoutApp/WorkoutAppTests/Domain/SetProgressTests.swift
+679a7e2196ba7c6ad819ba8e00f18b734267b3feb911b5e15da9f1eddd5bc354  ios/WorkoutApp/WorkoutAppTests/Domain/StrengthTests.swift
+81ca0cb2acff75e550557bf7dac8b2398d31c8d7dba70e66acf74b2cd2ff8306  ios/WorkoutApp/WorkoutAppTests/Domain/TargetTextTests.swift
+5a5e53b1205048f135279daae9f8cf07b1c5a873eca5f902df22fdfdf74bf034  ios/WorkoutApp/WorkoutAppTests/Domain/UndoHoldTests.swift
+a5e0321e034837c68262d23b0fbbeb92b6e753fb7a9ce6cc04009466bb4f78b6  ios/WorkoutApp/WorkoutAppTests/Domain/UnitsTests.swift
+4d2bf5f17b812b8aa2218717cd988b0dff9b92693242ddd8953389653986150d  ios/WorkoutApp/WorkoutAppTests/Domain/WeekStatsTests.swift
+e8dadb85896ebc7746274968a1737a42112a4a5b61ec3eca53979aae5a17b516  ios/WorkoutApp/WorkoutAppTests/Features/Import/SharedInboxTests.swift
+1b01ac665cdcaaf9ee04b2d9b0a3bd7fee051a3abf779a29cb583d7ca8555c9e  ios/WorkoutApp/WorkoutAppTests/Features/Import/TextExtractorTests.swift
+bf13c27640822dec7e86ec8450303b4a1b051aed575b734bb7b4a7816bd0a6eb  ios/WorkoutApp/WorkoutAppTests/Features/Session/EffortTests.swift
+b487d87357a602b9e9dafa794e2704e22d650056bc3bea8d3bf8697f5b79527e  ios/WorkoutApp/WorkoutAppTests/Features/Session/PerSetUnitTests.swift
+cec0ae1160c4b0a5523d19a3c60e6e48bd628114d757291bec3c76df25f36cf5  ios/WorkoutApp/WorkoutAppTests/Features/Session/WorkoutSummaryTests.swift
+3d34ba506d48e9687e3cd6c3fba786e74bbafece5aa57bc5f3431b77ace711a0  ios/WorkoutApp/WorkoutAppTests/Features/SignIn/AccountSwitchTests.swift
+727e4927c572be4322149f65a08c97dbb7a875abd0a9ddfc1e8286e46afdaf72  ios/WorkoutApp/WorkoutAppTests/Features/SignIn/SignInGateTests.swift
+c8f511ce9f087dc8b97f546c48e4907c3b7d8677bd73b44fb5e36043f78b2b62  ios/WorkoutApp/WorkoutAppTests/Storage/DiaryCheckTests.swift
+e61b6f8bd83e0805e8014b8afe25f2ea6f7f3910b350073bebdb623de2f6a900  ios/WorkoutApp/WorkoutAppTests/Storage/EventStoreTests.swift
+64ae22eeb921b01ba0a847054469b0321d948c52c3cba6ebe3937550a0ab0dac  ios/WorkoutApp/WorkoutAppTests/Storage/ImportStorageTests.swift
+e58f136aa381fceb51d22ab92d91d7805a51365a8993f1b8f2be871e4bec553b  ios/WorkoutApp/WorkoutAppTests/Storage/MigrationTests.swift
+5c757c1943e253233b4206fbc730bc56f6a4d08fb68ffb67f4090628ae99b87e  ios/WorkoutApp/WorkoutAppTests/Storage/ProjectorTests.swift
+85e2c19ab9ba2d92518fb5f15b4b68ac18a293739e30e86ff25f6718b41da4f4  ios/WorkoutApp/WorkoutAppTests/Support/TestSupport.swift
+083a330b9d3c5a2192406e60468cfee5343338803df17a7c7c49edbe55eeb9ef  ios/WorkoutApp/WorkoutAppTests/Support/ThemeTests.swift
+4202748aa222d7929da540ace80f99c4d6e5ce3dd58f225775116859093c6f0d  ios/WorkoutApp/WorkoutAppUITests/App/WorkoutAppUITests.swift
+ecfad69e4df596871d93aa5a50d9e465d875a0a7e318048bb8626ebe6fc4cc29  ios/WorkoutApp/WorkoutAppUITests/Features/Import/ImportReviewUITests.swift
+9989eb1e4c4bf44b8914ab929f90b60a84074e0378659a0c7872a43f9478853a  ios/WorkoutApp/WorkoutAppUITests/Features/Import/ProgramWriterUITests.swift
+a913929c51991ccb7bfebf0ba14d56240e801ecd66f7670ec629586104fd6ff3  ios/WorkoutApp/WorkoutAppUITests/Features/Session/AddExerciseUITests.swift
+f6f8e2bebff0ab543157a8574c29907223c2368cc9b64e6fca773260858d4079  ios/WorkoutApp/WorkoutAppUITests/Features/Session/SessionLoggingUITests.swift
+67a7f255694c23bf996599eec07512a7716594286e9bf97977ca4bd36c8bc570  rust-toolchain.toml
+```
+
+</details>
+
 #### Released: TestFlight build 16 (version 1.0, commit `f929939`)
 
 * Uploaded by `release.yml` run #16 (2026-12-05T00:22Z) on the GitHub-hosted `xcode-27` runner.
@@ -606,12 +801,12 @@ b2bb29222fe66f1fc2031ca0e30bf171188a0be7a424ae881c10b6535f4288e2  ios/WorkoutApp
   * **Backend** (`backend/crates/backup`): a `#device` item per partition; header `X-Pixellift-Device`; new `POST /v1/device/claim` (`take_over`); 409 `device_not_active` with `claimed_at` and `last_backup_at` for any other phone on the three backup routes. The first upload with the header claims, and reads never claim. Account deletion works from any phone and removes the item. No new AWS service or IAM action. Tests: 64 unit, 7 doc and 7 DynamoDB Local tests pass, including `one_active_phone_on_dynamodb_local`. **Not deployed**: until `terraform apply`, the server ignores the header and the app carries on as before.
   * **App:** new `DeviceID` (Keychain) and `TakeOver`; `BackupClient` sends the header and gets `claim(takeOver:)`; new `BackupReply.deviceNotActive`, `SyncResult`/`BackupStatus.notActiveDevice` ("Signed in on another iPhone") and `BackupState.activeElsewhere`, which stops backup with no calls until Take over. The sign-in restore asks "Take over?" when another iPhone is active (Take over restores; Cancel stays signed in with backup off). Profile and backup shows "Take over backup on this iPhone". Log out can't erase while stopped. New `OneActivePhoneTests` (9); 207 unit tests pass.
 
-#### Added (not shipped)
+#### Added (shipped in TestFlight build 17)
 
 * **Write a program** (Programs › New program › Write your own; option B). New `ProgramWriterView` and `ExerciseWriterView` (`Features/Import/ProgramWriterView.swift`) and `ProgramDraft` (`Domain/ProgramDraft.swift`): a program name, kg or lb, days with an optional name, exercises with one row per set (reps like `5` or `8-10`, or a time like `30 sec`), "Add set" copying the last reps, every set to failure, a drop set after the last set, and one weight per exercise. Each exercise shows its program line (`Back squat - 4 x 5 @ 100 kg`) and how the core reads it, using the core's own `previewPrescription`. "Next" opens the review as a new program. The form is kept on this iPhone until the review opens, so closing it by accident loses nothing; `-reset-store` clears it. `ProgramsView` (a writer file) is unchanged: its `ImportTextView(newProgram: true)` now shows the form, so the M7 gate does not restart. Per-set weights and warm-up sets are left out because the program text can't say them yet. Tests: `ProgramDraftTests` (5, including that the core reads every line with no problems) and `ProgramWriterUITests` (form to review to Save).
 * **Design: [automated_progression.md](docs/designs/automated_progression.md)** (Proposed, option D). Rule types linear, top set and rep total, an optional deload, and a per-rule step, as a pre-fill like Heavier v1 rather than a write-back into the program. Open questions Q1 to Q6: progression without RPE (the effort design rejected it), pre-fill vs new program versions (My Programs is Locked), where the rule is kept, per-exercise step, deload, and when to build.
 
-#### Fixed (not shipped)
+#### Fixed (shipped in TestFlight build 17)
 
 * **"Write a program" looked like "Import text or link" and its Link tab saved to the wrong program.** "Write your own" opened the importer with a new title, so it showed the Text and Link tabs and an Import button. On the Link tab, the page was saved as a new version of the active program instead of a new program, because `importWebPage` has no `asNewProgram`. The form above replaces that screen, and "Import text or link" keeps its two tabs.
 
