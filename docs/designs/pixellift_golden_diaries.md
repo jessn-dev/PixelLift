@@ -311,7 +311,7 @@ now = Mon 8 Mar 00:30.
 | W44 gym sessions | 3. The local week has 169 hours | "Start + 168 hours" ends W44 at Sun 23:00 local, so W44 gets 2 (−10, tier 1 only) and W45 gets 4 |
 | W44 quota and deduction | +250, 0 | |
 
-Each event's own offset decides its local date and week (Q-G8). Swift's `WeekStats.weekInterval` uses the phone's current zone today, so G8a stays a Rust-only test until `WeekStats` moves to event offsets after the M7 gate. G8b agrees under both rules when the phone is in the same zone.
+Each event's own offset decides its local date and week (Q-G8). Swift's `WeekStats` used the phone's current zone; since 2026-12-04 (built ahead of the M7 gate on JBN's request; not shipped yet) it uses each entry's own offset, and the Swift test `anEntryFallsInTheWeekOfThePlaceItWasLogged` covers the G8a case. G8a itself stays a Rust test of the scorer. G8b agrees under both rules when the phone is in the same zone.
 
 ### G9. Corrections, death and Legacy
 
@@ -449,7 +449,7 @@ Working the numbers by hand surfaced these. **All ten are decided as recommended
 | Q-G5 | Do sessions logged while the game is off earn XP? | Yes: XP is never reduced because of time, and turning the game on again resets nothing. Those weeks still get no deduction | G6b |
 | Q-G6 | After the permanent-death release, can training revive a Dead character before a new journey, or only a correction? | Only a correction. Dead holds from the first counted week at 0 until a correction changes that history; new sessions don't revive. This matches the amendment's wording ("a diary correction that lifts vitality above 0 restores the character") | G4 |
 | Q-G7 | Does the class's 2-review hysteresis apply when leaving Squire, and is Starter reached at the 8th session or at the next weekly review? | At the next weekly review, with no hysteresis for the first class: there is no earlier class to protect | G1a |
-| Q-G8 | Which week does a travelled session belong to: the week by the event's own offset (R0b) or by the phone's current zone (`WeekStats` today)? | The event's own offset. Move `WeekStats` to it after the M7 gate, and keep G8a Rust-only until then | G8a |
+| Q-G8 | Which week does a travelled session belong to: the week by the event's own offset (R0b) or by the phone's current zone (`WeekStats` today)? | The event's own offset. `WeekStats` moved to it 2026-12-04, ahead of the M7 gate on JBN's request (not shipped yet) | G8a |
 | Q-G9 | What does the scorer do with a pause longer than 21 days, which the app never writes? | Treat it as ending 21 days after its local start date. The diary is never rejected | G5c |
 | Q-G10 | The amendment's tests mention a "backfilled session". The diary can't log a past-dated session; `SetCorrected` and `SetVoided` are the only changes to the past. | Use corrections for these tests, as G9 does, and add no new event (the author ruled out unnecessary events). The amendment test is reworded to match | G9 |
 

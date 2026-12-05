@@ -41,6 +41,13 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
     /// Fail every call with this transport error.
     var transportError: URLError?
     var pageSize = 4
+    /// One active phone per account: the active device id, and its last
+    /// backup as the backend writes it. Nil until a phone uploads or claims.
+    var activeDevice: String?
+    var activeLastBackupAt: String?
+    /// Device ids seen on each call, in order.
+    private(set) var devicesSeen: [String?] = []
+    private(set) var claims = 0
 
     init(diaryId: String? = nil, highWaterSeq: Int = 0) {
         self.diaryId = diaryId
@@ -54,6 +61,19 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
                          "unsigned request")
             let url = request.url!
             if let s = forcedStatus { return reply(url, s, ["error": "forced"]) }
+            let device = request.value(forHTTPHeaderField: "X-Pixellift-Device")
+            devicesSeen.append(device)
+            if request.httpMethod == "POST", url.path() == "/v1/device/claim" {
+                claims += 1
+                let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
+                let takeOver = body?["take_over"] as? Bool ?? false
+                if let a = activeDevice, a != device, !takeOver { return notActive(url) }
+                if activeDevice != device { activeLastBackupAt = nil }
+                activeDevice = device
+                return reply(url, 200, ["active": true])
+            }
+            if let a = activeDevice, a != device { return notActive(url) }
+            if activeDevice == nil, request.httpMethod == "POST", let device { activeDevice = device }
             switch (request.httpMethod, url.path()) {
             case ("GET", "/v1/head"):
                 heads += 1
@@ -96,6 +116,11 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
         return reply(url, 200, ["format": "pixellift-backup", "format_version": 1, "diary_id": diaryId.map { $0 as Any } ?? NSNull(),
                                 "high_water_seq": highWaterSeq, "events": events,
                                 "next": more ? String(seqs.last!) : NSNull()])
+    }
+
+    private func notActive(_ url: URL) -> (Data, HTTPURLResponse) {
+        reply(url, 409, ["error": "device_not_active", "claimed_at": "2026-12-01T08:00:00.000Z",
+                         "last_backup_at": activeLastBackupAt.map { $0 as Any } ?? NSNull()])
     }
 
     private func reply(_ url: URL, _ status: Int, _ body: [String: Any]) -> (Data, HTTPURLResponse) {
@@ -142,8 +167,15 @@ nonisolated func tempStateFile() -> BackupStateFile {
         .appending(path: "backup-tests-\(UUID().uuidString)/state.json"))
 }
 
-nonisolated func testClient(_ server: FakeBackupServer, credentials: FixedCredentials = FixedCredentials()) -> BackupClient {
-    BackupClient(config: BackupConfig(endpoint: URL(string: "https://abc123.lambda-url.us-east-1.on.aws/")!,
-                                      region: "us-east-1"),
-                 credentials: credentials, transport: server)
+/// Phone A's device id in tests (one active phone per account).
+nonisolated let testPhoneA = "aaaaaaaa-0000-4000-8000-000000000001"
+nonisolated let testPhoneB = "bbbbbbbb-0000-4000-8000-000000000002"
+
+nonisolated func testClient(_ server: FakeBackupServer, credentials: FixedCredentials = FixedCredentials(),
+                            device: String? = testPhoneA) -> BackupClient {
+    var client = BackupClient(config: BackupConfig(endpoint: URL(string: "https://abc123.lambda-url.us-east-1.on.aws/")!,
+                                                   region: "us-east-1"),
+                              credentials: credentials, transport: server)
+    client.deviceId = device
+    return client
 }

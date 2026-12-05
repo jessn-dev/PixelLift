@@ -38,10 +38,10 @@ struct UnitsTests {
 }
 
 struct XPPreviewTests {
-    private func day(_ d: Int, sets: Int = 20, program: Bool = true, finished: Bool = true) -> XPPreview.Session {
+    private func day(_ d: Int, sets: Int = 20, finished: Bool = true) -> XPPreview.Session {
         // 2026-11-16 is a Monday.
         let date = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: d, hour: 7))!
-        return XPPreview.Session(date: date, workingSets: sets, isProgramDay: program, finished: finished)
+        return XPPreview.Session(date: date, workingSets: sets, finished: finished)
     }
 
     @Test func attendanceAndWeeklyQuota() {
@@ -52,7 +52,7 @@ struct XPPreviewTests {
     }
 
     @Test func nonQualifyingSessionsEarnNothing() {
-        let s = [day(16, sets: 2), day(17, program: false), day(18, finished: false)]
+        let s = [day(16, sets: 2), day(18, finished: false)]
         #expect(XPPreview.totalXP(sessions: s, plannedGymDays: 3) == 0)
         // Two sessions on one date count once.
         #expect(XPPreview.totalXP(sessions: [day(16), day(16)], plannedGymDays: 3) == 100)

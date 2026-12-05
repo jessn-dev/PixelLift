@@ -7,7 +7,8 @@ import Foundation
 ///   backup can't confirm every entry, nothing is erased: the lifter can
 ///   cancel, or log out and keep the workouts on this iPhone.
 /// * **Sign in:** on an iPhone with no entries, download the account's backup
-///   and restore it. "Back up this iPhone" stays off (JBN-decision 2026-12-02,
+///   and restore it. If another iPhone is the account's active device, ask
+///   "Take over?" first (one active phone per account, 2026-12-04). "Back up this iPhone" stays off (JBN-decision 2026-12-02,
 ///   open question 8): if the original device still logs, two devices would
 ///   back up one diary. The lifter turns it on once this is the iPhone they
 ///   log on.
@@ -25,6 +26,9 @@ enum AccountSwitch {
         case nothingToRestore
         /// The download or the restore failed; the diary is unchanged.
         case failed(String)
+        /// Another iPhone is this account's active device: ask "Take over?"
+        /// before restoring (one active phone per account, 2026-12-04).
+        case activeElsewhere(lastBackupAt: Date?)
     }
 
     /// Only a confirmed backup of every entry allows erasing.
@@ -56,14 +60,30 @@ enum AccountSwitch {
     }
 
     /// After sign-in: restores the account's backup into an empty diary.
-    static func restoreAfterSignIn(store: EventStore, backup: BackupController, appVersion: String) async -> SignInRestore {
+    /// Reading the backup never claims this iPhone (only a backup or Take
+    /// over does), so signing in doesn't stop the other iPhone. If another
+    /// iPhone is the active device, it restores nothing and returns
+    /// `.activeElsewhere`; the caller asks "Take over?" and calls again with
+    /// `takeOver`, which claims first (JBN-decisions 2026-12-04: Cancel keeps
+    /// the lifter signed in, with no restore and backup off).
+    static func restoreAfterSignIn(store: EventStore, backup: BackupController, appVersion: String,
+                                   takeOver: Bool = false) async -> SignInRestore {
         guard (try? store.isEmpty()) == true, backup.isConfigured else { return .nothingToRestore }
+        if takeOver {
+            switch await backup.claim(takeOver: true) {
+            case .active: break
+            case .otherPhone(let at): return .activeElsewhere(lastBackupAt: at)
+            case .failed(let why): return .failed(why)
+            }
+        }
         do {
             let file = try await backup.downloadForRestore(appVersion: appVersion)
             try store.restore(from: file)
             return .restored(entries: file.events.count)
         } catch BackupRestoreError.nothingBackedUp {
             return .nothingToRestore
+        } catch BackupRestoreError.server(.deviceNotActive(let at)) {
+            return .activeElsewhere(lastBackupAt: at)
         } catch {
             return .failed(error.localizedDescription)
         }

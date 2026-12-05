@@ -143,7 +143,7 @@ struct SessionScreen: View {
             let p = SetProgress.progress(plan: plan, logged: logged)
             return "\(p.done) of \(p.total) sets logged"
         }
-        let n = logged.filter { !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue }.count
+        let n = logged.filter(SetProgress.isWorking).count
         return "\(n) sets logged"
     }
 
@@ -742,7 +742,7 @@ struct SessionScreen: View {
     private func heavierSuggestion(for p: PlannedSet) -> HeavierSuggestion.Result? {
         guard let all = try? store.sets(exercise: p.exerciseName) else { return nil }
         let working = all.filter {
-            $0.sessionId != sessionId && !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue
+            $0.sessionId != sessionId && SetProgress.isWorking($0)
         }
         guard let lastSession = working.max(by: { $0.loggedAt < $1.loggedAt })?.sessionId else { return nil }
         let sets = working.filter { $0.sessionId == lastSession }
@@ -775,7 +775,7 @@ struct SessionScreen: View {
         guard let item else { return Suggestion() }
         var s = Suggestion()
         let inSession = logged.last {
-            $0.exerciseName == item.exerciseName && !$0.voided && $0.kind != .warmup && $0.status == SetStatus.done.rawValue
+            $0.exerciseName == item.exerciseName && SetProgress.isWorking($0)
         }
         let previous = inSession ?? lastTime(item)
         if let p = previous, let load = p.load, let w = Weight(text: load, unit: p.weightUnit) {

@@ -141,6 +141,13 @@ struct HomeView: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .accessibilityIdentifier("homeGreeting")
+            // The daily fitness message (2026-12-02; wired 2026-12-04). Same all
+            // day, changes at local midnight.
+            Text(Greeting.dailyMessage())
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("homeDailyMessage")
         }
         .padding(.top, 12)
     }
@@ -615,22 +622,30 @@ struct WeekBar: Identifiable, Equatable {
     let sets: Int
     let isToday: Bool
 
-    /// Working sets (not warm-ups, not voided) per day of the current week,
-    /// Monday first.
-    static func thisWeek(store: EventStore, now: Date = Date()) throws -> [WeekBar] {
+    /// Working sets (`SetProgress.isWorking`: done, not warm-ups, not skipped,
+    /// not voided) per day of the current week, Monday first. The week is
+    /// `WeekStats`' one definition, and each set falls on the date of the
+    /// place it was logged (Q-G8). Before 2026-12-04 the bars used their own
+    /// ISO week and counted skipped sets.
+    static func thisWeek(store: EventStore, now: Date = Date(), timeZone: TimeZone = .current) throws -> [WeekBar] {
         var calendar = Calendar(identifier: .iso8601)
-        calendar.timeZone = .current
-        guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return [] }
-        let start = week.start
-        let sets = try store.context.fetch(FetchDescriptor<SetView>(predicate: #Predicate { $0.loggedAt >= start }))
-            .filter { !$0.voided && $0.kind != .warmup && $0.loggedAt < week.end }
+        calendar.timeZone = timeZone
+        let week = WeekStats.weekInterval(containing: now, timeZone: timeZone)
+        let (start, end) = EntryZones.window(around: now, timeZone: timeZone)
+        let zones = try EntryZones(store.context, from: start, to: end, fallback: timeZone)
+        let sets = try store.context.fetch(FetchDescriptor<SetView>(
+            predicate: #Predicate { $0.loggedAt >= start && $0.loggedAt < end && $0.voided == false }))
+            .filter(SetProgress.isWorking)
+        let perDay = Dictionary(grouping: sets) { WeekStats.localDay($0.loggedAt, timeZone: zones.zone(event: $0.eventId)) }
+            .mapValues(\.count)
+        let today = WeekStats.localDay(now, timeZone: timeZone)
         let formatter = DateFormatter()
+        formatter.timeZone = timeZone
         formatter.setLocalizedDateFormatFromTemplate("EEE")
         return (0..<7).compactMap { i in
-            guard let day = calendar.date(byAdding: .day, value: i, to: start) else { return nil }
-            let count = sets.filter { calendar.isDate($0.loggedAt, inSameDayAs: day) }.count
-            return WeekBar(id: i, label: formatter.string(from: day), sets: count,
-                           isToday: calendar.isDate(day, inSameDayAs: now))
+            guard let day = calendar.date(byAdding: .day, value: i, to: week.start) else { return nil }
+            let local = WeekStats.localDay(day, timeZone: timeZone)
+            return WeekBar(id: i, label: formatter.string(from: day), sets: perDay[local] ?? 0, isToday: local == today)
         }
     }
 }

@@ -118,7 +118,7 @@ final class BackupController {
         case .waitingForNetwork, .problem, .pausedByOwner:
             failures += 1
             syncSoon(after: BackupBackoff.delay(afterFailures: failures))
-        case .signInAgain, .notOnFamilyList, .dailyLimitReached, .otherDevice:
+        case .signInAgain, .notOnFamilyList, .dailyLimitReached, .otherDevice, .notActiveDevice:
             // Needs the user (or tomorrow): no automatic retry.
             break
         }
@@ -162,6 +162,59 @@ final class BackupController {
             failures = 0
             syncSoon(after: 1)
         }
+    }
+
+    /// What a device claim ended with (one active phone per account,
+    /// JBN-decisions 2026-12-02 and 2026-12-04).
+    nonisolated enum ClaimOutcome: Equatable, Sendable {
+        /// This iPhone is the active device (or the server is older than the
+        /// check and has no claim route).
+        case active
+        /// Another iPhone is active; it last backed up at `lastBackupAt`.
+        case otherPhone(lastBackupAt: Date?)
+        case failed(String)
+    }
+
+    nonisolated static func outcome(_ reply: Result<DeviceClaimReply, BackupReplyError>) -> ClaimOutcome {
+        switch reply {
+        case .success: return .active
+        case .failure(let e):
+            switch e.reply {
+            case .deviceNotActive(let at): return .otherPhone(lastBackupAt: at)
+            // A backend deployed before 2026-12-04 has no claim route.
+            case .rejected(404, _): return .active
+            case .unauthorized: return .failed("Sign in again")
+            case .forbidden(let code): return .failed("Not on the family list (\(code))")
+            case .rejected(let status, let code): return .failed(code.isEmpty ? "http_\(status)" : code)
+            case .serverError(let status): return .failed("http_\(status)")
+            case .throttled: return .failed("Backup is busy; try again later")
+            case .stored, .notNext, .otherDiary: return .failed("bad_reply")
+            }
+        }
+    }
+
+    /// Makes this iPhone the account's active device. With `takeOver`, it
+    /// replaces the other iPhone, which stops backing up; its entries not
+    /// backed up stay only on it. On success the "active elsewhere" stop is
+    /// cleared, so the next sync runs.
+    func claim(takeOver: Bool) async -> ClaimOutcome {
+        guard let config = BackupConfig.current else { return .failed("not_configured") }
+        let client = BackupClient(config: config, credentials: AppAuth.session, transport: URLSessionTransport())
+        let result: ClaimOutcome
+        do {
+            result = Self.outcome(try await client.claim(takeOver: takeOver))
+        } catch {
+            result = .failed(error.localizedDescription)
+        }
+        if result == .active, let file = try? BackupStateFile.default() {
+            var state = file.load()
+            if state.activeElsewhere != nil {
+                state.activeElsewhere = nil
+                try? file.save(state)
+                if engine != nil { status = lastBackupAt.map { .backedUp(at: $0) } ?? .waitingForNetwork(entries: 0) }
+            }
+        }
+        return result
     }
 
     /// Downloads the backup and checks it, for Restore from backup (M6.5). It

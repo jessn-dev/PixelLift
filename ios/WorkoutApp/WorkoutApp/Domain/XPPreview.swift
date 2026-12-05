@@ -6,8 +6,9 @@ import SwiftData
 /// with the PixelLift game skin (R0b) and may change these numbers.
 ///
 /// Rules (preview):
-/// * +100 per gym session: finished, on a program day, at least 3 working
-///   sets, at most one per local date.
+/// * +100 per gym session: finished, at least 3 working sets, at most one
+///   per local date. Free sessions count like program days (R0b-Q4 Option B,
+///   built 2026-12-04).
 /// * Weekly quota (local ISO week): +100 at ceil(P/2) gym sessions, +150 more
 ///   at P, where P is the program's planned gym days.
 /// * Going from level L to L+1 costs 300 + 50 x (L - 1) XP.
@@ -19,7 +20,6 @@ nonisolated enum XPPreview {
     struct Session: Equatable, Sendable {
         var date: Date
         var workingSets: Int
-        var isProgramDay: Bool
         var finished: Bool
     }
 
@@ -47,7 +47,7 @@ nonisolated enum XPPreview {
     static func totalXP(sessions: [Session], plannedGymDays p: Int, calendar: Calendar = .current) -> Int {
         // One qualifying session per local date.
         let qualifying = sessions.filter {
-            WeekStats.isGymSession(finished: $0.finished, isProgramDay: $0.isProgramDay, workingSets: $0.workingSets)
+            WeekStats.isGymSession(finished: $0.finished, workingSets: $0.workingSets)
         }
         let days = Set(qualifying.map { calendar.startOfDay(for: $0.date) })
         var xp = days.count * perSession
@@ -68,7 +68,7 @@ nonisolated enum XPPreview {
         let working = Dictionary(grouping: sets.filter(SetProgress.isWorking), by: \.sessionId).mapValues(\.count)
         let sessions = try ctx.fetch(FetchDescriptor<SessionView>()).map {
             Session(date: $0.startedAt, workingSets: working[$0.sessionId] ?? 0,
-                    isProgramDay: !$0.isFree, finished: $0.finishedAt != nil)
+                    finished: $0.finishedAt != nil)
         }
         let p = try store.activeVersion()?.dayLabels.count ?? 0
         return level(for: totalXP(sessions: sessions, plannedGymDays: p))

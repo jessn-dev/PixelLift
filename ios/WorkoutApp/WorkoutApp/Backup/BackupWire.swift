@@ -119,6 +119,10 @@ nonisolated enum BackupReply: Equatable, Sendable {
     case notNext(highWaterSeq: Int)
     /// 409: the backup holds a different diary (D7).
     case otherDiary
+    /// 409 `device_not_active`: another iPhone is this account's active
+    /// device (one active phone per account, 2026-12-04). `lastBackupAt` is
+    /// that iPhone's last stored batch, if any.
+    case deviceNotActive(lastBackupAt: Date?)
     /// 429: throttled, usually the kill switch.
     case throttled
     /// 401 or 403 with no backup identity: sign in again.
@@ -137,6 +141,8 @@ nonisolated enum BackupReply: Equatable, Sendable {
         switch status {
         case 200: return .stored(highWaterSeq: mark)
         case 412: return .notNext(highWaterSeq: mark)
+        case 409 where code == "device_not_active":
+            return .deviceNotActive(lastBackupAt: (json["last_backup_at"] as? String).flatMap(Self.serverDate))
         case 409: return .otherDiary
         case 429: return .throttled
         case 401: return .unauthorized
@@ -146,6 +152,15 @@ nonisolated enum BackupReply: Equatable, Sendable {
         case 500...599: return .serverError(status: status)
         default: return .rejected(status: status, code: code)
         }
+    }
+
+    /// The backend's RFC 3339 times, with or without milliseconds.
+    static func serverDate(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: text) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: text)
     }
 }
 

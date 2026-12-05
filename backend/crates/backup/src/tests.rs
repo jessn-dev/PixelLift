@@ -518,3 +518,202 @@ async fn deletion_revokes_apple_when_given_a_code() {
     assert_eq!(r.status_code, 400);
     assert_eq!(body(&r)["error"], "bad_body");
 }
+
+// One active phone per account (JBN-decisions 2026-12-02 and 2026-12-04).
+
+const PHONE_A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const PHONE_B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+fn on(device: &str, mut r: LambdaFunctionUrlRequest) -> LambdaFunctionUrlRequest {
+    r.headers
+        .insert(DEVICE_HEADER, HeaderValue::from_str(device).unwrap());
+    r
+}
+
+fn at(epoch_ms: i64, mut r: LambdaFunctionUrlRequest) -> LambdaFunctionUrlRequest {
+    r.request_context.time_epoch = epoch_ms;
+    r
+}
+
+/// The first phone that backs up becomes active; another phone, and a build
+/// without a device id, get 409 `device_not_active` with the last backup time.
+#[tokio::test]
+async fn the_first_phone_to_back_up_is_the_active_one() {
+    let a = app();
+    let r = a
+        .handle(at(
+            1_796_418_360_000,
+            on(
+                PHONE_A,
+                request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+            ),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200);
+    let d = a.store.devices.borrow().values().next().cloned().unwrap();
+    assert_eq!(d.device_id, PHONE_A);
+    assert_eq!(
+        d.last_backup_at.as_deref(),
+        Some("2026-12-04T21:06:00.000Z")
+    );
+
+    for r in [
+        on(PHONE_B, request("GET", "/v1/head", None, "")),
+        on(PHONE_B, request("GET", "/v1/events", None, "")),
+        on(
+            PHONE_B,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 4)),
+        ),
+        request("POST", "/v1/events", None, &batch(DIARY, 4, 4)), // a build before 16
+    ] {
+        let reply = a.handle(r).await;
+        assert_eq!(reply.status_code, 409);
+        assert_eq!(body(&reply)["error"], "device_not_active");
+        assert_eq!(body(&reply)["last_backup_at"], "2026-12-04T21:06:00.000Z");
+    }
+    // Phone A carries on.
+    let r = a
+        .handle(on(
+            PHONE_A,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 4)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200);
+}
+
+/// Reading the backup (sign-in restore on a new iPhone) never claims.
+#[tokio::test]
+async fn reads_never_claim() {
+    let a = app();
+    a.handle(request("POST", "/v1/events", None, &batch(DIARY, 1, 2)))
+        .await;
+    for r in [
+        on(PHONE_B, request("GET", "/v1/head", None, "")),
+        on(PHONE_B, request("GET", "/v1/events", None, "")),
+    ] {
+        assert_eq!(a.handle(r).await.status_code, 200);
+    }
+    assert!(a.store.devices.borrow().is_empty());
+}
+
+/// Before any phone claims, builds without a device id back up as before.
+#[tokio::test]
+async fn builds_without_a_device_id_work_until_a_phone_claims() {
+    let a = app();
+    let r = a
+        .handle(request("POST", "/v1/events", None, &batch(DIARY, 1, 2)))
+        .await;
+    assert_eq!(r.status_code, 200);
+    assert!(a.store.devices.borrow().is_empty());
+    let r = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(r.status_code, 200);
+}
+
+/// Take over: phone B replaces phone A at once; A is then refused.
+#[tokio::test]
+async fn take_over_moves_the_account_to_the_new_phone() {
+    let a = app();
+    a.handle(on(
+        PHONE_A,
+        request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+    ))
+    .await;
+
+    let ask = a
+        .handle(on(PHONE_B, request("POST", "/v1/device/claim", None, "")))
+        .await;
+    assert_eq!(ask.status_code, 409, "without take_over, A stays active");
+    assert_eq!(body(&ask)["error"], "device_not_active");
+
+    let take = a
+        .handle(at(
+            5_000,
+            on(
+                PHONE_B,
+                request("POST", "/v1/device/claim", None, r#"{"take_over":true}"#),
+            ),
+        ))
+        .await;
+    assert_eq!(take.status_code, 200);
+    assert_eq!(body(&take)["active"], true);
+    assert_eq!(body(&take)["claimed_at"], "1970-01-01T00:00:05.000Z");
+    assert_eq!(body(&take)["last_backup_at"], serde_json::Value::Null);
+
+    let old = a
+        .handle(on(
+            PHONE_A,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 4)),
+        ))
+        .await;
+    assert_eq!(old.status_code, 409);
+    let new = a
+        .handle(on(PHONE_B, request("GET", "/v1/events", None, "")))
+        .await;
+    assert_eq!(new.status_code, 200);
+    // Claiming again from the active phone is fine and keeps claimed_at.
+    let again = a
+        .handle(at(
+            9_000,
+            on(PHONE_B, request("POST", "/v1/device/claim", None, "")),
+        ))
+        .await;
+    assert_eq!(again.status_code, 200);
+    assert_eq!(body(&again)["claimed_at"], "1970-01-01T00:00:05.000Z");
+}
+
+#[tokio::test]
+async fn claim_needs_a_valid_device_id_and_body() {
+    let a = app();
+    let r = a
+        .handle(request("POST", "/v1/device/claim", None, ""))
+        .await;
+    assert_eq!(
+        (r.status_code, body(&r)["error"].clone()),
+        (400, json!("bad_device"))
+    );
+    let r = a
+        .handle(on("not-a-uuid", request("GET", "/v1/head", None, "")))
+        .await;
+    assert_eq!(
+        (r.status_code, body(&r)["error"].clone()),
+        (400, json!("bad_device"))
+    );
+    let r = a
+        .handle(on(
+            PHONE_A,
+            request("POST", "/v1/device/claim", None, "nope"),
+        ))
+        .await;
+    assert_eq!(
+        (r.status_code, body(&r)["error"].clone()),
+        (400, json!("bad_body"))
+    );
+    // Upper case is the same id.
+    a.handle(on(PHONE_A, request("POST", "/v1/device/claim", None, "")))
+        .await;
+    let r = a
+        .handle(on(
+            &PHONE_A.to_uppercase(),
+            request("GET", "/v1/head", None, ""),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200);
+}
+
+/// Deleting the account works from any signed-in phone and removes the
+/// active-device item too.
+#[tokio::test]
+async fn account_deletion_works_from_any_phone_and_clears_the_device() {
+    let a = app();
+    a.handle(on(
+        PHONE_A,
+        request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+    ))
+    .await;
+    let r = a
+        .handle(on(PHONE_B, request("DELETE", "/v1/account", None, "")))
+        .await;
+    assert_eq!(r.status_code, 200);
+    assert!(a.store.devices.borrow().is_empty());
+    assert!(a.store.items.borrow().is_empty());
+}

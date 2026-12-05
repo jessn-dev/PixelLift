@@ -9,6 +9,9 @@ struct ProfileView: View {
     @Environment(EventStore.self) private var store
     /// The progress card shown while turning backup on or "Back up now".
     @State private var card: BackupCard?
+    /// "Take over?" for this account's backup (one active phone per account).
+    @State private var takeOverAsk: ActiveElsewhere?
+    @State private var takeOverNotice: String?
 
     var body: some View {
         Form {
@@ -49,6 +52,13 @@ struct ProfileView: View {
                     Button("Back up now") { runBackup() }
                         .disabled(backup.syncing || card != nil)
                         .accessibilityIdentifier("backUpNowButton")
+                    // One active phone per account (JBN-decision 2026-12-04):
+                    // Cancel at sign-in offers Take over here later.
+                    if case .notActiveDevice(let at) = backup.status {
+                        Button("Take over backup on this iPhone") { takeOverAsk = ActiveElsewhere(lastBackupAt: at) }
+                            .disabled(backup.syncing || card != nil)
+                            .accessibilityIdentifier("takeOverButton")
+                    }
                 }
             } header: {
                 Text("Backup")
@@ -75,6 +85,19 @@ struct ProfileView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: card)
+        .alert("Signed in on another iPhone", isPresented: Binding(get: { takeOverAsk != nil },
+                                                                 set: { if !$0 { takeOverAsk = nil } })) {
+            Button("Take over") { takeOver() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(TakeOver.message(lastBackupAt: takeOverAsk?.lastBackupAt))
+        }
+        .alert("Couldn't take over", isPresented: Binding(get: { takeOverNotice != nil },
+                                                       set: { if !$0 { takeOverNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Backup on this iPhone stays off for now: \(takeOverNotice ?? ""). Try again later.")
+        }
     }
 
     /// Shows "Backing up N entries…", runs the backup, then shows the result.
@@ -83,6 +106,17 @@ struct ProfileView: View {
             card = .working(entries: await backup.pendingEntries())
             let run = await backup.backUpNow()
             card = BackupCard(run)
+        }
+    }
+
+    /// Makes this iPhone the account's active device, then backs up.
+    private func takeOver() {
+        Task {
+            switch await backup.claim(takeOver: true) {
+            case .active: runBackup()
+            case .otherPhone: takeOverNotice = "another iPhone took over first"
+            case .failed(let why): takeOverNotice = why
+            }
         }
     }
 

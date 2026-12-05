@@ -64,6 +64,8 @@ struct SignInScreen: View {
     @State private var restoreNotice: String?
     /// Entries restored after signing in; backup stays off until turned on.
     @State private var restoredEntries: Int?
+    /// Another iPhone is this account's active device: "Take over?".
+    @State private var otherPhone: ActiveElsewhere?
 
     var body: some View {
         SignInView(variant: variant, showsContinueOffline: showsContinueOffline) { outcome in
@@ -78,15 +80,7 @@ struct SignInScreen: View {
                         try await AppAuth.session.signInWithApple(appleToken: tokenString, appleUser: user,
                                                                   email: email, name: name, rawNonce: rawNonce)
                         auth.didSignIn()
-                        restoring = true
-                        let restore = await AccountSwitch.restoreAfterSignIn(store: store, backup: backup,
-                                                                             appVersion: AccountSwitch.appVersion)
-                        restoring = false
-                        switch restore {
-                        case .failed(let why): restoreNotice = why
-                        case .restored(let n): restoredEntries = n
-                        case .nothingToRestore: onSignedIn()
-                        }
+                        await restore(takeOver: false)
                     } catch {
                         notice = "Sign in didn't finish: \(error.localizedDescription)"
                     }
@@ -123,6 +117,26 @@ struct SignInScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: signingIn)
+        // One active phone per account (JBN-decisions 2026-12-04): Take over
+        // restores here and stops the other iPhone; Cancel keeps the lifter
+        // signed in with no restore and backup off.
+        .alert("Signed in on another iPhone", isPresented: Binding(get: { otherPhone != nil },
+                                                                 set: { if !$0 { otherPhone = nil } })) {
+            Button("Take over") {
+                otherPhone = nil
+                signingIn = true
+                Task {
+                    await restore(takeOver: true)
+                    signingIn = false
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                backup.setEnabled(false, store: store, signedIn: true)
+                onSignedIn()
+            }
+        } message: {
+            Text(TakeOver.message(lastBackupAt: otherPhone?.lastBackupAt))
+        }
         .alert("Couldn't restore your workouts", isPresented: Binding(get: { restoreNotice != nil },
                                                                      set: { if !$0 { restoreNotice = nil } })) {
             Button("OK") { onSignedIn() }
@@ -143,6 +157,21 @@ struct SignInScreen: View {
             }
         } message: {
             Text((notice ?? "") + (showsContinueOffline ? " You can keep logging offline and sign in later from Settings." : ""))
+        }
+    }
+
+    /// Restores the account's backup after signing in and shows the outcome.
+    private func restore(takeOver: Bool) async {
+        restoring = true
+        let result = await AccountSwitch.restoreAfterSignIn(store: store, backup: backup,
+                                                            appVersion: AccountSwitch.appVersion,
+                                                            takeOver: takeOver)
+        restoring = false
+        switch result {
+        case .failed(let why): restoreNotice = why
+        case .restored(let n): restoredEntries = n
+        case .nothingToRestore: onSignedIn()
+        case .activeElsewhere(let at): otherPhone = ActiveElsewhere(lastBackupAt: at)
         }
     }
 }
