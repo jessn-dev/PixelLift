@@ -1,7 +1,7 @@
 # Program Reset: Start the Active Program Over
 
 *   **Author:** Jesse Ngolab
-*   **Status:** **Decided** (JBN-decisions 2026-12-04, R1 to R4, all option A). Two details are **Open** (see "Open questions"). Not built: building waits for the M7 check on 2027-01-01 (R4).
+*   **Status:** **Decided** (JBN-decisions 2026-12-04, R1 to R4, all option A). The two follow-up details are Decided too (JBN-decisions 2026-12-04, see "Follow-up decisions"). Not built: building waits for the M7 check on 2027-01-01 (R4).
 *   **Date:** 2026-12-04
 *   **Source:** TestFlight feedback (Image #9, 2026-12-04): reset a program, start it from the beginning.
 *   **Builds on:** [My Programs](./programs_and_versions.md) (Locked: history never changes), the rotation (design entry #54, `Domain/Rotation.swift`).
@@ -53,13 +53,15 @@ On the active program's screen, a button **Start over at Day 1** opens a confirm
 
 An older build replaying the diary reads the same event and shows Day 1, but keeps the old cycle number, because it doesn't reset `week`. Only the Home label differs; no entry is lost or misread (Epic 1 G9).
 
-## Open questions
+## Follow-up decisions (JBN, 2026-12-04)
 
-1.  **A reset during an unfinished session.** Today, finishing a session moves the rotation to the day after that session's day. A reset made while a Day 3 session is open would be undone when that session finishes (the next day becomes Day 4). *Proposed:* disable "Start over at Day 1" while a planned session is unfinished, with the note "Finish or end today's workout first."
-2.  **A version switch already scheduled.** If a new version is scheduled to start when the cycle ends, the reset keeps that schedule. The switch then happens at the end of Cycle 1. *Proposed:* keep it; the screen still shows "Cancel the switch".
+1.  **No reset during a workout.** While a workout is active (started and not finished or ended), "Start over at Day 1" is greyed out with the note "Finish or end your current workout before restarting this program." It is enabled again once the workout is finished or explicitly ended. Why: finishing a session moves the rotation to the day after that session's day, so a reset made during a Day 3 session would be overwritten when it finishes. Disabling the action avoids conflict rules in the diary.
+2.  **A scheduled version switch stays scheduled.** A reset doesn't cancel another explicit choice. It sets the active program's next day to Day 1 and the cycle to 1; the scheduled switch stays pending and activates at the next cycle boundary after the reset, that is, at the end of the restarted Cycle 1. A reset never activates the new version at once. Example: on Cycle 7 with version B scheduled for the end of the cycle, a reset gives Cycle 1, Day 1, and B starts when Cycle 1 ends. This is what `Rotation.activate` already does when it re-activates the same version: it clears a pending switch only for the version being activated.
 
 ## Verification (when built)
 
 *   `Rotation` unit test: `startOver` sets Day 1 and Cycle 1; `now` and `scheduled` don't change the cycle.
 *   Projector replay test: sessions logged before a reset keep their cycle and day; the next session is Cycle 1, Day 1.
 *   UI test: active program › Start over at Day 1 › Start over; Home shows "Cycle 1 · Day 1"; Cancel changes nothing.
+*   UI test: with a workout in progress the action is greyed out and shows the note; after Finish it is enabled.
+*   `Rotation` unit test: a reset with a scheduled switch keeps it pending, and the switch activates when the restarted cycle wraps.
