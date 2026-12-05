@@ -311,7 +311,7 @@ now = Mon 8 Mar 00:30.
 | W44 gym sessions | 3. The local week has 169 hours | "Start + 168 hours" ends W44 at Sun 23:00 local, so W44 gets 2 (−10, tier 1 only) and W45 gets 4 |
 | W44 quota and deduction | +250, 0 | |
 
-Each event's own offset decides its local date and week (Q-G8). Swift's `WeekStats` used the phone's current zone; since 2026-12-04 (built ahead of the M7 gate on JBN's request; not shipped yet) it uses each entry's own offset, and the Swift test `anEntryFallsInTheWeekOfThePlaceItWasLogged` covers the G8a case. G8a itself stays a Rust test of the scorer. G8b agrees under both rules when the phone is in the same zone.
+Each event's own offset decides its local date and week (Q-G8). Swift's `WeekStats` used the phone's current zone; since 2026-12-04 (built ahead of the M7 gate on JBN's request; shipped in TestFlight build 16, 2026-12-05) it uses each entry's own offset, and the Swift test `anEntryFallsInTheWeekOfThePlaceItWasLogged` covers the G8a case. G8a itself stays a Rust test of the scorer. G8b agrees under both rules when the phone is in the same zone.
 
 ### G9. Corrections, death and Legacy
 
