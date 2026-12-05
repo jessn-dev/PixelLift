@@ -26,6 +26,7 @@ struct WorkoutAppApp: App {
             // Also clear unfinished imports, so tests start clean.
             try? FileManager.default.removeItem(at: ImportDraftStore.standard.directory)
             try? FileManager.default.removeItem(at: ImportInbox.standard.directory)
+            ProgramDraft.clear()
             // UI tests skip the sign-in screen with `-skip-sign-in` on every
             // launch. Nothing is saved here: a saved "continued offline" flag
             // would hide the screen from later Xcode runs on this simulator.

@@ -5,7 +5,9 @@ import SwiftUI
 /// line-by-line reading; a link is fetched once and reduced to its visible
 /// text (`TextExtractor.webText`).
 struct ImportTextView: View {
-    /// "Write your own" from Programs: saves as a new program.
+    /// "Write your own" from Programs opens the program form instead
+    /// (`ProgramWriterView`, JBN-decision 2026-12-04). The flag stays here so
+    /// `ProgramsView`, a diary writer, doesn't change (M7 gate).
     var newProgram = false
     @Environment(ImportCoordinator.self) private var importer
     @Environment(\.dismiss) private var dismiss
@@ -28,6 +30,14 @@ struct ImportTextView: View {
     }
 
     var body: some View {
+        if newProgram {
+            ProgramWriterView()
+        } else {
+            importForm
+        }
+    }
+
+    private var importForm: some View {
         NavigationStack {
             Form {
                 Group {
@@ -61,7 +71,7 @@ struct ImportTextView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle(newProgram ? "Write a program" : "Import text or link")
+            .navigationTitle("Import text or link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -71,12 +81,7 @@ struct ImportTextView: View {
                         dismiss()
                         Task {
                             switch mode {
-                            case .text:
-                                if newProgram {
-                                    await importer.importText(pasted, fileName: "My program.txt", asNewProgram: true)
-                                } else {
-                                    await importer.importText(pasted)
-                                }
+                            case .text: await importer.importText(pasted)
                             case .link: if let link { await importer.importWebPage(link) }
                             }
                         }
