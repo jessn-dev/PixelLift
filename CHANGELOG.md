@@ -9,6 +9,26 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-06
+
+#### Decided
+
+* **A weight per set in program text** (JBN-decision, option A of three): a weight list after `@` or `at`, like the RPE list: `Squat - 3 x 5 @ 100, 105, 110 kg`, `Bench - 3sets 8,6,4 @ 60, 70, 80 kg`. One weight stays `@ 100 kg`. Rejected: parts joined by `+` (B; `+` already means a drop set) and `5@100` inside the reps list (C). Recorded in `docs/designs/universal_import_direction.md`, decision 7.
+* **Item 12 not built:** a Rust tool that recomputes the golden diary numbers would be a second copy of the rules, which the 2026-12-02 JBN-decision rules out ("No script computes them"). Dropped from the work list.
+
+#### Added
+
+* **Core grammar:** `@ 100, 105, 110 kg` gives each working set its own load (`core/src/grammar/prescription.rs`). One working group splits into one set per weight; a different set count is a warning and the list wins. Groups that are already one per set (a reps or RPE list) take the weights in order; a count mismatch there is an error ("3 weights for 2 set groups; write one weight per set"). Drop sets get none. A reps list without `@` is never read as weights. Four new tests.
+* **Write a program:** each set row has its own weight field (`writerSetWeight-N`); Add set copies the last row's reps and weight. Equal weights write `@ 100 kg` as before, different ones write the list. Some sets with a weight and some without shows "Add a weight to every set, or leave them all empty." Drafts saved by build 17 (one weight per exercise) load with that weight on every set. Four new unit tests; the UI test types three weights.
+* **`docs/runbooks/one-active-phone-test.md`:** a by-hand test of Take over on two iPhones (item 3), with expected screens and log outcomes per step.
+* **`docs/runbooks/public-beta.md`:** the checklist for the first external TestFlight build: three open questions for JBN (beta before the M7 gate, backup for external testers, a privacy contact address), nine steps with owner and status, and draft notes for Beta App Review. Store assets left out on request.
+
+#### Changed
+
+* **`backend/scripts/signed-call.sh`** (item 4): a POST to a route (`POST /v1/device/claim '{"take_over":false}'`, or `@file`) sends that body (default `{}`), where it used to read the route as a file path. `PIXELLIFT_DEVICE` sends `X-Pixellift-Device`; a claim without it gets a new random id, printed. Checked live: HTTP 403 `not_invited`, the expected answer in `cognito` mode. `docs/runbooks/deploy.md` shows the claim call.
+
+No writer file changed: the M7 gate still runs from build 16.
+
 ### 2026-12-04
 
 #### Released: TestFlight build 17 (version 1.0, commit `ae93e0d`)

@@ -9,8 +9,9 @@ import Foundation
 /// hands it to the normal import, so the review screen and Save are
 /// unchanged. The core decides whether a line is valid; this type only puts
 /// the lifter's rows into words. It holds what the program text can say:
-/// reps or time per set, one weight per exercise, all sets to failure, and
-/// one drop set after the last set.
+/// reps or time per set, a weight per set (one weight when they are all the
+/// same, else a list: `@ 100, 105, 110 kg`, JBN-decision 2026-12-06), all
+/// sets to failure, and one drop set after the last set.
 ///
 /// The draft is screen state on this iPhone, kept until "Next" opens the
 /// review, so closing the sheet by accident loses nothing. It is not a diary
@@ -31,8 +32,6 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
         var id = UUID()
         var name = ""
         var sets: [WorkSet] = [WorkSet(), WorkSet(), WorkSet()]
-        /// One weight for every set, in the program's unit; empty for none.
-        var weight = ""
         /// Every set as many reps as possible; the set rows' reps are ignored.
         var toFailure = false
         /// One drop set after the last set.
@@ -45,6 +44,8 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
         var id = UUID()
         /// Reps (`5`, `8-10`) or a time (`30 sec`).
         var reps = ""
+        /// The weight in the program's unit; empty for none.
+        var weight = ""
     }
 
     var name = ""
@@ -75,7 +76,8 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
     }
 
     /// The sets as program text: `3 x 5`, `4sets 12,10,8,6`, `3 sets to
-    /// failure`, then `+ 1 dropset 15` and `@ 100 kg` when set.
+    /// failure`, then `+ 1 dropset 15` and `@ 100 kg` (or `@ 100, 105, 110 kg`
+    /// when the sets differ) when set.
     static func prescription(_ exercise: Exercise, unit: Unit) -> String {
         let count = exercise.sets.count
         let reps = exercise.sets.map { clean($0.reps) }
@@ -91,11 +93,20 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
             let dropReps = clean(exercise.dropSetReps)
             text += dropReps.isEmpty ? " + 1 dropset" : " + 1 dropset \(dropReps)"
         }
-        let weight = clean(exercise.weight).replacingOccurrences(of: ",", with: ".")
-        if !weight.isEmpty {
-            text += " @ \(weight) \(unit.rawValue)"
+        let weights = exercise.sets.map { clean($0.weight).replacingOccurrences(of: ",", with: ".") }
+        if let first = weights.first, weights.allSatisfy({ $0 == first }) {
+            if !first.isEmpty { text += " @ \(first) \(unit.rawValue)" }
+        } else {
+            text += " @ \(weights.joined(separator: ", ")) \(unit.rawValue)"
         }
         return text
+    }
+
+    /// Some sets have a weight and others don't: the program text can't say
+    /// that, so the form asks for all or none.
+    static func weightsIncomplete(_ exercise: Exercise) -> Bool {
+        let filled = exercise.sets.filter { !clean($0.weight).isEmpty }.count
+        return filled > 0 && filled < exercise.sets.count
     }
 
     /// What still stops "Next": a program name and at least one exercise.
@@ -136,5 +147,57 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
 
     static func clear(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
+    }
+}
+
+// MARK: - Drafts saved by build 17
+
+nonisolated extension ProgramDraft.Exercise {
+    private enum Keys: String, CodingKey {
+        case id, name, sets, weight, toFailure, dropSet, dropSetReps
+    }
+
+    /// Reads drafts saved before 2026-12-06, which kept one `weight` for the
+    /// whole exercise: it moves to every set that has none.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        sets = try c.decode([ProgramDraft.WorkSet].self, forKey: .sets)
+        toFailure = try c.decode(Bool.self, forKey: .toFailure)
+        dropSet = try c.decode(Bool.self, forKey: .dropSet)
+        dropSetReps = try c.decode(String.self, forKey: .dropSetReps)
+        if let old = try c.decodeIfPresent(String.self, forKey: .weight), !old.isEmpty {
+            for i in sets.indices where sets[i].weight.isEmpty { sets[i].weight = old }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(sets, forKey: .sets)
+        try c.encode(toFailure, forKey: .toFailure)
+        try c.encode(dropSet, forKey: .dropSet)
+        try c.encode(dropSetReps, forKey: .dropSetReps)
+    }
+}
+
+nonisolated extension ProgramDraft.WorkSet {
+    private enum Keys: String, CodingKey { case id, reps, weight }
+
+    /// Sets saved before 2026-12-06 have no `weight`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        reps = try c.decode(String.self, forKey: .reps)
+        weight = try c.decodeIfPresent(String.self, forKey: .weight) ?? ""
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(reps, forKey: .reps)
+        try c.encode(weight, forKey: .weight)
     }
 }

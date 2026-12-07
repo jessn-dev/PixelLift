@@ -178,6 +178,9 @@ struct ExerciseWriterView: View {
         if !exercise.toFailure, exercise.sets.contains(where: { $0.reps.trimmingCharacters(in: .whitespaces).isEmpty }) {
             return Reading(error: "Add reps or a time to every set.")
         }
+        if ProgramDraft.weightsIncomplete(exercise) {
+            return Reading(error: "Add a weight to every set, or leave them all empty.")
+        }
         do {
             let p = try previewPrescription(text: ProgramDraft.prescription(exercise, unit: unit))
             return Reading(summary: ([p.summary] + p.warnings).joined(separator: " · "))
@@ -209,6 +212,12 @@ struct ExerciseWriterView: View {
                                     .keyboardType(.numbersAndPunctuation)
                                     .accessibilityIdentifier("writerSetReps-\(index)")
                             }
+                            TextField("Weight", text: $set.weight)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 80)
+                                .accessibilityIdentifier("writerSetWeight-\(index)")
+                            Text(unit.rawValue).foregroundStyle(Theme.textSecondary)
                         }
                     }
                     .onDelete { offsets in
@@ -216,7 +225,8 @@ struct ExerciseWriterView: View {
                         exercise.sets.remove(atOffsets: offsets)
                     }
                     Button {
-                        exercise.sets.append(ProgramDraft.WorkSet(reps: exercise.sets.last?.reps ?? ""))
+                        exercise.sets.append(ProgramDraft.WorkSet(reps: exercise.sets.last?.reps ?? "",
+                                                                weight: exercise.sets.last?.weight ?? ""))
                     } label: {
                         Label("Add set", systemImage: "plus")
                     }
@@ -224,7 +234,7 @@ struct ExerciseWriterView: View {
                 } header: {
                     Text("Sets")
                 } footer: {
-                    Text("Reps like 5 or 8-10, or a time like 30 sec. Swipe a set to remove it.")
+                    Text("Reps like 5 or 8-10, or a time like 30 sec. Weights are optional: leave them all empty to choose when you train. Swipe a set to remove it.")
                 }
 
                 Section {
@@ -234,19 +244,6 @@ struct ExerciseWriterView: View {
                         TextField("Drop set reps (optional)", text: $exercise.dropSetReps)
                             .keyboardType(.numbersAndPunctuation)
                     }
-                }
-
-                Section {
-                    HStack {
-                        TextField("Weight (optional)", text: $exercise.weight)
-                            .keyboardType(.decimalPad)
-                            .accessibilityIdentifier("writerWeight")
-                        Text(unit.rawValue).foregroundStyle(Theme.textSecondary)
-                    }
-                } header: {
-                    Text("Weight")
-                } footer: {
-                    Text("One weight for every set. Leave it empty to choose the weight when you train.")
                 }
 
                 Section("Reads as") {
