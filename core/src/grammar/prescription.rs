@@ -305,26 +305,76 @@ struct Extras {
     each: bool,
     /// `@ 100 kg`, `at 225 lbs`, `60kg`: the weight for every group.
     load: Option<Load>,
+    /// `@ 100, 105, 110 kg`: one weight per set, in order (JBN-decision
+    /// 2026-12-06, option A). Like an RPE list, it needs `@` or `at`.
+    load_list: Vec<Load>,
 }
 
 /// A weight at the end of `s` (`@ 100 kg`, `at 225 lbs`, `60kg`, `@ 40-45
 /// kg`): the text before it and the load. `s` is lowercased. Percentages
 /// aren't loads (JBN-decision 2026-12-02).
 fn trailing_load(s: &str) -> Option<(&str, Load)> {
-    let (before_unit, unit) = [
-        ("kgs", LoadUnit::Kg),
-        ("kg", LoadUnit::Kg),
-        ("lbs", LoadUnit::Lb),
-        ("lb", LoadUnit::Lb),
-    ]
-    .into_iter()
-    .find_map(|(word, unit)| s.strip_suffix(word).map(|b| (b.trim_end(), unit)))?;
+    let (before_unit, unit) = strip_load_unit(s)?;
     let number_len = before_unit
         .chars()
         .rev()
         .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
         .count();
     let number = &before_unit[before_unit.len() - number_len..];
+    let load = load_value(number, unit)?;
+    let rest = before_unit[..before_unit.len() - number_len].trim_end();
+    let rest = rest
+        .strip_suffix('@')
+        .or_else(|| rest.strip_suffix(" at"))
+        .unwrap_or(rest)
+        .trim_end();
+    (!rest.is_empty()).then_some((rest, load))
+}
+
+/// One weight per set at the end of `s` (`@ 100, 105, 110 kg`, `at 40-45, 50
+/// lb`): the text before it and the weights in order (JBN-decision
+/// 2026-12-06, option A). At least two weights, and `@` or `at` before them,
+/// so a reps list (`4sets 12,10,8`) is never read as weights. `s` is
+/// lowercased.
+fn trailing_load_list(s: &str) -> Option<(&str, Vec<Load>)> {
+    let (before_unit, unit) = strip_load_unit(s)?;
+    let list_len = before_unit
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | ',' | ' '))
+        .count();
+    let list = &before_unit[before_unit.len() - list_len..];
+    if !list.contains(',') {
+        return None;
+    }
+    let loads = list
+        .split(',')
+        .map(|item| load_value(item.trim(), unit))
+        .collect::<Option<Vec<_>>>()?;
+    let rest = before_unit[..before_unit.len() - list_len].trim_end();
+    let rest = rest
+        .strip_suffix('@')
+        .or_else(|| rest.strip_suffix(" at"))?
+        .trim_end();
+    (loads.len() >= 2 && !rest.is_empty()).then_some((rest, loads))
+}
+
+/// `s` without its weight unit at the end (`kg`, `kgs`, `lb`, `lbs`), and
+/// the unit.
+fn strip_load_unit(s: &str) -> Option<(&str, LoadUnit)> {
+    [
+        ("kgs", LoadUnit::Kg),
+        ("kg", LoadUnit::Kg),
+        ("lbs", LoadUnit::Lb),
+        ("lb", LoadUnit::Lb),
+    ]
+    .into_iter()
+    .find_map(|(word, unit)| s.strip_suffix(word).map(|b| (b.trim_end(), unit)))
+}
+
+/// One weight or range (`100`, `40-45`) in `unit`, if it is above 0 and at
+/// most 2000.
+fn load_value(number: &str, unit: LoadUnit) -> Option<Load> {
     let (lo, hi) = match number.split_once('-') {
         Some((lo, hi)) => (lo.parse::<f64>().ok()?, hi.parse::<f64>().ok()?),
         None => {
@@ -332,16 +382,7 @@ fn trailing_load(s: &str) -> Option<(&str, Load)> {
             (n, n)
         }
     };
-    if !(lo > 0.0 && hi >= lo && hi <= 2000.0) {
-        return None;
-    }
-    let rest = before_unit[..before_unit.len() - number_len].trim_end();
-    let rest = rest
-        .strip_suffix('@')
-        .or_else(|| rest.strip_suffix(" at"))
-        .unwrap_or(rest)
-        .trim_end();
-    (!rest.is_empty()).then_some((rest, Load { lo, hi, unit }))
+    (lo > 0.0 && hi >= lo && hi <= 2000.0).then_some(Load { lo, hi, unit })
 }
 
 /// A number or a range: `8`, `7-8`.
@@ -405,8 +446,12 @@ fn split_extras(normalized: &str, lower: &str) -> CoreResult<Extras> {
         }
         s = s[..open].trim_end();
     }
-    // A weight at the end (JBN-decision 2026-12-02).
-    if let Some((rest, load)) = trailing_load(s) {
+    // A weight at the end (JBN-decision 2026-12-02), or one weight per set
+    // (JBN-decision 2026-12-06).
+    if let Some((rest, loads)) = trailing_load_list(s) {
+        ex.load_list = loads;
+        s = rest;
+    } else if let Some((rest, load)) = trailing_load(s) {
         ex.load = Some(load);
         s = rest;
     }
@@ -486,6 +531,9 @@ impl Extras {
                 })
                 .collect();
         }
+        if !self.load_list.is_empty() {
+            apply_load_list(parsed, &self.load_list)?;
+        }
         if let Some(label) = self.label {
             for g in parsed.groups.iter_mut().filter(|g| !g.is_drop_set()) {
                 g.label = Some(label.clone());
@@ -493,6 +541,64 @@ impl Extras {
         }
         Ok(())
     }
+}
+
+/// Gives each working set its own weight from `@ 100, 105, 110 kg`
+/// (JBN-decision 2026-12-06). Drop sets get none.
+///
+/// * One working group (`3 x 5`): it becomes one group of 1 set per weight.
+///   A different set count is a warning, and the list wins, as for an RPE
+///   list.
+/// * One working group per set already (`3sets 8,6,4`, or an RPE list): the
+///   weights go to the groups in order, and the counts must match.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] when there are several working groups and
+/// their number differs from the number of weights.
+fn apply_load_list(parsed: &mut ParsedPrescription, loads: &[Load]) -> CoreResult<()> {
+    let working: Vec<usize> = (0..parsed.groups.len())
+        .filter(|&i| !parsed.groups[i].is_drop_set())
+        .collect();
+    match working.as_slice() {
+        &[only] if loads.len() > 1 => {
+            let base = parsed.groups[only].clone();
+            if let Count::Exact { n } = base.count
+                && n as usize != loads.len()
+            {
+                parsed.warnings.push(Warning {
+                    position: 0,
+                    message: format!(
+                        "{n} sets, but the weight list makes {}; using the list",
+                        loads.len()
+                    ),
+                });
+            }
+            let expanded = loads.iter().map(|&load| {
+                let mut g = base.clone();
+                g.count = Count::Exact { n: 1 };
+                g.load = Some(load);
+                g
+            });
+            parsed.groups.splice(only..=only, expanded);
+        }
+        indices if indices.len() == loads.len() => {
+            for (&i, &load) in indices.iter().zip(loads) {
+                parsed.groups[i].load = Some(load);
+            }
+        }
+        indices => {
+            return Err(CoreError::invalid(
+                0,
+                format!(
+                    "{} weights for {} set groups; write one weight per set",
+                    loads.len(),
+                    indices.len()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The core grammar on text without extras.
@@ -969,5 +1075,102 @@ mod tests {
         let p = parse_prescription("20 min").unwrap();
         assert_eq!(p.groups[0].count, Count::Open);
         assert_eq!(p.groups[0].target, Target::Seconds(Qty::exact(1200)));
+    }
+
+    fn kg(lo: f64, hi: f64) -> Option<Load> {
+        Some(Load {
+            lo,
+            hi,
+            unit: LoadUnit::Kg,
+        })
+    }
+
+    /// One weight per set (JBN-decision 2026-12-06, option A).
+    #[test]
+    fn a_weight_list_gives_each_set_its_weight() {
+        let p = parse_prescription("3 x 5 @ 100, 105, 110 kg").unwrap();
+        assert_eq!(p.groups.len(), 3);
+        assert!(
+            p.groups
+                .iter()
+                .all(|g| g.count == Count::Exact { n: 1 } && g.target == reps(5, 5))
+        );
+        let loads: Vec<_> = p.groups.iter().map(|g| g.load).collect();
+        assert_eq!(
+            loads,
+            vec![kg(100.0, 100.0), kg(105.0, 105.0), kg(110.0, 110.0)]
+        );
+        assert!(p.warnings.is_empty());
+
+        let p = parse_prescription("3sets 8,6,4 @ 60, 70, 80 kg").unwrap();
+        let t: Vec<_> = p
+            .groups
+            .iter()
+            .map(|g| (g.target.clone(), g.load))
+            .collect();
+        assert_eq!(
+            t,
+            vec![
+                (reps(8, 8), kg(60.0, 60.0)),
+                (reps(6, 6), kg(70.0, 70.0)),
+                (reps(4, 4), kg(80.0, 80.0))
+            ]
+        );
+
+        let p = parse_prescription("3 x 8 at 40-45, 50 lb").unwrap();
+        assert_eq!(
+            p.groups[0].load,
+            Some(Load {
+                lo: 40.0,
+                hi: 45.0,
+                unit: LoadUnit::Lb
+            })
+        );
+        assert_eq!(
+            p.groups[1].load,
+            Some(Load {
+                lo: 50.0,
+                hi: 50.0,
+                unit: LoadUnit::Lb
+            })
+        );
+    }
+
+    #[test]
+    fn a_weight_list_count_mismatch() {
+        let p = parse_prescription("3 x 5 @ 100, 105 kg").unwrap();
+        assert_eq!(p.groups.len(), 2, "the list wins");
+        assert_eq!(p.warnings.len(), 1);
+        assert!(
+            parse_prescription("3sets 8,6,4 @ 60, 70 kg").is_err(),
+            "one weight per set"
+        );
+    }
+
+    #[test]
+    fn a_weight_list_skips_drop_sets_and_keeps_the_rpe() {
+        let p = parse_prescription("3sets 12,10,8 reps + 1 dropset 15 @ 50, 45, 40 kg").unwrap();
+        assert_eq!(p.groups.len(), 4);
+        assert!(p.groups[3].is_drop_set());
+        assert_eq!(p.groups[3].load, None);
+        assert_eq!(p.groups[2].load, kg(40.0, 40.0));
+
+        let p = parse_prescription("3x5 @ rpe 8 @ 100, 105, 110 kg").unwrap();
+        assert_eq!(p.groups.len(), 3);
+        assert!(
+            p.groups
+                .iter()
+                .all(|g| matches!(g.intensity, Some(Intensity::Rpe(_))))
+        );
+    }
+
+    /// A reps list and a single weight keep their meaning.
+    #[test]
+    fn lists_without_at_are_not_weights() {
+        let p = parse_prescription("4sets 12,10,8,6").unwrap();
+        assert!(p.groups.iter().all(|g| g.load.is_none()));
+        let p = parse_prescription("3 x 5 @ 100 kg").unwrap();
+        assert_eq!(p.groups.len(), 1);
+        assert_eq!(p.groups[0].load, kg(100.0, 100.0));
     }
 }

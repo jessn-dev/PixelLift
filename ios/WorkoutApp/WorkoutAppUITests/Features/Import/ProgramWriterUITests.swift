@@ -32,19 +32,20 @@ final class ProgramWriterUITests: XCTestCase {
         XCTAssertTrue(exercise.waitForExistence(timeout: 10))
         exercise.tap()
         exercise.typeText("Back squat")
-        for index in 0..<3 {
+        for (index, kg) in ["100", "105", "110"].enumerated() {
             let reps = app.textFields["writerSetReps-\(index)"]
             reps.tap()
             reps.typeText("5")
+            let weight = app.textFields["writerSetWeight-\(index)"]
+            weight.tap()
+            weight.typeText(kg)
         }
         app.buttons["writerAddSet"].tap()
         XCTAssertEqual(app.textFields["writerSetReps-3"].value as? String, "5", "a new set copies the last reps")
-        let weight = app.textFields["writerWeight"]
-        weight.tap()
-        weight.typeText("100")
+        XCTAssertEqual(app.textFields["writerSetWeight-3"].value as? String, "110", "and the last weight")
         let line = app.staticTexts["writerLine"]
         XCTAssertTrue(line.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(line.label, "4 x 5 @ 100 kg")
+        XCTAssertEqual(line.label, "4 x 5 @ 100, 105, 110, 110 kg")
         app.collectionViews.firstMatch.swipeUp()
         XCTAssertTrue(app.staticTexts["writerSummary"].waitForExistence(timeout: 5), "the core reads the sets")
 
