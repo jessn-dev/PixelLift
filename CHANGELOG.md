@@ -9,6 +9,18 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-07
+
+#### Decided
+
+* **Warm-up sets in programs** (JBN-decisions W1 A, W2 B, W3 A, W4 A, W5 A; `docs/designs/warm_up_sets.md`, new):
+    * Syntax: `Squat - warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg`.
+    * Weight: the program's the first time, then the lifter's history.
+    * Workout: planned warm-ups first on the set card, logged as warm-ups, with "Skip warm-ups".
+    * Write a program: a "Warm-up sets" section with its own rows.
+    * When: after the M7 check on 2027-01-01, with program reset and automated progression.
+* **Three implementation requirements** (JBN, 2026-12-07): warm-ups stay distinguishable from working sets everywhere; a previous warm-up weight is matched by exercise and warm-up position; changing a planned warm-up never changes a logged warm-up or history.
+
 ### 2026-12-06
 
 #### Decided
