@@ -1,7 +1,7 @@
 # Automated Progression Rules
 
 *   **Author:** Jesse Ngolab
-*   **Status:** **Decided** (JBN-decisions 2026-12-04): Q1 B (RPE required), Q2 to Q6 A, and the six rules in "Decisions". The pain-flag rule for the deload streak is Decided too (rule 6). Not built: building waits for the M7 check on 2027-01-01 (Q6 A). JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
+*   **Status:** **Decided** (JBN-decisions 2026-12-04): Q1 B (RPE required), Q2 to Q6 A, and the six rules in "Decisions". The pain-flag rule for the deload streak is Decided too (rule 6). Built 2026-12-08 on JBN's request ("build 6-8"), ahead of the M7 check that Q6 A named; not released. Releasing it restarts the M7 two-week check, because GuidedSetView and ProgramDetailView change. JBN asked for this design on 2026-12-04 (option D), with the progression pages of another lifting app as the reference for the mechanics.
 *   **Date:** 2026-12-04
 *   **Builds on:**
     *   [Effort-Aware Set Suggestions](./effort_aware_set_suggestions.md): the heavier pre-fill (§5), the pain flag (§6), readiness (§4). Built and live.

@@ -9,6 +9,27 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-08
+
+Built on JBN's request ("build 6-8"), ahead of the M7 check on 2027-01-01 that the three designs named. None of it is released. Releasing any of it restarts the M7 two-week check, because `GuidedSetView` and `ProgramDetailView` change.
+
+#### Added
+
+* **Program reset** (`docs/designs/program_reset.md`, R1 to R4 A and the two follow-up decisions):
+    * The program screen has "Start over at Day 1" for the active program, with a confirmation: "Your next workout will start at Cycle 1, Day 1. Your workout history will not be deleted."
+    * It writes the same `VersionActivated` (mode `startOver`) as "Make active, start at Day 1". The rotation now restarts the cycle count too (Cycle 1), and a switch scheduled for another version stays pending.
+    * The button is greyed out while a workout is open, with "Finish or end your current workout before restarting this program."
+* **Warm-up sets in programs** (`docs/designs/warm_up_sets.md`, W1 to W5 and the three requirements):
+    * Program text: `Squat - warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg`. The core marks warm-up groups (`warm_up` on a set group; older programs read unchanged) and writes them back first. A warm-up has reps or a time and an optional weight only.
+    * Workout: planned warm-ups come first on the set card ("Warm-up 1 of 2"), log as warm-ups, never count as sets, and have "Skip warm-ups". Warm-ups have their own numbering, so a working set's "Last time" never reads a warm-up.
+    * Weight: the last planned warm-up of the exercise at the same position, else the program's. A warm-up added from the menu is never read as a planned one.
+    * Write a program: a "Warm-up sets" section with its own rows.
+* **Automated progression** (`docs/designs/automated_progression.md`, Q1 B, Q2 to Q6 A, rules 1 to 6):
+    * Tap an exercise on the program screen to choose None, Linear, Top set or Rep total, the step (default 2.5 kg or 5 lb, any multiple of 0.5) and an optional deload (off by default; 10% after 3 missed workouts). The sheet shows the rule as a sentence and a preview ("Next time: 102.5 kg if every set reaches 10 reps").
+    * The rule is kept in the diary as a new `ProgressionRuleSet` entry per program and exercise; the newest wins and None clears it. Older builds keep it as an unknown entry. The program never changes.
+    * During a workout, set 1 of an exercise with a rule shows the rule's result with its reason in place of the heavier suggestion, and "Use 100" restores last time's weight. An increase needs an RPE on every set read; pain or Low readiness holds it back. A Low readiness workout isn't a miss; a pain-flagged workout neither counts nor ends the deload streak.
+* Tests: rotation and projector tests for the reset, unit tests for warm-ups (plan, identity, matching by position, corrections) and progression (each rule, the deload table, pain and readiness, the diary entry), and UI tests for all three.
+
 ### 2026-12-07
 
 #### Decided

@@ -8,22 +8,25 @@ import WorkoutCore
 enum SetProgress {
     /// The freshness check: false only for a prescribed set that is already
     /// covered (done or skipped). Warm-up and extra sets have no planned slot
-    /// to repeat, so they are guarded by the lock alone. Call it on freshly
+    /// to repeat, so they are guarded by the lock alone. A planned warm-up
+    /// (2026-12-07) is checked like a prescribed set. Call it on freshly
     /// read sets in the same main-actor step as the `append`.
     static func shouldWrite(_ p: PlannedSet, kind: SetKind, logged: [SetView]) -> Bool {
-        kind != .prescribed || !SetSequence.isLogged(p, in: logged)
+        let planned: SetKind = p.isWarmUp ? .warmup : .prescribed
+        return kind != planned || !SetSequence.isLogged(p, in: logged)
     }
 
-    /// A non-voided prescribed set for this slot and set index, with status done.
+    /// The logged set for this planned set (prescribed, or a planned warm-up),
+    /// not voided, with status done.
     static func isDone(_ p: PlannedSet, in logged: [SetView]) -> Bool {
-        logged.contains { s in
-            !s.voided && s.kind == .prescribed && s.slotRef == p.slotRef && s.setIndex == p.setIndex
-                && s.status == SetStatus.done.rawValue
-        }
+        logged.contains { SetSequence.matches($0, p) && $0.status == SetStatus.done.rawValue }
     }
 
+    /// Working sets only: planned warm-ups never count toward sets left
+    /// (JBN-decision 2026-12-07).
     static func progress(plan: [PlannedSet], logged: [SetView]) -> (done: Int, skipped: Int, total: Int) {
         var done = 0, skipped = 0
+        let plan = plan.filter { !$0.isWarmUp }
         for p in plan {
             if isDone(p, in: logged) {
                 done += 1
@@ -57,6 +60,6 @@ enum SetProgress {
     /// nil when the plan no longer has it. Used for "timed" on skipped sets (E3).
     nonisolated static func planned(for slotRef: SlotRefValue?, setIndex: Int, in plan: [PlannedSet]) -> PlannedSet? {
         guard let slotRef else { return nil }
-        return plan.first { $0.slotRef == slotRef && $0.setIndex == setIndex }
+        return plan.first { !$0.isWarmUp && $0.slotRef == slotRef && $0.setIndex == setIndex }
     }
 }

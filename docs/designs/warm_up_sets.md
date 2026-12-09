@@ -1,7 +1,7 @@
 # Warm-up Sets in Programs
 
 *   **Author:** Jesse Ngolab
-*   **Status:** **Decided** (JBN-decisions 2026-12-07: W1 A, W2 B, W3 A, W4 A, W5 A), with three implementation requirements (JBN, 2026-12-07). Not built: building waits for the M7 check on 2027-01-01 (W5).
+*   **Status:** **Decided** (JBN-decisions 2026-12-07: W1 A, W2 B, W3 A, W4 A, W5 A), with three implementation requirements (JBN, 2026-12-07). Built 2026-12-08 on JBN's request ("build 6-8"), ahead of the M7 check that W5 named; not released. Releasing it restarts the M7 two-week check, because GuidedSetView and ProgramDetailView change.
 *   **Date:** 2026-12-07
 *   **Source:** item 5 of the remaining-work list (2026-12-04): "per-set weights and warm-up sets". Per-set weights shipped in build 18; this is the second half. Answered in the Claude Doc "PixelLift: Warm-up Sets: Decisions to Answer".
 *   **Builds on:** [universal_import_direction.md](./universal_import_direction.md) decision 7 (prescribed weights), the "Write a program" form (`Features/Import/ProgramWriterView.swift`), the logging screen (`Features/Session/GuidedSetView.swift`).

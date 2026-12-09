@@ -31,6 +31,9 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
     struct Exercise: Codable, Equatable, Identifiable, Sendable {
         var id = UUID()
         var name = ""
+        /// Warm-up sets before the working sets (JBN-decision 2026-12-07,
+        /// W4 A). Rows with no reps write nothing.
+        var warmUps: [WorkSet] = []
         var sets: [WorkSet] = [WorkSet(), WorkSet(), WorkSet()]
         /// Every set as many reps as possible; the set rows' reps are ignored.
         var toFailure = false
@@ -93,20 +96,34 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
             let dropReps = clean(exercise.dropSetReps)
             text += dropReps.isEmpty ? " + 1 dropset" : " + 1 dropset \(dropReps)"
         }
-        let weights = exercise.sets.map { clean($0.weight).replacingOccurrences(of: ",", with: ".") }
-        if let first = weights.first, weights.allSatisfy({ $0 == first }) {
-            if !first.isEmpty { text += " @ \(first) \(unit.rawValue)" }
-        } else {
-            text += " @ \(weights.joined(separator: ", ")) \(unit.rawValue)"
-        }
-        return text
+        text += weightText(exercise.sets, unit: unit)
+        let warm = exercise.warmUps.filter { !clean($0.reps).isEmpty }
+        guard !warm.isEmpty else { return text }
+        // `warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg` (W1 A).
+        let warmReps = warm.map { clean($0.reps) }
+        let warmSets = warmReps.allSatisfy { $0 == warmReps[0] }
+            ? "\(warm.count) x \(warmReps[0])" : "\(warm.count)sets \(warmReps.joined(separator: ","))"
+        return "warm-up \(warmSets)\(weightText(warm, unit: unit)), then \(text)"
     }
 
-    /// Some sets have a weight and others don't: the program text can't say
-    /// that, so the form asks for all or none.
+    /// ` @ 100 kg`, or ` @ 100, 105, 110 kg` when the rows differ, or empty.
+    private static func weightText(_ rows: [WorkSet], unit: Unit) -> String {
+        let weights = rows.map { clean($0.weight).replacingOccurrences(of: ",", with: ".") }
+        guard let first = weights.first else { return "" }
+        if weights.allSatisfy({ $0 == first }) {
+            return first.isEmpty ? "" : " @ \(first) \(unit.rawValue)"
+        }
+        return " @ \(weights.joined(separator: ", ")) \(unit.rawValue)"
+    }
+
+    /// Some sets (or warm-ups) have a weight and others don't: the program
+    /// text can't say that, so the form asks for all or none.
     static func weightsIncomplete(_ exercise: Exercise) -> Bool {
-        let filled = exercise.sets.filter { !clean($0.weight).isEmpty }.count
-        return filled > 0 && filled < exercise.sets.count
+        let warm = exercise.warmUps.filter { !clean($0.reps).isEmpty }
+        return [exercise.sets, warm].contains { rows in
+            let filled = rows.filter { !clean($0.weight).isEmpty }.count
+            return filled > 0 && filled < rows.count
+        }
     }
 
     /// What still stops "Next": a program name and at least one exercise.
@@ -154,7 +171,7 @@ nonisolated struct ProgramDraft: Codable, Equatable, Sendable {
 
 nonisolated extension ProgramDraft.Exercise {
     private enum Keys: String, CodingKey {
-        case id, name, sets, weight, toFailure, dropSet, dropSetReps
+        case id, name, warmUps, sets, weight, toFailure, dropSet, dropSetReps
     }
 
     /// Reads drafts saved before 2026-12-06, which kept one `weight` for the
@@ -163,6 +180,7 @@ nonisolated extension ProgramDraft.Exercise {
         let c = try decoder.container(keyedBy: Keys.self)
         id = try c.decode(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
+        warmUps = try c.decodeIfPresent([ProgramDraft.WorkSet].self, forKey: .warmUps) ?? []
         sets = try c.decode([ProgramDraft.WorkSet].self, forKey: .sets)
         toFailure = try c.decode(Bool.self, forKey: .toFailure)
         dropSet = try c.decode(Bool.self, forKey: .dropSet)
@@ -176,6 +194,7 @@ nonisolated extension ProgramDraft.Exercise {
         var c = encoder.container(keyedBy: Keys.self)
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
+        try c.encode(warmUps, forKey: .warmUps)
         try c.encode(sets, forKey: .sets)
         try c.encode(toFailure, forKey: .toFailure)
         try c.encode(dropSet, forKey: .dropSet)

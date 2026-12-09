@@ -120,6 +120,9 @@ enum Projector {
             let id = p.targetEventId
             try context.fetch(FetchDescriptor<ActivityView>(predicate: #Predicate { $0.eventId == id })).first?.voided = true
 
+        case .progressionRuleSet:
+            break // Read from the diary by `EventStore.progressionRules` (no projection).
+
         case .unknown:
             break // A5: kept in the diary, skipped here.
         }

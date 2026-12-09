@@ -56,4 +56,31 @@ struct ProjectorTests {
         try store.append(.sessionFinished(SessionFinished(sessionId: s)))
         #expect(try store.rotation().next(dayCount: 3) == 1)
     }
+
+    /// Program reset (R1 A, R3 A): earlier sessions keep their cycle and
+    /// day; the next one is Cycle 1, Day 1, also after a rebuild.
+    @Test func aResetKeepsHistoryAndRestartsTheCycle() throws {
+        let store = try makeStore()
+        let version = UUID(), program = UUID()
+        try store.append(programEvents(programId: program, versionId: version, labels: ["A", "B"]))
+        var sessions: [UUID] = []
+        for (day, week) in [(0, 1), (1, 1), (0, 2)] {
+            let s = UUID()
+            sessions.append(s)
+            try store.append(.sessionStarted(SessionStarted(sessionId: s, versionId: version, dayIndex: day, week: week)))
+            try store.append(.sessionFinished(SessionFinished(sessionId: s)))
+        }
+        #expect(try store.rotation().week == 2)
+        #expect(try store.rotation().next(dayCount: 2) == 1)
+        try store.append(.versionActivated(VersionActivated(programId: program, versionId: version, startDayIndex: 0,
+                                                            mode: .startOver)))
+        for _ in 0..<2 {
+            #expect(try store.rotation().week == 1)
+            #expect(try store.rotation().next(dayCount: 2) == 0)
+            let weeks = try store.context.fetch(FetchDescriptor<SessionView>())
+                .map { "day \($0.dayIndex ?? -1) cycle \($0.week ?? -1)" }
+            #expect(weeks.sorted() == ["day 0 cycle 1", "day 0 cycle 2", "day 1 cycle 1"], "history keeps its cycle and day")
+            try store.rebuild()
+        }
+    }
 }

@@ -66,6 +66,24 @@ fn target_text(t: &Target) -> CoreResult<String> {
 /// [`CoreError::Internal`] if a group has a
 /// target or count that has no canonical text.
 pub fn write_prescription(groups: &[SetGroup]) -> CoreResult<String> {
+    // Warm-ups write first: `warm-up 2 x 5, then 3 x 5` (JBN-decision
+    // 2026-12-07, W1 A). Each part follows the rules below on its own.
+    if groups.iter().any(|g| g.warm_up) {
+        let (warm, work): (Vec<SetGroup>, Vec<SetGroup>) =
+            groups.iter().cloned().partition(|g| g.warm_up);
+        let warm: Vec<SetGroup> = warm
+            .into_iter()
+            .map(|mut g| {
+                g.warm_up = false;
+                g
+            })
+            .collect();
+        return Ok(format!(
+            "warm-up {}, then {}",
+            write_prescription(&warm)?,
+            write_prescription(&work)?
+        ));
+    }
     // A weight shared by every group writes last: `3sets 5 reps @ 100 kg`
     // (JBN-decision 2026-12-02). Different weights keep the original text.
     if let Some(load) = groups.iter().find_map(|g| g.load) {
@@ -265,6 +283,22 @@ mod tests {
         assert!(
             crate::grammar::parse_prescription("3x5 @ 75%").is_err(),
             "a percentage isn't a load; the fallback keeps it as a note"
+        );
+    }
+
+    /// JBN-decision 2026-12-07: warm-ups write first and read back.
+    #[test]
+    fn warm_ups_round_trip() {
+        assert_eq!(
+            round_trip("warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg"),
+            "warm-up 2sets 5 reps @ 60 kg, then 3sets 5 reps @ 100 kg"
+        );
+        let groups = crate::grammar::parse_prescription("warm-up 2 x 5 @ 40, 60 kg, then 3 x 5")
+            .unwrap()
+            .groups;
+        assert!(
+            write_prescription(&groups).is_err(),
+            "different warm-up weights keep the text"
         );
     }
 

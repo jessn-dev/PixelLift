@@ -154,6 +154,8 @@ nonisolated enum DiaryEvent: Equatable, Sendable {
     case activityLogged(ActivityLogged)
     case activityCorrected(ActivityCorrected)
     case activityVoided(TargetEvent)
+    /// Automated Progression (2026-12-04, Q3 A).
+    case progressionRuleSet(ProgressionRuleSet)
     case unknown(type: String, schemaVersion: Int, payload: Data)
 
     /// The schema version this build writes for every known type.
@@ -162,7 +164,7 @@ nonisolated enum DiaryEvent: Equatable, Sendable {
     static let knownTypes: Set<String> = [
         "ProgramVersionSaved", "VersionActivated", "VersionSwitchScheduled", "VersionSwitchCancelled",
         "SessionStarted", "SetLogged", "SetCorrected", "SetVoided", "DaySkipped", "DayPicked",
-        "SessionFinished", "ActivityLogged", "ActivityCorrected", "ActivityVoided",
+        "SessionFinished", "ActivityLogged", "ActivityCorrected", "ActivityVoided", "ProgressionRuleSet",
     ]
 
     var typeName: String {
@@ -181,6 +183,7 @@ nonisolated enum DiaryEvent: Equatable, Sendable {
         case .activityLogged: "ActivityLogged"
         case .activityCorrected: "ActivityCorrected"
         case .activityVoided: "ActivityVoided"
+        case .progressionRuleSet: "ProgressionRuleSet"
         case .unknown(let type, _, _): type
         }
     }
@@ -205,6 +208,7 @@ nonisolated enum DiaryEvent: Equatable, Sendable {
         case .sessionFinished(let p): return try e.encode(p)
         case .activityLogged(let p): return try e.encode(p)
         case .activityCorrected(let p): return try e.encode(p)
+        case .progressionRuleSet(let p): return try e.encode(p)
         case .unknown(_, _, let data): return data
         }
     }
@@ -231,6 +235,7 @@ nonisolated enum DiaryEvent: Equatable, Sendable {
         case "ActivityLogged": return .activityLogged(try d.decode(ActivityLogged.self, from: payload))
         case "ActivityCorrected": return .activityCorrected(try d.decode(ActivityCorrected.self, from: payload))
         case "ActivityVoided": return .activityVoided(try d.decode(TargetEvent.self, from: payload))
+        case "ProgressionRuleSet": return .progressionRuleSet(try d.decode(ProgressionRuleSet.self, from: payload))
         default: return .unknown(type: type, schemaVersion: schemaVersion, payload: payload)
         }
     }
