@@ -103,12 +103,13 @@ pub const PAGE_LIMIT: i32 = 100;
 pub const DELETE_LIMIT: usize = 500;
 
 /// The time one `DELETE /v1/account` call spends (Apple revocation and
-/// batch retries together) before it stops with `more` set: 7 of the
-/// Lambda's 10 seconds.
-pub const DELETE_TIME_BUDGET: std::time::Duration = std::time::Duration::from_secs(7);
+/// batch retries together) before it stops with `more` set: 5 of the
+/// Lambda's 10 seconds, leaving 5 for the last page and the reply
+/// (JBN-decision 2026-12-09).
+pub const DELETE_TIME_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long after an account deletion no upload can start a new backup in
-/// that partition (24 hours, in milliseconds). Longer than any token or
+/// that partition (24 hours, in milliseconds; JBN-decision 2026-12-09). Longer than any token or
 /// credential a signed-in phone still holds (1 hour), so another phone
 /// still signed in to the deleted account can't bring the backup back.
 pub const DELETED_HOLD_MS: i64 = 24 * 60 * 60 * 1000;
@@ -392,24 +393,25 @@ impl<S: Store, R: Revoker> App<S, R> {
             .iter()
             .map(|e| store::event_item(pk, &upload.diary_id, e))
             .collect();
-        match store::write_all(&self.store, items, self.retry).await {
-            Ok(_) => {}
-            Err(StoreError::Incomplete { unprocessed }) => {
-                log.unprocessed = unprocessed;
-                // Deleted while this batch was being written: remove what it
-                // wrote rather than leave part of it in the deleted partition.
-                if head.is_none()
-                    && matches!(self.deleted_recently(pk, deleted_before).await, Ok(true))
-                {
-                    return self.undo_after_deletion(pk, &upload).await;
-                }
-                return error(
-                    503,
-                    "incomplete",
-                    "not every event was stored; resend the request",
-                );
+        if let Err(e) = store::write_all(&self.store, items, self.retry).await {
+            // Deleted while this batch was being written, whatever stopped the
+            // write: remove what it wrote rather than leave part of it (and
+            // the device item it claimed) in the deleted partition.
+            if head.is_none() && matches!(self.deleted_recently(pk, deleted_before).await, Ok(true))
+            {
+                return self.undo_after_deletion(pk, &upload).await;
             }
-            Err(e) => return store_failure(e),
+            return match e {
+                StoreError::Incomplete { unprocessed } => {
+                    log.unprocessed = unprocessed;
+                    error(
+                        503,
+                        "incomplete",
+                        "not every event was stored; resend the request",
+                    )
+                }
+                e => store_failure(e),
+            };
         }
 
         // Move the mark only after every item is stored.
