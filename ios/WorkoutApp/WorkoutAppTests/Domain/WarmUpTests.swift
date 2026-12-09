@@ -52,6 +52,7 @@ struct WarmUpTests {
         #expect(!SetProgress.isWorking(planned))
         let progress = SetProgress.progress(plan: plan, logged: [planned])
         #expect(progress.total == 3 && progress.done == 0)
+        #expect(SetProgress.workingCount(plan) == 3, "History and the week rings count working sets only")
         #expect(SetSequence.nowAndNext(plan, logged: [planned]).now == plan[1])
         #expect(!SetProgress.shouldWrite(warm0, kind: .warmup, logged: [planned]), "no double log")
     }
@@ -76,6 +77,24 @@ struct WarmUpTests {
         #expect(try store.lastPlannedWarmUp(exercise: "Squat", position: 0, excluding: earlier) == nil)
         #expect(try store.lastTime(exercise: "Squat", setIndex: 0, excluding: today)?.load == "120",
                 "working sets still read working sets only")
+    }
+
+    /// A skipped set lifted nothing: last time's weight comes from the newest
+    /// done set (a skip in between blanked it), and a skipped warm-up finds
+    /// its own planned warm-up for Correct, not the working set at its index.
+    @Test func skippedSetsNeverStandInForDoneOnes() async throws {
+        let plan = try await plan()
+        let store = try makeStore()
+        let first = UUID(), second = UUID(), today = UUID()
+        try store.append(.sessionStarted(SessionStarted(sessionId: first, versionId: nil, dayIndex: nil, week: nil)))
+        try store.append(.setLogged(logged(plan[2], kind: .prescribed, load: "100", session: first)))
+        try store.append(.sessionStarted(SessionStarted(sessionId: second, versionId: nil, dayIndex: nil, week: nil)))
+        try store.append(.setLogged(logged(plan[2], kind: .prescribed, session: second, status: .skipped)))
+        #expect(try store.lastTime(exercise: "Squat", setIndex: 0, excluding: today)?.load == "100")
+
+        let slot = plan[0].slotRef
+        #expect(SetProgress.planned(for: slot, setIndex: 0, warmUp: true, in: plan) == plan[0])
+        #expect(SetProgress.planned(for: slot, setIndex: 0, in: plan) == plan[2])
     }
 
     /// Requirement 3: a correction keeps the warm-up a planned warm-up, and a

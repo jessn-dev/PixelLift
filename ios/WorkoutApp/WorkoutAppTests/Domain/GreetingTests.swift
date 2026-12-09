@@ -28,6 +28,21 @@ struct GreetingTests {
         #expect(Greeting.daySeed(morning, calendar: cal) == 20_789)
     }
 
+    /// A Japanese or Islamic phone calendar gave a negative seed and a
+    /// negative index (a crash on Home).
+    @Test func otherCalendarsGiveTheSameDay() throws {
+        let zone = try #require(TimeZone(secondsFromGMT: 8 * 3600))
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = zone
+        let day = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 9)))
+        for id in [Calendar.Identifier.japanese, .islamicUmmAlQura, .buddhist, .hebrew] {
+            var cal = Calendar(identifier: id)
+            cal.timeZone = zone
+            #expect(Greeting.daySeed(day, calendar: cal) == 20_789, "\(id)")
+            #expect(Greeting.dailyMessage(on: day, calendar: cal) == Greeting.dailyMessage(on: day, calendar: gregorian))
+        }
+    }
+
     @Test func everyFitnessMessageShowsOnceBeforeAnyRepeats() throws {
         let cal = Calendar(identifier: .gregorian)
         let start = try #require(cal.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))

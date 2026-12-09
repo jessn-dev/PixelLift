@@ -70,6 +70,10 @@ actor BackupEngine {
     private let now: @Sendable () -> Date
     private let calendar: Calendar
     private var running = false
+    /// This iPhone was made the active device while a sync was running: the
+    /// sync clears `activeElsewhere` in the state it saves, which would
+    /// otherwise overwrite the change.
+    private var becameActive = false
     private(set) var status: BackupStatus = .off
 
     init(client: BackupClient, reader: any BackupDiaryReader, stateFile: BackupStateFile,
@@ -90,14 +94,45 @@ actor BackupEngine {
         max(0, ((try? await reader.lastSeq()) ?? 0) - stateFile.load().highWaterSeq)
     }
 
+    /// After a successful claim or Take over: clears `activeElsewhere`. While a
+    /// sync runs it is applied when that sync saves its state; otherwise at
+    /// once. Returns whether the state said another iPhone was active.
+    func becameActiveDevice() -> Bool {
+        if running {
+            becameActive = true
+            return true
+        }
+        var state = stateFile.load()
+        guard state.activeElsewhere != nil else { return false }
+        state.activeElsewhere = nil
+        try? stateFile.save(state)
+        return true
+    }
+
     func sync() async -> BackupStatus {
         guard !running else { return status }
         running = true
         defer { running = false }
 
         var state = stateFile.load()
-        let result = await run(&state)
-        let (next, newStatus) = BackupStatusReducer.reduce(state, result)
+        var result = await run(&state)
+        var (next, newStatus) = BackupStatusReducer.reduce(state, result)
+        if becameActive {
+            next.activeElsewhere = nil
+            becameActive = false
+            // This run was refused before the take-over landed; the server takes
+            // this iPhone now, so run once more instead of reporting "another
+            // iPhone is active" with no retry.
+            if case .notActiveDevice = newStatus {
+                state = next
+                result = await run(&state)
+                (next, newStatus) = BackupStatusReducer.reduce(state, result)
+                if becameActive {
+                    next.activeElsewhere = nil
+                    becameActive = false
+                }
+            }
+        }
         do { try stateFile.save(next) } catch {
             Log.backup.error("state file save failed: \(error.localizedDescription, privacy: .public)")
         }

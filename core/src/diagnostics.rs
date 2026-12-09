@@ -56,14 +56,10 @@ pub fn diagnostics_bundle(
     sheet_names: Option<Vec<String>>,
 ) -> CoreResult<String> {
     let sha256 = sha256_hex(bytes);
-    let (_, workbook) = crate::reader::read(bytes)?;
+    let (kind, workbook) = crate::reader::read(bytes)?;
     let ranking = crate::sheet_score::rank_sheets(&workbook);
-    let selected = sheet_names.unwrap_or_else(|| {
-        ranking
-            .first()
-            .map(|s| vec![s.name.clone()])
-            .unwrap_or_default()
-    });
+    // The import's rule, so an empty list picks the same sheet in both.
+    let selected = crate::chosen_sheets(&ranking, sheet_names);
     let grid: Vec<&Sheet> = workbook
         .sheets
         .iter()
@@ -81,7 +77,18 @@ pub fn diagnostics_bundle(
             .find(|r| r.accepts(sheet))
             .map(|r| r.recognize(sheet))
     });
-    let (draft, error) = match crate::parse_spreadsheet(bytes, file_name, Some(selected.clone())) {
+    // Only the selected sheets: an import would also turn an unselected
+    // text-only sheet ("Notes") into program notes, and this bundle promises
+    // the selected sheets' cells only.
+    let parsed = crate::parse_workbook(
+        kind,
+        &workbook,
+        sha256.clone(),
+        file_name,
+        Some(selected.clone()),
+        crate::OtherSheets::Ignore,
+    );
+    let (draft, error) = match parsed {
         Ok(d) => (Some(d), None),
         Err(e) => (None, Some(e)),
     };

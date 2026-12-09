@@ -8,11 +8,8 @@ final class ProgramResetUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "lb"]
-        app.launch()
-        app.buttons["loadFixtureButton"].tap()
-        XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 15))
+        app = .launched()
+        app.loadFixture()
     }
 
     private var startOver: XCUIElement { app.buttons["startOverButton"] }
@@ -32,12 +29,9 @@ final class ProgramResetUITests: XCTestCase {
     func testStartOverAfterAWorkout() {
         XCTAssertTrue(app.staticTexts["Cycle 1 · Day 1"].exists)
         app.buttons["startButton"].tap()
-        XCTAssertTrue(app.buttons["logSetButton"].waitForExistence(timeout: 5))
-        app.buttons["logSetButton"].tap()
+        app.logSet()
 
-        app.buttons["finishButton"].tap()
-        app.buttons["confirmFinishButton"].firstMatch.tap()
-        if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
+        app.finishWorkout()
         XCTAssertTrue(app.staticTexts["Cycle 1 · Day 2"].waitForExistence(timeout: 5))
 
         // Cancel changes nothing.
@@ -81,11 +75,8 @@ final class ProgressionRuleUITests: XCTestCase {
     @MainActor
     func testSetALinearRule() {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "lb"]
-        app.launch()
-        app.buttons["loadFixtureButton"].tap()
-        XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 15))
+        let app = XCUIApplication.launched()
+        app.loadFixture()
         app.buttons["programLink"].tap()
 
         let exercise = app.buttons["programExercise-Lat pulldown"].firstMatch
@@ -112,35 +103,14 @@ final class ProgressionSuggestionUITests: XCTestCase {
     @MainActor
     func testLinearRuleSuggestsAndUseRestores() {
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "kg"]
-        app.launch()
-
-        app.buttons["tab-Programs"].tap()
-        let menu = app.buttons["newProgramMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
-        app.buttons["Write your own"].tap()
-        let name = app.textFields["writerName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
-        name.tap()
-        name.typeText("Rule Test")
-        app.buttons["writerAddExercise-0"].tap()
-        let exercise = app.textFields["writerExerciseName"]
-        XCTAssertTrue(exercise.waitForExistence(timeout: 10))
-        exercise.tap()
-        exercise.typeText("Back squat")
+        let app = XCUIApplication.launched(unit: "kg")
+        app.startWrittenProgram(name: "Rule Test", exercise: "Back squat")
         // The form starts with three set rows; every row gets reps and a weight.
         for index in 0..<3 {
             app.enter("10", in: app.textFields["writerSetReps-\(index)"])
             app.enter("100", in: app.textFields["writerSetWeight-\(index)"])
         }
-        app.navigationBars["Back squat"].buttons.element(boundBy: 0).tap()
-        app.buttons["writerNext"].tap()
-        let save = app.buttons["saveProgramButton"]
-        XCTAssertTrue(save.waitForExistence(timeout: 15))
-        save.tap()
-        XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 10))
+        app.saveWrittenProgram(exercise: "Back squat")
 
         app.buttons["programLink"].tap()
         let row = app.buttons["programExercise-Back squat"].firstMatch
@@ -160,11 +130,9 @@ final class ProgressionSuggestionUITests: XCTestCase {
             for _ in 0..<3 {
                 XCTAssertEqual(app.textFields["repsField"].value as? String, "10")
                 app.buttons["repsLeft2"].tap()
-                app.buttons["logSetButton"].tap()
+                app.logSet()
             }
-            app.buttons["finishButton"].tap()
-            app.buttons["confirmFinishButton"].firstMatch.tap()
-            if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
+            app.finishWorkout()
             XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 10))
         }
 

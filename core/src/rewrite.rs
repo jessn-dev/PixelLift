@@ -60,11 +60,13 @@ pub fn apply_quick_action(rows: Vec<RowText>, action: QuickAction) -> CoreResult
             if cell.members.len() < 2 {
                 return Err(CoreError::invalid(0, "this row has only one exercise"));
             }
-            // Split after the member whose end is nearest `at_char`.
+            // Split after the member whose end is nearest `at_char`. Counted in
+            // characters, as the app counts them; bytes put the split in the
+            // wrong place for names like `Développé`.
             let mut end = 0usize;
             let mut best = (usize::MAX, 1usize);
             for (i, m) in cell.members.iter().enumerate().take(cell.members.len() - 1) {
-                end += m.len() + if i == 0 { 0 } else { 3 };
+                end += m.chars().count() + if i == 0 { 0 } else { 3 };
                 let d = end.abs_diff(at_char as usize);
                 if d < best.0 {
                     best = (d, i + 1);
@@ -159,7 +161,8 @@ fn adjust_sets(groups: Vec<SetGroup>, delta: i32) -> CoreResult<Vec<SetGroup>> {
     } else if let Some(g) = main.first_mut() {
         g.count = match g.count {
             Count::Exact { n } => Count::Exact {
-                n: (n as i32 + delta).max(1) as u32,
+                // In i64: a count past `i32::MAX` wrapped negative as `i32`.
+                n: (i64::from(n) + i64::from(delta)).clamp(1, i64::from(u32::MAX)) as u32,
             },
             // A missing set count becomes 1 either way.
             Count::Open => Count::Exact { n: 1 },
@@ -239,5 +242,27 @@ mod tests {
         .unwrap();
         assert_eq!(merged[0].exercise_text, "A - B");
         assert_eq!(merged[0].prescription_text, "3sets 10 reps");
+    }
+
+    /// The split offset counts characters, as the app does: `Développé écarté`
+    /// is 16 characters but 20 bytes. Offset 22 is the end of "Row"; counted
+    /// in bytes, the split landed after the first member.
+    #[test]
+    fn split_counts_characters() {
+        let out = apply_quick_action(
+            vec![row("Développé écarté - Row - Fly", "3sets 10 reps")],
+            QuickAction::SplitSuperset { at_char: 22 },
+        )
+        .unwrap();
+        assert_eq!(out[0].exercise_text, "Développé écarté - Row");
+        assert_eq!(out[1].exercise_text, "Fly");
+    }
+
+    #[test]
+    fn a_huge_set_count_never_wraps() {
+        assert_eq!(
+            rx("4294967295sets 5 reps", QuickAction::SetsIncrement),
+            "4294967295sets 5 reps"
+        );
     }
 }

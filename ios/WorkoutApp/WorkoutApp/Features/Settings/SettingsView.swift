@@ -21,11 +21,7 @@ struct SettingsView: View {
     @State private var hasUnknown = false
     @State private var confirmRebuild = false
 
-    private var appVersion: String {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        return "\(v) (\(b))"
-    }
+    private var appVersion: String { AccountSwitch.appVersion }
 
     /// Settings › Data status line (glance pass §8 and §6 wording).
     private var checkStatusText: String {
@@ -157,17 +153,10 @@ struct SettingsView: View {
         .background(Theme.screenBackground)
         .navigationTitle("More")
         .fullScreenCover(isPresented: $showSignIn) {
-            SignInScreen(variant: SignInGate().initialVariant) {
+            SignInScreen(variant: SignInGate().initialVariant, onSignedIn: {
                 SignInGate().recordSignedIn()
                 showSignIn = false
-            }
-            .overlay(alignment: .topTrailing) {
-                Button { showSignIn = false } label: {
-                    Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white.opacity(0.7))
-                }
-                .padding()
-                .accessibilityLabel("Close")
-            }
+            }, onClose: { showSignIn = false })
         }
         .task(id: store.revision) {
             storeEmpty = (try? store.isEmpty()) ?? false

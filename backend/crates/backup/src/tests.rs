@@ -14,6 +14,7 @@ fn app() -> App<MemoryStore> {
         retry: Retry {
             attempts: 2,
             base_delay: Duration::ZERO,
+            max_wait: Duration::ZERO,
         },
         page_limit: 4,
         apple: crate::apple::NoApple,
@@ -57,23 +58,9 @@ fn body(r: &LambdaFunctionUrlResponse) -> serde_json::Value {
     serde_json::from_str(r.body.as_deref().unwrap()).unwrap()
 }
 
-/// Synthetic upload body: events `from..=to` of a diary whose seq 1 id is
-/// `diary`. Ids are `<diary prefix><seq as 12 hex digits>`.
-fn batch(diary: &str, from: i64, to: i64) -> String {
-    let prefix = &diary[..24];
-    let events: Vec<String> = (from..=to)
-        .map(|s| {
-            let id = if s == 1 { diary.to_string() } else { format!("{prefix}{s:012x}") };
-            format!(
-                r#"{{"seq":{s},"id":"{id}","type":"SetLogged","schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z","tz_offset_minutes":0,"payload":{{"n":{s}}}}}"#
-            )
-        })
-        .collect();
-    format!(
-        r#"{{"format":"pixellift-backup","format_version":1,"diary_id":"{diary}","events":[{}]}}"#,
-        events.join(",")
-    )
-}
+#[path = "../tests/support/batch.rs"]
+mod batch_support;
+use batch_support::batch;
 
 const DIARY: &str = "0190a1b2-c3d4-7e5f-8a9b-000000000001";
 const OTHER: &str = "0190ffff-c3d4-7e5f-8a9b-000000000001";
@@ -251,7 +238,7 @@ async fn restore_hides_events_above_the_mark() {
     let stray = wire::parse_upload(&batch(DIARY, 4, 5)).unwrap();
     for e in &stray.events {
         let pk = a.store.heads.borrow().keys().next().unwrap().clone();
-        let item = store::event_item(&pk, e);
+        let item = store::event_item(&pk, DIARY, e);
         a.store
             .items
             .borrow_mut()
@@ -431,8 +418,8 @@ async fn upload_n(a: &App<MemoryStore, impl crate::apple::Revoker>, diary: &str,
     }
 }
 
-/// Account deletion (2026-12-02): the head goes first, then every event;
-/// another partition is untouched; a repeat is a no-op.
+/// Account deletion (2026-12-02): the head goes first (a deletion marker),
+/// then every event; another partition is untouched; a repeat is a no-op.
 #[tokio::test]
 async fn deleting_the_account_empties_the_partition() {
     let a = app();
@@ -465,8 +452,80 @@ async fn deleting_the_account_empties_the_partition() {
     assert_eq!(body(&head)["high_water_seq"], 0);
     let again = a.handle(request("DELETE", "/v1/account", None, "")).await;
     assert_eq!(body(&again)["deleted"], 0);
-    // A new diary can be backed up afterwards.
-    upload_n(&a, OTHER, 2).await;
+    // After the hold, a new diary can be backed up.
+    let later = at(
+        DELETED_HOLD_MS + 1,
+        request("POST", "/v1/events", None, &batch(OTHER, 1, 2)),
+    );
+    let r = a.handle(later).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+}
+
+/// A batch 1 that lands after the account was deleted (another phone still
+/// signed in, or one in flight) can't start the backup again: its events and
+/// the device item its check created are removed, and it gets 409
+/// `account_deleted`.
+#[tokio::test]
+async fn an_upload_after_deletion_leaves_nothing() {
+    let a = app();
+    upload_n(&a, DIARY, 3).await;
+    let r = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+
+    let late = on(
+        PHONE_A,
+        request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+    );
+    let r = a.handle(late).await;
+    assert_eq!(r.status_code, 409, "{:?}", r.body);
+    assert_eq!(body(&r)["error"], "account_deleted");
+    assert!(
+        a.store.items.borrow().is_empty(),
+        "the late events were removed"
+    );
+    assert!(a.store.heads.borrow().is_empty(), "no head came back");
+    assert!(
+        a.store.devices.borrow().is_empty(),
+        "no device item came back"
+    );
+    let head = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&head)["high_water_seq"], 0);
+}
+
+/// Restore returns only the head's diary: events another diary's batch
+/// stored here (its head check raced with this diary's first batch) are
+/// skipped. Items stored before events carried a diary id still count.
+#[tokio::test]
+async fn restore_skips_another_diarys_events() {
+    let a = app();
+    post(&a, &batch(DIARY, 1, 3)).await;
+    let pk = a.store.heads.borrow().keys().next().unwrap().clone();
+    let stray = wire::parse_upload(&batch(OTHER, 1, 2)).unwrap();
+    for e in &stray.events {
+        let item = store::event_item(&pk, OTHER, e);
+        a.store
+            .items
+            .borrow_mut()
+            .insert((pk.clone(), e.id.clone()), item);
+    }
+    // One of this diary's events as stored before 2026-12-09: no diary id.
+    let old = a
+        .store
+        .items
+        .borrow()
+        .iter()
+        .find(|(_, i)| store::item_diary_id(i) == Some(DIARY))
+        .map(|(k, _)| k.clone())
+        .unwrap();
+    a.store
+        .items
+        .borrow_mut()
+        .get_mut(&old)
+        .unwrap()
+        .remove("diary_id");
+
+    let (events, _) = restore_all(&a).await;
+    assert_eq!(events.len(), 3, "only the head's diary, old items included");
 }
 
 /// A large backup is deleted over several calls, at most DELETE_LIMIT
@@ -715,5 +774,58 @@ async fn account_deletion_works_from_any_phone_and_clears_the_device() {
         .await;
     assert_eq!(r.status_code, 200);
     assert!(a.store.devices.borrow().is_empty());
+    assert!(a.store.items.borrow().is_empty());
+}
+
+/// A refused upload never claims the account: the claim waits for the head
+/// check, so a queued later batch (no backup, or one just deleted) leaves no
+/// device item behind.
+#[tokio::test]
+async fn a_refused_upload_claims_nothing() {
+    let a = app();
+    let r = a
+        .handle(on(
+            PHONE_A,
+            request("POST", "/v1/events", None, &batch(DIARY, 4, 6)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 412, "{:?}", r.body);
+    assert!(a.store.devices.borrow().is_empty());
+
+    let r = a
+        .handle(on(
+            PHONE_A,
+            request("POST", "/v1/events", None, &batch(DIARY, 1, 3)),
+        ))
+        .await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(
+        a.store.devices.borrow().len(),
+        1,
+        "an accepted batch claims"
+    );
+}
+
+/// Deletes DynamoDB keeps refusing (throttled) don't answer 503: the marker
+/// is written, so the call answers 200 with `more` and the app sends it again
+/// (it sends Apple's single-use code only once).
+#[tokio::test]
+async fn a_stuck_deletion_answers_more_not_503() {
+    let mut a = app();
+    upload_n(&a, DIARY, 3).await;
+    a.store.stuck_deletes = true;
+    let r = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["more"], true);
+    let head = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(
+        body(&head)["high_water_seq"],
+        0,
+        "the backup reads as deleted"
+    );
+
+    a.store.stuck_deletes = false;
+    let r = a.handle(request("DELETE", "/v1/account", None, "")).await;
+    assert_eq!(body(&r)["more"], false);
     assert!(a.store.items.borrow().is_empty());
 }

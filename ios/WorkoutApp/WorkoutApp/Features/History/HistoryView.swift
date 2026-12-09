@@ -70,19 +70,21 @@ struct HistoryView: View {
             }
             }
         }
-        .task(id: allSessions.count) { loadPlannedTotals() }
+        // The diary revision, not the session count: an erase and restore with
+        // the same number of sessions left the old totals.
+        .task(id: store.revision) { loadPlannedTotals() }
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, barInset, for: .scrollContent)
         .background(Theme.screenBackground)
         .navigationTitle("History")
     }
 
-    /// Sets logged, not voided: planned sets for a program day (to compare
-    /// with the plan), every working set for a free session. Warm-ups never
-    /// count.
+    /// Sets done, not voided: planned sets for a program day (to compare
+    /// with the plan), every working set for a free session. Warm-ups and
+    /// skipped sets never count: skipping 6 of 10 showed "10 of 10".
     private func loggedCount(_ session: UUID, planned: Bool) -> Int {
         allSets.filter {
-            $0.sessionId == session && !$0.voided && (planned ? $0.kind == .prescribed : $0.kind != .warmup)
+            $0.sessionId == session && SetProgress.isWorking($0) && (!planned || $0.kind == .prescribed)
         }.count
     }
 
@@ -97,7 +99,7 @@ struct HistoryView: View {
             if cache[key] == nil,
                let json = (try? Projector.version(vid, in: store.context))?.programJson,
                let program = try? CoreBridge.program(json: json) {
-                cache[key] = SetSequence.plan(program: program, dayIndex: day).count
+                cache[key] = SetProgress.workingCount(SetSequence.plan(program: program, dayIndex: day))
             }
             if let n = cache[key] { totals[s.sessionId] = n }
         }
@@ -199,7 +201,7 @@ struct SessionDetailView: View {
     /// planned set can no longer be found.
     private func timed(_ s: SetView) -> Bool? {
         guard s.status == SetStatus.skipped.rawValue else { return s.durationSeconds != nil }
-        return SetProgress.planned(for: s.slotRef, setIndex: s.setIndex, in: plan)?.isTimed
+        return SetProgress.planned(for: s.slotRef, setIndex: s.setIndex, warmUp: SetSequence.isPlannedWarmUp(s), in: plan)?.isTimed
     }
 
     private func row(_ s: SetView) -> some View {

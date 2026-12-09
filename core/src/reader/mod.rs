@@ -128,7 +128,12 @@ fn read_csv(bytes: &[u8]) -> Workbook {
                 chars.next();
                 field.push('"');
             }
-            '"' => quoted = !quoted,
+            // Closes a quoted field.
+            '"' if quoted => quoted = false,
+            // Opens one only at the start of a field (RFC 4180). Elsewhere it is
+            // text: `24" box jump` used to swallow every row after it.
+            '"' if field.trim().is_empty() => quoted = true,
+            '"' => field.push('"'),
             c if c == sep && !quoted => {
                 push(&mut field, row, col);
                 col += 1;
@@ -319,6 +324,18 @@ mod tests {
         assert_eq!(sheet.get(2, 2).unwrap().text, "Squat, back");
         assert_eq!(sheet.get(4, 2).unwrap().text, "Row \"heavy\"");
         assert_eq!(sheet.get(2, 3).unwrap().kind, CellKind::Number);
+    }
+
+    /// An inch mark inside a field is text, not the start of a quoted field
+    /// that swallows the rest of the file.
+    #[test]
+    fn a_quote_inside_a_field_is_text() {
+        let csv = "Day,Exercise,Sets,Reps\nDay 1,24\" box jump,3,10\nDay 1,Squat,3,5\n";
+        let (_, book) = read(csv.as_bytes()).unwrap();
+        let sheet = &book.sheets[0];
+        assert_eq!(sheet.get(2, 2).unwrap().raw, "24\" box jump");
+        assert_eq!(sheet.get(2, 4).unwrap().text, "10");
+        assert_eq!(sheet.get(3, 2).unwrap().text, "Squat");
     }
 
     #[test]

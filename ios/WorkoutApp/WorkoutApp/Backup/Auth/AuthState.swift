@@ -12,27 +12,40 @@ final class AuthState {
     private(set) var email: String?
     /// From the ID token: the name Apple shared at sign-up, if any.
     private(set) var name: String?
+    /// The account was deleted and the screens still show signed in: set
+    /// when the deletion succeeds, cleared by `signOut()`. Kept here, not in
+    /// the Delete account button, because switching tabs while it works
+    /// destroys the button and its alert, and the sign-out never ran.
+    private(set) var signOutAfterDeletion = false
 
     init(store: any TokenStore = KeychainTokenStore()) {
-        let tokens = store.load()
-        isSignedIn = tokens != nil
-        email = tokens.flatMap { Self.email(fromIdToken: $0.idToken) }
-        name = tokens.flatMap { Self.claim("name", fromIdToken: $0.idToken) }
+        (isSignedIn, email, name) = Self.read(store)
     }
 
     func didSignIn(store: any TokenStore = KeychainTokenStore()) {
+        (isSignedIn, email, name) = Self.read(store)
+    }
+
+    /// Signed in, email and name from the stored tokens, for `init` and
+    /// `didSignIn`.
+    private static func read(_ store: any TokenStore) -> (Bool, String?, String?) {
         let tokens = store.load()
-        isSignedIn = tokens != nil
-        email = tokens.flatMap { Self.email(fromIdToken: $0.idToken) }
-        name = tokens.flatMap { Self.claim("name", fromIdToken: $0.idToken) }
+        return (tokens != nil,
+                tokens.flatMap { email(fromIdToken: $0.idToken) },
+                tokens.flatMap { claim("name", fromIdToken: $0.idToken) })
     }
 
     func signOut() async {
         await AppAuth.session.signOut()
+        signOutAfterDeletion = false
         isSignedIn = false
         email = nil
         name = nil
     }
+
+    /// After a successful account deletion: the screens sign out when the
+    /// "Account deleted" alert closes, or at once if it can't show.
+    func accountDeleted() { signOutAfterDeletion = true }
 
     /// Reads the `email` claim without verifying: display only. The server
     /// verifies the token on every backup call.

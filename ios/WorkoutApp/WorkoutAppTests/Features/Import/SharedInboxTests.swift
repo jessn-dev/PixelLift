@@ -37,6 +37,30 @@ struct SharedInboxTests {
         #expect(box.takeAll().isEmpty, "taken items are deleted")
     }
 
+    /// One item per import: the rest stay in the inbox (taking them all lost
+    /// every item after the first).
+    @Test func takeOldestLeavesTheRest() throws {
+        let box = inbox()
+        try box.save(.init(kind: .text, value: "Squat 3x5", sharedAt: Date(timeIntervalSince1970: 200)))
+        try box.save(.init(kind: .url, value: "https://example.com/plan", sharedAt: Date(timeIntervalSince1970: 100)))
+        try Data("not json".utf8).write(to: box.directory.appending(path: "b.json"))
+        #expect(box.takeOldest()?.kind == .url)
+        #expect(box.takeOldest()?.value == "Squat 3x5")
+        #expect(box.takeOldest() == nil)
+        #expect((try FileManager.default.contentsOfDirectory(atPath: box.directory.path())).isEmpty)
+    }
+
+    /// Two shares in the same second (`sharedAt` keeps whole seconds) still
+    /// come out in the order they were shared: the file name holds the
+    /// milliseconds.
+    @Test func sharesInOneSecondKeepTheirOrder() throws {
+        let box = inbox()
+        try box.save(.init(kind: .text, value: "second", sharedAt: Date(timeIntervalSince1970: 100.7)))
+        try box.save(.init(kind: .text, value: "first", sharedAt: Date(timeIntervalSince1970: 100.2)))
+        #expect(box.takeOldest()?.value == "first")
+        #expect(box.takeOldest()?.value == "second")
+    }
+
     /// The extension writes this exact JSON shape.
     @Test func theExtensionsFormatReads() throws {
         let box = inbox()

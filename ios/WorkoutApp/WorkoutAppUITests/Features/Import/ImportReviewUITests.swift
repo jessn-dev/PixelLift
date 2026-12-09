@@ -50,7 +50,8 @@ final class ImportReviewUITests: XCTestCase {
         // Keep the other two as written.
         for name in ["Walking lunge", "Cable fly"] {
             let r = row(app, containing: name)
-            if !r.isHittable { app.swipeUp() }
+            XCTAssertTrue(r.waitForExistence(timeout: 5))
+            for _ in 0..<3 where !r.isHittable { app.swipeUp() }
             r.tap()
             let keep = app.switches["keepAsIsToggle"]
             XCTAssertTrue(keep.waitForExistence(timeout: 5))

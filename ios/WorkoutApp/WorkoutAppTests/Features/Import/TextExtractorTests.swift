@@ -24,6 +24,14 @@ struct TextExtractorTests {
                 ["Day 1 – Legs", "Back squat   3 × 5", "Leg press   3x10", "Rest 90s & stretch – done"])
     }
 
+    /// An escaped entity decodes once, the same way every run (a dictionary's
+    /// order used to decide).
+    @Test func escapedEntitiesDecodeOnce() {
+        for _ in 0..<5 {
+            #expect(TextExtractor.htmlText("<p>3 &amp;times; 5 &amp;#215;</p>") == "3 &times; 5 &#215;")
+        }
+    }
+
     @Test func recognizedPiecesGoBackIntoLines() {
         let p = { (t: String, x: Double, y: Double) in
             TextExtractor.Piece(text: t, box: CGRect(x: x, y: y, width: 0.2, height: 0.04))

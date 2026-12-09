@@ -58,7 +58,35 @@ pub fn parse_spreadsheet(
         diagnostics::sha256_hex(bytes),
         file_name,
         sheet_names,
+        OtherSheets::Import,
     )
+}
+
+/// What [`parse_workbook`] does with the sheets that weren't selected.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OtherSheets {
+    /// A text-only sheet becomes program notes; a schedule sheet is reported
+    /// (the import).
+    Import,
+    /// Left out entirely: the diagnostics bundle promises the selected
+    /// sheets' cells only, and a "Notes" sheet can be personal.
+    Ignore,
+}
+
+/// The sheets an import reads: `sheet_names` when it names any, otherwise
+/// the top-ranked sheet. One rule for the import and the diagnostics bundle,
+/// so an empty list means the same in both.
+pub(crate) fn chosen_sheets(
+    ranking: &[sheet_score::SheetScore],
+    sheet_names: Option<Vec<String>>,
+) -> Vec<String> {
+    match sheet_names {
+        Some(names) if !names.is_empty() => names,
+        _ => ranking
+            .first()
+            .map(|s| vec![s.name.clone()])
+            .unwrap_or_default(),
+    }
 }
 
 /// Import from text pulled out of a PDF, a photo, a web page or pasted by
@@ -104,6 +132,7 @@ pub fn parse_text(
         diagnostics::sha256_hex(source_bytes),
         file_name,
         None,
+        OtherSheets::Import,
     )?;
     if source == TextSource::Photo {
         reader::ocr::flag_rows(&mut draft, &fixes);
@@ -170,21 +199,19 @@ impl TextSource {
 
 /// The shared import steps after reading: rank the sheets, recognize, and
 /// build the draft.
-fn parse_workbook(
+pub(crate) fn parse_workbook(
     kind: FileKind,
     workbook: &grid::Workbook,
     sha256: String,
     file_name: &str,
     sheet_names: Option<Vec<String>>,
+    other_sheets: OtherSheets,
 ) -> CoreResult<ImportDraft> {
     let ranking = sheet_score::rank_sheets(workbook);
-    let selected = match sheet_names {
-        Some(names) if !names.is_empty() => names,
-        _ => ranking
-            .first()
-            .map(|s| vec![s.name.clone()])
-            .ok_or(CoreError::NoProgramFound)?,
-    };
+    let selected = chosen_sheets(&ranking, sheet_names);
+    if selected.is_empty() {
+        return Err(CoreError::NoProgramFound);
+    }
 
     let mut report = ParseReport::default();
     let mut rows = Vec::new();
@@ -243,43 +270,48 @@ fn parse_workbook(
     // A10: the weekly schedule sheet is not imported; say so. A text-only
     // sheet ("Guidelines": warm-up, rest, stop if it hurts) becomes program
     // notes (JBN-decision 2026-12-02).
-    for s in &workbook.sheets {
+    for s in workbook
+        .sheets
+        .iter()
+        .filter(|_| other_sheets == OtherSheets::Import)
+    {
         let lower = s.name.to_ascii_lowercase().replace(['_', '-'], " ");
         let schedule = lower.contains("split") || lower.contains("weekly");
-        if !selected.contains(&s.name) && !schedule && is_text_only(s) {
+        if selected.contains(&s.name) {
+            continue;
+        }
+        let message = if schedule {
+            format!("Sheet '{}' (weekly schedule) not imported", s.name)
+        } else if is_text_only(s) {
             rows.extend(assemble::note_rows_from_sheet(s, &mut next_id));
-            report.push(
-                Severity::Info,
-                model::Src {
-                    sheet: s.name.clone(),
-                    row: None,
-                    col: None,
-                    raw: String::new(),
-                },
-                s.name.clone(),
-                format!("Sheet '{}' imported as program notes", s.name),
-                None,
-            );
-        }
-        if !selected.contains(&s.name) && schedule {
-            report.push(
-                Severity::Info,
-                model::Src {
-                    sheet: s.name.clone(),
-                    row: None,
-                    col: None,
-                    raw: String::new(),
-                },
-                s.name.clone(),
-                format!("Sheet '{}' (weekly schedule) not imported", s.name),
-                None,
-            );
-        }
+            format!("Sheet '{}' imported as program notes", s.name)
+        } else {
+            continue;
+        };
+        let src = model::Src {
+            sheet: s.name.clone(),
+            row: None,
+            col: None,
+            raw: String::new(),
+        };
+        report.push(Severity::Info, src, s.name.clone(), message, None);
     }
 
     let sheet_for_src = selected.first().cloned().unwrap_or_default();
-    let built = assemble::build_from_rows(&sheet_for_src, &rows)?;
+    let mut built = assemble::build_from_rows(&sheet_for_src, &rows)?;
     report.items.extend(built.row_report.items);
+    // `build_from_rows` reads every row as fresh text, so a recognizer's
+    // warning on a row (a date in the reps, an unsure packed line) didn't
+    // show on the row. Mark it unsure, as photo reading does.
+    for row in &mut built.rows {
+        let warned = report
+            .items
+            .iter()
+            .any(|i| i.severity == Severity::Warning && i.row_id == Some(row.row_id));
+        if warned && row.status == assemble::RowStatus::Ok {
+            row.status = assemble::RowStatus::Unsure;
+        }
+    }
 
     Ok(ImportDraft {
         source_file_name: file_name.to_string(),

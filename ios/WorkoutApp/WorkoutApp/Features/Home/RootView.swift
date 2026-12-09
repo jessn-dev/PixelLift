@@ -48,7 +48,17 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: showTabBar)
-        .onChange(of: tab) { showTabBar = true }
+        // Leaving More after a deletion finished there (behind a pushed screen
+        // or its alert) signs out too: the change below fired while on More.
+        .onChange(of: tab) {
+            showTabBar = true
+            if auth.signOutAfterDeletion, tab != .more { Task { await auth.signOut() } }
+        }
+        // Deleted while More was left: its "Account deleted" alert is gone with
+        // it, so sign out now. On More the alert closing signs out.
+        .onChange(of: auth.signOutAfterDeletion) { _, pending in
+            if pending, tab != .more { Task { await auth.signOut() } }
+        }
         // An import started elsewhere (Programs) opens its review on Home.
         .onChange(of: importer.openDraftId) { _, id in if id != nil { tab = .home } }
         // Import failures are shown on Home too.

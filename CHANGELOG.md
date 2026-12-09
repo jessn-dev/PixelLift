@@ -9,6 +9,81 @@ All notable changes to this project are recorded here, newest first.
 
 ## Unreleased (Epic 1 in progress)
 
+### 2026-12-09
+
+Fixes from a second code review (flaky logic and flaky tests). Nothing here is released, and the backend changes are not deployed. Releasing these restarts the M7 two-week check: `GuidedSetView`, `HomeView`, `HistoryView`, `ReviewView` and `SettingsView` change.
+
+#### Fixed
+
+* **Core:**
+    * A name with a non-ASCII character next to `&` or `,` (`Farmer’s walk`, `45° incline`, `Développé couché & Soulevé de terre`) could crash the exercise splitter. It now compares bytes, never slicing inside a character.
+    * CSV: a quote inside an unquoted field (`5" box jump`) is text. It used to start a quoted field and swallow the rest of the row.
+* **Backend (not deployed):**
+    * Restore reads events with consistent reads, so a restore right after a backup can't miss the newest batch.
+    * The batch retry stops when its waiting budget (3 seconds in Lambda) is spent, instead of running past the function's timeout.
+    * Claiming a device returns the device it wrote (`ReturnValues ALL_NEW`); the reply no longer reads it again, which another phone could change in between.
+    * Sign in with Apple: when fetching Apple's keys fails, the cached keys are used, so a short Apple outage doesn't stop sign-in. A clock change can no longer make the cache look young forever.
+    * **Upload and delete races** (review item 3, JBN-decision 2026-12-09: option B, targeted fixes). Each event item now stores its `diary_id`, and restore skips items of another diary, so a batch whose head check raced with a new diary can't make every restore fail. Delete account replaces the head with a deletion marker (`deleted_at`) instead of removing it: for 24 hours (`DELETED_HOLD_MS`) no upload can create a new head, and an upload that finds the account deleted removes the events and device item it wrote and gets 409 `account_deleted`. So a batch in flight, or another phone still signed in, can't bring a deleted backup back. The marker is written with `UpdateItem`, so the Lambda's permissions don't change. Older event items without a `diary_id` restore as before. Tested in memory and against DynamoDB Local; `docs/designs/epic1b_aws_backup.md` updated.
+* **App:**
+    * Greeting: the day number uses the Gregorian calendar, so a Japanese, Buddhist, Hebrew or Islamic phone calendar gets the same message as everyone else on that date. A negative seed no longer gives a negative index.
+    * Backup: Sync now ignores a result that comes back after sign-out or an account switch. The final backup before Log out stops backup only when Log out can go ahead. Making this iPhone the active device goes through the backup engine, so a sync saving its state can't undo it. Turning backup on starts one backup, not two.
+    * Sign-in: tokens refreshed for an account that has since signed out are thrown away; only "signed out" counts as signed out, and a network error during refresh is reported as one. When signing in to an empty diary, backup is switched off before the screens show signed in, so it can't start while the restore writes the diary.
+    * Delete account: backup is stopped and waited for before the account is deleted; sign-out happens when the result alert closes, not underneath it.
+    * Home: an action from a notification or shortcut is handled even when it arrives before the screen appears. The week, greeting and next day reload when the app comes back and at midnight.
+    * History: the planned-set totals reload on every diary change, not only when the number of sessions changes (an erase and restore with the same count left the old totals).
+    * Finish during the 700 ms lock after logging a set waits for the lock instead of doing nothing.
+    * Shared files are imported one at a time: taking the oldest no longer deletes the others still waiting.
+    * Web import: HTML entities decode in a fixed order with `&amp;` last, so `&amp;times;` reads `&times;` every time (a dictionary's order used to decide).
+    * Readiness: the session's answer is read from its earliest set that has one, not from whichever set a dictionary returned first (progression and the set card).
+    * Import review: changing sheets quickly can't leave an older sheet's rows on screen. Diary check: an older check finishing late can't overwrite a newer result.
+    * XP preview: each session's date and week come from the zone it was logged in, like the week rings, not the phone's current zone.
+    * The copy taken before a store migration includes the SQLite `-wal` and `-shm` files, which can hold recent writes.
+    * Restore: if rebuilding the screens fails after the entries are saved, the diary is emptied again, so the next restore attempt isn't refused as "not empty".
+    * Skip warm-ups saves all skipped warm-ups in one write.
+* **Tests:**
+    * UI tests wait for Log set to be enabled before and after each tap, and for the Finish confirmation before tapping it (`logSet()` and `finishWorkout()` in `UITestSupport.swift`).
+    * `-reset-store` also clears the app's saved settings, so one UI test's choices don't carry into the next. Launch arguments such as `-weightUnit` still apply.
+    * The warm-up UI test types through `enter(_:in:)` and scrolls rows into view. The import review test waits for each row.
+    * The daily backup limit test uses one fixed clock and calendar, so it can't fail across midnight. XP tests use a Gregorian calendar in a fixed zone instead of the phone's.
+    * New tests: non-ASCII exercise names, a quote inside a CSV field, the retry budget, other phone calendars for the greeting, taking one shared file, escaped HTML entities, and sessions logged in other zones.
+
+* **Third review** (later the same day):
+    * Core: the diagnostics bundle's draft holds only the selected sheets. An unselected text-only sheet ("Notes") used to come in as program notes, and an empty sheet list picked a different sheet for the bundle than for its draft. Set counts and rest times from the lifter's text can no longer overflow (an RPE list's total, `x 0 sets`, minutes to seconds, a set count past `i32::MAX`). Recognizer warnings carry their row id. Split superset counts characters, as the app does, so names like `Développé écarté` split at the right member.
+    * Backend (not deployed): an upload claims the account for its iPhone only after its head check passes, so a refused batch, such as one queued after a deletion, leaves no device item. Delete account shares one 7-second budget between Apple's revocation and every page's retries, then stops with `more` instead of hitting the Lambda's 10 seconds. Sign in with Apple waits for Apple at most once a minute after a failed key fetch (two 3-second waits passed Cognito's 5 seconds). An upload whose last `seq` would pass `i64::MAX` is refused instead of panicking.
+    * Home: an action picked on another tab (+ › Start free session, Start next) loads the diary first. It used to start a second session beside an open one, or say "Load a program first". A date change or a return to the app while a pushed screen covered Home reloads it when that screen closes, and the header reads the reload's time.
+    * Backup: waiting for a running sync awaits it instead of checking every 200 ms. A cancelled wait spun on the main thread. Back up now waits for a sync another trigger started while it counted entries, so it no longer reports the old status. A sync refused just before Take over landed runs again instead of showing "another iPhone is active" with no retry.
+    * Import: changing sheets saves the draft only when that change is still the newest, so a slow earlier one can't overwrite it on disk, and switching back to the shown sheet drops a change still running. One import runs at a time: file, text, web page and photo imports check `busy`, and a web import no longer clears it partway.
+    * Delete account: the sign-out after a deletion no longer depends on the button. It used to be lost when the lifter switched tabs while "Deleting account…" showed. "Back up this iPhone" is switched off only once the backup is deleted. After a failure that deleted nothing it stays on, and backup starts again.
+    * Settings › Sign in: Close is hidden while signing in and restoring. Closing then left the sign-in running underneath and lost its alerts.
+    * Profile: Back up now and Take over stay disabled from the tap, not only once the card shows.
+    * A free session's start is saved with its first set, warm-up skip or activity in one write, so a failed save can't leave an empty open session.
+    * History and the week rings count planned working sets only: planned warm-ups were in "of N" but never in the sets logged.
+    * Share extension: every shared item is tried, and one that fails to load is skipped. Two shares in the same second are imported in the order they were shared. Recent exercises and lift history break same-time ties by name and session, not by dictionary order.
+    * Tests: `logSet()` waits for the set card to move on before waiting for Log set to unlock, and the session logging tests use it. The writer and warm-up UI tests wait for new rows. New tests cover the diagnostics bundle, overflowing counts, the character split, a refused upload claiming nothing, Take over during a sync (it fails without the fix), same-second shares, and working-set totals.
+
+* **Fourth review** (later the same day):
+    * Backend (not deployed): a batch whose last `seq` is `i64::MAX` is checked without overflowing, and a head at `i64::MAX` has no next batch. Delete account answers 200 with `more` instead of 503 once its deletion marker is written, also when the time budget or DynamoDB leaves items: the app sends Apple's single-use code only once, and a 503 said nothing was deleted. A batch 1 during the 24-hour hold is refused before it writes or claims anything, and one cut short by a deletion removes what it wrote. Sign in with Apple waits out its one-minute cooldown only when it has cached keys: a cold start whose first key fetch failed refused every sign-in for a minute.
+    * Core: saving a reviewed program keeps the import's recognizer and photo warnings for rows the lifter didn't edit (the save never runs them again), and an acknowledged added row is matched by its new id. A row with a recognizer warning shows as unsure.
+    * Skipped sets: History counts done sets only (skipping 6 of 10 showed "10 of 10" and a full ring). Last time's weight comes from the newest done set, and a skip no longer stops the program weight from being offered.
+    * Correct on a skipped planned warm-up uses that warm-up's target, not the working set at its index or "no longer available".
+    * Delete account: leaving More after a deletion finished there signs out.
+    * Review: Discard and Save stop a sheet change still running, so it can't write the draft back or swap the rows.
+    * Session: Skip warm-ups on a picked exercise goes on to its working sets instead of back to an earlier unfinished exercise.
+    * Backup signing pins the Gregorian calendar. The POSIX locale already gave it, so this changes nothing on a phone.
+    * Tests: `seq` at `i64::MAX`, photo warnings kept on save, a stuck deletion answering `more`, and skipped sets never standing in for done ones.
+
+#### Changed
+
+* Duplicated code removed: Settings uses `AccountSwitch.appVersion`, and the import's two "sheet not imported" report entries share one push.
+
+#### Decided
+
+* **Backend races, review item 3** (JBN-decision 2026-12-09): option B, targeted fixes (diary id on event items, a deletion marker on the head), over leaving them as known limits (A) or DynamoDB transactions (C, which would need batches under 100 events and about twice the write cost). The 24-hour hold length is a proposed value, not a JBN-decision.
+
+#### Open
+
+* **Take over during an upload** (the claim part of review item 3, not covered by option B): if phone B takes over while phone A's batch is between its device check and its write, A's batch still lands. B restored without it, so B's next batch gets 412 at A's mark, and B's own entries at those `seq` numbers would not be backed up. It needs a take-over within the same fraction of a second as an upload. Fixing it means checking the device in the head update (or a transaction). Not changed.
+
 ### 2026-12-08
 
 Built on JBN's request ("build 6-8"), ahead of the M7 check on 2027-01-01 that the three designs named. None of it is released. Releasing any of it restarts the M7 two-week check, because `GuidedSetView` and `ProgramDetailView` change.
@@ -29,6 +104,15 @@ Built on JBN's request ("build 6-8"), ahead of the M7 check on 2027-01-01 that t
     * The rule is kept in the diary as a new `ProgressionRuleSet` entry per program and exercise; the newest wins and None clears it. Older builds keep it as an unknown entry. The program never changes.
     * During a workout, set 1 of an exercise with a rule shows the rule's result with its reason in place of the heavier suggestion, and "Use 100" restores last time's weight. An increase needs an RPE on every set read; pain or Low readiness holds it back. A Low readiness workout isn't a miss; a pain-flagged workout neither counts nor ends the deload streak.
 * Tests: rotation and projector tests for the reset, unit tests for warm-ups (plan, identity, matching by position, corrections) and progression (each rule, the deload table, pain and readiness, the diary entry), and UI tests for all three.
+
+#### Changed
+
+* **Duplicated code removed** (no behaviour change):
+    * Core: the two header-table recognizers share the header search, the banner and header rows, cell text and the confidence count (`core/src/recognize/table.rs`, new). The program grammar and the fallback recognizer share the split at a trailing weight number.
+    * Backend: `write_all` and `delete_all` share one batch-and-retry loop, `write_batch` and `delete_batch` share the `BatchWriteItem` call, and the three conditional updates share their "condition failed" handling. Not deployed.
+    * App: `AuthState` reads the stored tokens in one place, the backup client's two GET calls share their request and status check, and the exercise lists share one name filter.
+    * Tests: the backup event generator is one file used by the unit and DynamoDB Local tests; UI tests share launching, the debug program, relaunch and resume, and writing a program (`WorkoutAppUITests/App/UITestSupport.swift`).
+    * Left as is: the two JWT test helpers. They sign different claims with different rules in two crates, and sharing them would need a new test-only crate.
 
 ### 2026-12-07
 

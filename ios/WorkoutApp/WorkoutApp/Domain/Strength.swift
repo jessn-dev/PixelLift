@@ -42,7 +42,8 @@ enum Strength {
                 best[s.sessionId] = Point(sessionId: s.sessionId, date: s.loggedAt, kilograms: e, weight: w, reps: reps)
             }
         }
-        return best.values.sorted { $0.date < $1.date }
+        // Ties (same time) by session id: a dictionary's order changes between runs.
+        return best.values.sorted { ($0.date, $0.sessionId.uuidString) < ($1.date, $1.sessionId.uuidString) }
     }
 
     /// The highest estimate ever (the estimated-1RM record, kept apart from

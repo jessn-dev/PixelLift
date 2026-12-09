@@ -22,19 +22,23 @@ enum SetProgress {
         logged.contains { SetSequence.matches($0, p) && $0.status == SetStatus.done.rawValue }
     }
 
+    /// The plan's working sets: the "of N" in History and the week rings.
+    /// Planned warm-ups never count (JBN-decision 2026-12-07); they used to
+    /// count here while the logged side left them out ("3 of 5").
+    static func workingCount(_ plan: [PlannedSet]) -> Int { plan.filter { !$0.isWarmUp }.count }
+
     /// Working sets only: planned warm-ups never count toward sets left
     /// (JBN-decision 2026-12-07).
     static func progress(plan: [PlannedSet], logged: [SetView]) -> (done: Int, skipped: Int, total: Int) {
         var done = 0, skipped = 0
-        let plan = plan.filter { !$0.isWarmUp }
-        for p in plan {
+        for p in plan where !p.isWarmUp {
             if isDone(p, in: logged) {
                 done += 1
             } else if SetSequence.isLogged(p, in: logged) {
                 skipped += 1
             }
         }
-        return (done, skipped, plan.count)
+        return (done, skipped, workingCount(plan))
     }
 
     /// A working set: done, not voided, not a warm-up. This is the app's one
@@ -58,8 +62,10 @@ enum SetProgress {
 
     /// The planned set a logged set belongs to (same slot and set index), or
     /// nil when the plan no longer has it. Used for "timed" on skipped sets (E3).
-    nonisolated static func planned(for slotRef: SlotRefValue?, setIndex: Int, in plan: [PlannedSet]) -> PlannedSet? {
+    /// `warmUp` picks a planned warm-up, whose set indexes repeat the working
+    /// sets' (a skipped warm-up read the working set's target, or none).
+    nonisolated static func planned(for slotRef: SlotRefValue?, setIndex: Int, warmUp: Bool = false, in plan: [PlannedSet]) -> PlannedSet? {
         guard let slotRef else { return nil }
-        return plan.first { !$0.isWarmUp && $0.slotRef == slotRef && $0.setIndex == setIndex }
+        return plan.first { $0.isWarmUp == warmUp && $0.slotRef == slotRef && $0.setIndex == setIndex }
     }
 }

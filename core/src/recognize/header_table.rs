@@ -4,22 +4,15 @@
 //! LiftVault files differ structurally: each day is a heading row followed by
 //! its own table, with no day column. They never match.
 
+use super::table::{
+    TableRows, cell_text, col_of, empty_recognition, has_role, header_key, scan_header,
+};
 use super::{ColumnInfo, ColumnRole, Recognition, RecognizedRow, Recognizer, RowRole};
 use crate::grid::{CellKind, Sheet};
 
 /// Reads a table with a header row (Exercise, Sets, Reps, and optionally
 /// Day and Note columns) and one exercise per row.
 pub struct HeaderTableRecognizer;
-
-/// How many non-empty rows from the top are searched for the header.
-const HEADER_SEARCH_ROWS: usize = 10;
-
-pub(crate) fn header_key(text: &str) -> String {
-    text.trim()
-        .trim_end_matches(':')
-        .trim()
-        .to_ascii_lowercase()
-}
 
 fn role_for_header(text: &str) -> ColumnRole {
     match header_key(text).as_str() {
@@ -35,42 +28,33 @@ fn role_for_header(text: &str) -> ColumnRole {
 /// The header row and its column roles, if the sheet has a personal table
 /// header and is not a log.
 pub fn find_header(sheet: &Sheet) -> Option<(u32, Vec<ColumnInfo>)> {
-    for row in sheet.row_numbers().into_iter().take(HEADER_SEARCH_ROWS) {
-        let cells = sheet.row(row);
-        let columns: Vec<ColumnInfo> = cells
-            .iter()
-            .map(|c| ColumnInfo {
-                col: c.col,
-                role: role_for_header(&c.text),
-                header: c.text.clone(),
-            })
-            .collect();
-        let has = |r: ColumnRole| columns.iter().any(|c| c.role == r);
-        if !(has(ColumnRole::DayKey)
-            && has(ColumnRole::Exercise)
-            && has(ColumnRole::Sets)
-            && has(ColumnRole::Reps))
-        {
-            continue;
-        }
-        // A sheet with a Date column, or dates in its first data column, is a
-        // log of past sessions, not a plan.
-        if cells.iter().any(|c| header_key(&c.text) == "date") {
-            return None;
-        }
-        let first_col = cells.first().map(|c| c.col)?;
-        let dated = sheet
-            .cells
-            .iter()
-            .filter(|c| c.row > row && c.col == first_col)
-            .take(5)
-            .any(|c| c.kind == CellKind::DateIso);
-        if dated {
-            return None;
-        }
-        return Some((row, columns));
+    let (row, columns) = scan_header(sheet, role_for_header, |columns| {
+        [
+            ColumnRole::DayKey,
+            ColumnRole::Exercise,
+            ColumnRole::Sets,
+            ColumnRole::Reps,
+        ]
+        .into_iter()
+        .all(|r| has_role(columns, r))
+    })?;
+    // A sheet with a Date column, or dates in its first data column, is a
+    // log of past sessions, not a plan.
+    let cells = sheet.row(row);
+    if cells.iter().any(|c| header_key(&c.text) == "date") {
+        return None;
     }
-    None
+    let first_col = cells.first().map(|c| c.col)?;
+    let dated = sheet
+        .cells
+        .iter()
+        .filter(|c| c.row > row && c.col == first_col)
+        .take(5)
+        .any(|c| c.kind == CellKind::DateIso);
+    if dated {
+        return None;
+    }
+    Some((row, columns))
 }
 
 /// True if the reps text already names its unit (`60 sec`, `12 reps`).
@@ -107,67 +91,24 @@ impl Recognizer for HeaderTableRecognizer {
 
     fn recognize(&self, sheet: &Sheet) -> Recognition {
         let Some((header_row, columns)) = find_header(sheet) else {
-            return Recognition {
-                recognizer: self.name().into(),
-                columns: Vec::new(),
-                rows: Vec::new(),
-                confidence: 0.0,
-            };
+            return empty_recognition(self.name());
         };
-        let col_of = |role: ColumnRole| columns.iter().find(|c| c.role == role).map(|c| c.col);
-        let day_col = col_of(ColumnRole::DayKey);
-        let ex_col = col_of(ColumnRole::Exercise);
-        let sets_col = col_of(ColumnRole::Sets);
-        let reps_col = col_of(ColumnRole::Reps);
-        let note_col = col_of(ColumnRole::Note);
+        let day_col = col_of(&columns, ColumnRole::DayKey);
+        let ex_col = col_of(&columns, ColumnRole::Exercise);
+        let sets_col = col_of(&columns, ColumnRole::Sets);
+        let reps_col = col_of(&columns, ColumnRole::Reps);
+        let note_col = col_of(&columns, ColumnRole::Note);
 
-        let mut rows = Vec::new();
-        let mut seen_banner = false;
+        let mut table = TableRows::default();
         let mut current_day: Option<String> = None;
-        let mut understood = 0usize;
-        let mut total = 0usize;
 
         for row in sheet.row_numbers() {
-            let cells = sheet.row(row);
-            let raw = cells
-                .iter()
-                .map(|c| c.raw.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ");
-            total += 1;
-
-            if row < header_row {
-                let role = if seen_banner {
-                    RowRole::ProgramNote
-                } else {
-                    RowRole::Banner
-                };
-                seen_banner = true;
-                let mut r = RecognizedRow::new(row, role, raw.clone());
-                r.text = Some(
-                    cells
-                        .iter()
-                        .map(|c| c.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                );
-                rows.push(r);
-                understood += 1;
+            let Some(raw) = table.begin(row, header_row, sheet.row(row)) else {
                 continue;
-            }
-            if row == header_row {
-                rows.push(RecognizedRow::new(row, RowRole::Header, raw));
-                understood += 1;
-                continue;
-            }
-
-            let get = |col: Option<u32>| {
-                col.and_then(|c| sheet.get(row, c))
-                    .map(|c| c.text.clone())
-                    .filter(|t| !t.is_empty())
             };
+            let get = |col: Option<u32>| cell_text(sheet, row, col);
             let Some(exercise) = get(ex_col) else {
-                rows.push(RecognizedRow::new(row, RowRole::Noise, raw));
+                table.push(RecognizedRow::new(row, RowRole::Noise, raw));
                 continue;
             };
             if let Some(day) = get(day_col) {
@@ -188,20 +129,11 @@ impl Recognizer for HeaderTableRecognizer {
             r.prescription_text =
                 compose_prescription(get(sets_col).as_deref(), get(reps_col).as_deref());
             r.note = get(note_col);
-            rows.push(r);
-            understood += 1;
+            table.push(r);
+            table.understood();
         }
 
-        Recognition {
-            recognizer: self.name().into(),
-            columns,
-            rows,
-            confidence: if total == 0 {
-                0.0
-            } else {
-                understood as f32 / total as f32
-            },
-        }
+        table.finish(self.name(), columns)
     }
 }
 

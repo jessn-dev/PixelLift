@@ -8,6 +8,7 @@ import SwiftUI
 struct DeleteAccountButton: View {
     @Environment(AuthState.self) private var auth
     @Environment(BackupController.self) private var backup
+    @Environment(EventStore.self) private var store
     @State private var confirm = false
     @State private var askApple = false
     @State private var working = false
@@ -26,6 +27,14 @@ struct DeleteAccountButton: View {
         }
         .disabled(working)
         .accessibilityIdentifier("deleteAccount")
+        // A new button (back on More after switching tabs mid-deletion) has no
+        // alert to wait for.
+        .onAppear { if auth.signOutAfterDeletion { Task { await auth.signOut() } } }
+        // Back on More before the deletion ended: the deletion finished in the
+        // old button, so this one has no outcome and no alert to wait for.
+        .onChange(of: auth.signOutAfterDeletion) { _, pending in
+            if pending, outcome == nil { Task { await auth.signOut() } }
+        }
         .confirmationDialog("Delete your PixelLift account?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Delete account", role: .destructive) { askApple = true }
         } message: {
@@ -41,7 +50,7 @@ struct DeleteAccountButton: View {
             }
             .presentationDetents([.medium])
         }
-        .alert(title, isPresented: Binding(get: { outcome != nil }, set: { if !$0 { outcome = nil } })) {
+        .alert(title, isPresented: Binding(get: { outcome != nil }, set: { if !$0 { closeOutcome() } })) {
             switch outcome {
             case .backupFailed, .signInFailed:
                 Button("Try again") { askApple = true }
@@ -78,9 +87,26 @@ struct DeleteAccountButton: View {
     private func run(code: String?) {
         working = true
         Task {
-            outcome = await AccountDeletion.deleteAccount(appleCode: code, backup: backup, auth: auth)
+            let result = await AccountDeletion.deleteAccount(appleCode: code, backup: backup)
+            switch result {
+            case .deleted: auth.accountDeleted()
+            // Nothing was deleted: back up again as before (it was stopped for
+            // the deletion).
+            case .backupFailed: backup.update(store: store, signedIn: auth.isSignedIn)
+            case .signInFailed: break
+            }
+            outcome = result
             working = false
         }
+    }
+
+    /// The alert closed. After a deletion the screens show signed out only
+    /// now, so the "Account deleted" alert (with the Apple step) stays up
+    /// until it is read.
+    private func closeOutcome() {
+        let deleted = if case .deleted = outcome { true } else { false }
+        outcome = nil
+        if deleted { Task { await auth.signOut() } }
     }
 }
 

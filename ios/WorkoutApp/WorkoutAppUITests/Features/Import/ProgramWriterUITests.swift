@@ -10,35 +10,21 @@ final class ProgramWriterUITests: XCTestCase {
 
     @MainActor
     func testWrittenProgramOpensInReviewAndSaves() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store"]
-        app.launch()
-
-        app.buttons["tab-Programs"].tap()
-        let menu = app.buttons["newProgramMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
-        app.buttons["Write your own"].tap()
-
-        let name = app.textFields["writerName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        let app = XCUIApplication.launched(unit: nil)
+        app.openProgramWriter()
         XCTAssertFalse(app.buttons["Link"].exists, "no Link tab in the program form")
         XCTAssertFalse(app.buttons["writerNext"].isEnabled)
-        name.tap()
-        name.typeText("Writer Test")
-
-        app.buttons["writerAddExercise-0"].tap()
-        let exercise = app.textFields["writerExerciseName"]
-        XCTAssertTrue(exercise.waitForExistence(timeout: 10))
-        exercise.tap()
-        exercise.typeText("Back squat")
+        app.nameWrittenProgram("Writer Test", exercise: "Back squat")
         // The Warm-up sets section (2026-12-07) sits above Sets: `enter`
         // keeps each set row clear of the keyboard.
         for (index, kg) in ["100", "105", "110"].enumerated() {
             app.enter("5", in: app.textFields["writerSetReps-\(index)"])
             app.enter(kg, in: app.textFields["writerSetWeight-\(index)"])
         }
-        app.buttons["writerAddSet"].tap()
+        let addSet = app.buttons["writerAddSet"]
+        app.reveal(addSet)
+        addSet.tap()
+        XCTAssertTrue(app.textFields["writerSetReps-3"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["writerSetReps-3"].value as? String, "5", "a new set copies the last reps")
         XCTAssertEqual(app.textFields["writerSetWeight-3"].value as? String, "110", "and the last weight")
         let line = app.staticTexts["writerLine"]

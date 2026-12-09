@@ -8,11 +8,8 @@ final class SessionLoggingUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "lb"]
-        app.launch()
-        app.buttons["loadFixtureButton"].tap()
-        XCTAssertTrue(app.staticTexts["nextDayLabel"].waitForExistence(timeout: 15))
+        app = .launched()
+        app.loadFixture()
         app.buttons["startButton"].tap()
         XCTAssertTrue(logSet.waitForExistence(timeout: 5))
     }
@@ -51,10 +48,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, text)
     }
 
-    private func tapLogSet() {
-        logSet.tap()
-        XCTAssertTrue(logSet.waitForEnabled())
-    }
+    private func tapLogSet() { app.logSet() }
 
     // MARK: Tests
 
@@ -188,10 +182,7 @@ final class SessionLoggingUITests: XCTestCase {
     }
 
     private func finish() {
-        app.buttons["finishButton"].tap()
-        app.buttons["confirmFinishButton"].firstMatch.tap()
-        // Workout Complete (redesign 2026-12-01).
-        if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
+        app.finishWorkout()
         XCTAssertTrue(app.descendants(matching: .any)["setsTodayRing"].waitForExistence(timeout: 5))
     }
 
@@ -210,14 +201,7 @@ final class SessionLoggingUITests: XCTestCase {
         for _ in 0..<3 where !app.buttons["allSetsButton"].waitForHittable(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(app.buttons["allSetsButton"].waitForHittable())
 
-        app.terminate()
-
-        // Launching again before the old process is gone can kill the test run.
-
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
-        app.launch()
-        app.buttons["resumeButton"].tap()
+        app.relaunchAndResume()
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
         XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell bench press")
 
@@ -252,11 +236,7 @@ final class SessionLoggingUITests: XCTestCase {
             .waitForExistence(timeout: 5))
 
         // Relaunch without -reset-store (the unit is pinned so values read the same).
-        app.terminate()
-        // Launching again before the old process is gone can kill the test run.
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
-        app.launch()
+        app.relaunch()
         XCTAssertTrue(app.staticTexts["focusCard"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts["focusCard"].label, summary)
         openSessionInHistory()
@@ -288,14 +268,7 @@ final class SessionLoggingUITests: XCTestCase {
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
         XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell squat")
 
-        app.terminate()
-        // Launching again before the old process is gone can kill the test run.
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
-        app.launch()
-        let resume = app.buttons["resumeButton"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        resume.tap()
+        app.relaunchAndResume()
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
         XCTAssertEqual(app.staticTexts["nowExercise"].label, "Barbell squat")
     }
@@ -313,16 +286,7 @@ final class SessionLoggingUITests: XCTestCase {
         app.buttons["undoButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["restoredBanner"].waitForExistence(timeout: 5))
 
-        app.terminate()
-
-        // Launching again before the old process is gone can kill the test run.
-
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launchArguments = ["-skip-sign-in", "-weightUnit", "lb"]
-        app.launch()
-        let resume = app.buttons["resumeButton"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 10))
-        resume.tap()
+        app.relaunchAndResume()
 
         XCTAssertTrue(setChip.waitForLabel(containing: "Set 2 of 3"))
         XCTAssertEqual(app.staticTexts["nowExercise"].label, "Lat pulldown")

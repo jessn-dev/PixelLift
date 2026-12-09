@@ -76,12 +76,15 @@ nonisolated struct AccountDeletion: Sendable {
 @MainActor
 extension AccountDeletion {
     /// The real steps: the backup endpoint (skipped when the app has none)
-    /// and the app's Cognito session. Backup is stopped and switched off
-    /// first; afterwards the backup state file is removed and the screens
-    /// show signed out.
-    static func deleteAccount(appleCode: String?, backup: BackupController, auth: AuthState) async -> Outcome {
-        backup.stop()
-        UserDefaults.standard.set(false, forKey: BackupController.enabledKey)
+    /// and the app's Cognito session. Backup is stopped first, waiting for an
+    /// upload in flight. "Back up this iPhone" is switched off only once the
+    /// backup is gone: after a failure that deleted nothing (offline, a
+    /// refused request) it stays as the lifter set it, and backup starts
+    /// again on the next update. After a deletion the state file is removed. The caller signs the screens out once it has shown the
+    /// outcome (`AuthState.signOut`): doing it here removed the Delete account
+    /// button, and its alert with it, before the alert could show.
+    static func deleteAccount(appleCode: String?, backup: BackupController) async -> Outcome {
+        await backup.stopAndWait()
         let client = BackupConfig.current.map {
             BackupClient(config: $0, credentials: AppAuth.session, transport: URLSessionTransport())
         }
@@ -94,9 +97,13 @@ extension AccountDeletion {
             },
             deleteUser: { try await AppAuth.session.deleteUser() })
         let outcome = await deletion.run(appleCode: appleCode)
-        if case .deleted = outcome {
+        switch outcome {
+        case .deleted, .signInFailed:
+            // The backup is deleted (the sign-in may not be).
+            UserDefaults.standard.set(false, forKey: BackupController.enabledKey)
             try? BackupStateFile.default().delete()
-            await auth.signOut()
+        case .backupFailed:
+            break
         }
         return outcome
     }

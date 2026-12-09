@@ -199,3 +199,32 @@ fn the_guidelines_sheet_becomes_program_notes() {
         "the program sheet is still the only one selected"
     );
 }
+
+/// The diagnostics bundle holds the selected sheets only: the "Guidelines"
+/// sheet an import turns into notes stays out of its draft, and an empty
+/// sheet list picks the same sheet as the import.
+#[test]
+fn the_diagnostics_bundle_leaves_out_unselected_sheets() {
+    let bytes = read_fixture(FILE);
+    for sheets in [None, Some(vec![])] {
+        let bundle: serde_json::Value = serde_json::from_str(
+            &workout_core::diagnostics_bundle(&bytes, "plan.xlsx", sheets.clone()).unwrap(),
+        )
+        .unwrap();
+        let draft = &bundle["draft"];
+        assert_eq!(
+            bundle["selected_sheets"], draft["selected_sheets"],
+            "{sheets:?}"
+        );
+        let text = draft.to_string();
+        assert!(!text.contains("Workout Guidelines"), "{sheets:?}");
+        assert!(!text.contains("imported as program notes"), "{sheets:?}");
+        assert!(
+            bundle["other_sheet_names"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|n| n == "Guidelines")
+        );
+    }
+}

@@ -38,7 +38,8 @@
 //! impl Store for NoTable {
 //!     async fn get_head(&self, _: &str) -> Result<Option<Head>, StoreError> { Ok(None) }
 //!     async fn write_batch(&self, i: Vec<Item>) -> Result<Vec<Item>, StoreError> { Ok(i) }
-//!     async fn advance_head(&self, _: &str, _: &str, _: i64, _: i64) -> Result<bool, StoreError> { Ok(false) }
+//!     async fn mark_deleted(&self, _: &str, _: &str) -> Result<(), StoreError> { Ok(()) }
+//!     async fn advance_head(&self, _: &str, _: &str, _: i64, _: i64, _: &str) -> Result<bool, StoreError> { Ok(false) }
 //!     async fn delete_batch(&self, _: &str, _: Vec<String>) -> Result<Vec<String>, StoreError> { Ok(vec![]) }
 //!     async fn query_events(&self, _: &str, _: &str, _: i32) -> Result<Page, StoreError> {
 //!         Ok(Page { items: vec![], last_sk: None })
@@ -101,6 +102,17 @@ pub const PAGE_LIMIT: i32 = 100;
 /// Lambda's 10 seconds; the app repeats the call while `more` is true.
 pub const DELETE_LIMIT: usize = 500;
 
+/// The time one `DELETE /v1/account` call spends (Apple revocation and
+/// batch retries together) before it stops with `more` set: 7 of the
+/// Lambda's 10 seconds.
+pub const DELETE_TIME_BUDGET: std::time::Duration = std::time::Duration::from_secs(7);
+
+/// How long after an account deletion no upload can start a new backup in
+/// that partition (24 hours, in milliseconds). Longer than any token or
+/// credential a signed-in phone still holds (1 hour), so another phone
+/// still signed in to the deleted account can't bring the backup back.
+pub const DELETED_HOLD_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// The handler and its dependencies. The binary builds one at cold start
 /// with a [`store::DynamoStore`]; tests use other [`Store`]s.
 pub struct App<S, R = apple::NoApple> {
@@ -149,6 +161,7 @@ impl<S: Store, R: Revoker> App<S, R> {
             .unwrap_or_default();
 
         let now = rfc3339(ctx.time_epoch);
+        let deleted_before = rfc3339(ctx.time_epoch - DELETED_HOLD_MS);
         let mut log = CallLog::default();
         let (status, outcome, body) = match (method, path) {
             ("POST", "/v1/events")
@@ -164,21 +177,28 @@ impl<S: Store, R: Revoker> App<S, R> {
                             Err(r) => r,
                             // Account deletion works from any signed-in phone.
                             Ok(_) if method == "DELETE" => {
-                                self.delete_account(&pk, &req, &mut log).await
+                                self.delete_account(&pk, &req, &now, &mut log).await
                             }
                             Ok(device) if path == "/v1/device/claim" => match device {
                                 None => error(400, "bad_device", "send the device id header"),
                                 Some(d) => self.claim(&pk, &d, &req, &now).await,
                             },
                             Ok(device) => {
-                                match self
-                                    .check_device(&pk, device.as_deref(), &now, method == "POST")
-                                    .await
-                                {
-                                    Some(r) => r,
-                                    None => match method {
+                                match self.check_device(&pk, device.as_deref()).await {
+                                    DeviceCheck::Refuse(r) => r,
+                                    check => match method {
                                         "POST" => {
-                                            let reply = self.upload(&pk, &req, &mut log).await;
+                                            // The claim waits for the upload's head check, so a
+                                            // refused batch never leaves a device item.
+                                            let claim = match (&check, &device) {
+                                                (DeviceCheck::Claim, Some(d)) => {
+                                                    Some((d.as_str(), now.as_str()))
+                                                }
+                                                _ => None,
+                                            };
+                                            let reply = self
+                                                .upload(&pk, &req, &deleted_before, claim, &mut log)
+                                                .await;
                                             if reply.0 == 200
                                                 && let Some(d) = &device
                                                 && let Err(e) =
@@ -218,42 +238,42 @@ impl<S: Store, R: Revoker> App<S, R> {
     }
 
     /// One active phone per account (JBN-decisions 2026-12-02 and 2026-12-04).
-    /// `None` lets the call through; otherwise the 409 or error reply.
     ///
-    /// * No active device yet: an upload (`claims`) with a device id makes
-    ///   that phone the active device (first to back up wins). Reads (head,
+    /// * No active device yet: an upload with a device id makes that phone
+    ///   the active device (first to back up wins: [`DeviceCheck::Claim`],
+    ///   claimed by the upload only after its head check passes, so a refused
+    ///   batch never leaves a device item behind). Reads (head,
     ///   restore pages) never claim, so signing in and restoring on a new
     ///   iPhone doesn't stop the old one. A caller without a device id (builds
     ///   before 16) is let through.
     /// * An active device: only a caller with that device id is served.
     ///   Everyone else, a caller without a device id included, gets 409
     ///   `device_not_active` (decision A, 2026-12-04).
-    async fn check_device(
-        &self,
-        pk: &str,
-        device: Option<&str>,
-        now: &str,
-        claims: bool,
-    ) -> Option<Reply> {
+    async fn check_device(&self, pk: &str, device: Option<&str>) -> DeviceCheck {
         let active = match self.store.get_device(pk).await {
             Ok(d) => d,
-            Err(e) => return Some(store_failure(e)),
+            Err(e) => return DeviceCheck::Refuse(store_failure(e)),
         };
         match (active, device) {
-            (Some(a), Some(me)) if a.device_id == me => None,
-            (Some(a), _) => Some(not_active(&a)),
-            (None, None) => None,
-            (None, Some(_)) if !claims => None,
-            (None, Some(me)) => match self.store.claim_device(pk, me, now, false).await {
-                Ok(true) => None,
-                // Another phone claimed between the read and the update.
-                Ok(false) => match self.store.get_device(pk).await {
-                    Ok(Some(a)) => Some(not_active(&a)),
-                    Ok(None) => Some(error(503, "incomplete", "try again")),
-                    Err(e) => Some(store_failure(e)),
-                },
+            (Some(a), Some(me)) if a.device_id == me => DeviceCheck::Pass,
+            (Some(a), _) => DeviceCheck::Refuse(not_active(&a)),
+            (None, None) => DeviceCheck::Pass,
+            (None, Some(_)) => DeviceCheck::Claim,
+        }
+    }
+
+    /// Makes `me` the active device when there is none (first to back up
+    /// wins). `None` lets the upload go on; otherwise the 409 or error reply.
+    async fn claim_free_device(&self, pk: &str, me: &str, now: &str) -> Option<Reply> {
+        match self.store.claim_device(pk, me, now, false).await {
+            Ok(Some(_)) => None,
+            // Another phone claimed between the read and the update.
+            Ok(None) => match self.store.get_device(pk).await {
+                Ok(Some(a)) => Some(not_active(&a)),
+                Ok(None) => Some(error(503, "incomplete", "try again")),
                 Err(e) => Some(store_failure(e)),
             },
+            Err(e) => Some(store_failure(e)),
         }
     }
 
@@ -283,20 +303,19 @@ impl<S: Store, R: Revoker> App<S, R> {
             }
         };
         match self.store.claim_device(pk, device, now, take_over).await {
-            Ok(true) => match self.store.get_device(pk).await {
-                Ok(d) => (
-                    200,
-                    if take_over { "taken_over" } else { "claimed" },
-                    json!({
-                        "active": true,
-                        "claimed_at": d.as_ref().map(|d| d.claimed_at.clone()),
-                        "last_backup_at": d.and_then(|d| d.last_backup_at),
-                    })
-                    .to_string(),
-                ),
-                Err(e) => store_failure(e),
-            },
-            Ok(false) => match self.store.get_device(pk).await {
+            // The device as the claim left it, not a second read that another
+            // phone's take-over could change.
+            Ok(Some(d)) => (
+                200,
+                if take_over { "taken_over" } else { "claimed" },
+                json!({
+                    "active": true,
+                    "claimed_at": d.claimed_at,
+                    "last_backup_at": d.last_backup_at,
+                })
+                .to_string(),
+            ),
+            Ok(None) => match self.store.get_device(pk).await {
                 Ok(Some(a)) => not_active(&a),
                 Ok(None) => error(503, "incomplete", "try again"),
                 Err(e) => store_failure(e),
@@ -305,7 +324,14 @@ impl<S: Store, R: Revoker> App<S, R> {
         }
     }
 
-    async fn upload(&self, pk: &str, req: &LambdaFunctionUrlRequest, log: &mut CallLog) -> Reply {
+    async fn upload(
+        &self,
+        pk: &str,
+        req: &LambdaFunctionUrlRequest,
+        deleted_before: &str,
+        claim: Option<(&str, &str)>,
+        log: &mut CallLog,
+    ) -> Reply {
         if req.is_base64_encoded {
             return error(
                 415,
@@ -346,16 +372,37 @@ impl<S: Store, R: Revoker> App<S, R> {
         if let Some(r) = check_head(head.as_ref(), &upload.diary_id, first) {
             return r;
         }
+        // A batch 1 on a partition deleted less than DELETED_HOLD_MS ago:
+        // refused before anything is written or claimed.
+        if head.is_none() {
+            match self.deleted_recently(pk, deleted_before).await {
+                Ok(true) => return account_deleted(),
+                Ok(false) => {}
+                Err(e) => return store_failure(e),
+            }
+        }
+        if let Some((me, now)) = claim
+            && let Some(r) = self.claim_free_device(pk, me, now).await
+        {
+            return r;
+        }
 
         let items = upload
             .events
             .iter()
-            .map(|e| store::event_item(pk, e))
+            .map(|e| store::event_item(pk, &upload.diary_id, e))
             .collect();
         match store::write_all(&self.store, items, self.retry).await {
             Ok(_) => {}
             Err(StoreError::Incomplete { unprocessed }) => {
                 log.unprocessed = unprocessed;
+                // Deleted while this batch was being written: remove what it
+                // wrote rather than leave part of it in the deleted partition.
+                if head.is_none()
+                    && matches!(self.deleted_recently(pk, deleted_before).await, Ok(true))
+                {
+                    return self.undo_after_deletion(pk, &upload).await;
+                }
                 return error(
                     503,
                     "incomplete",
@@ -368,7 +415,7 @@ impl<S: Store, R: Revoker> App<S, R> {
         // Move the mark only after every item is stored.
         match self
             .store
-            .advance_head(pk, &upload.diary_id, first, last)
+            .advance_head(pk, &upload.diary_id, first, last, deleted_before)
             .await
         {
             Ok(true) => stored(log.items, last, log.stubs),
@@ -379,6 +426,13 @@ impl<S: Store, R: Revoker> App<S, R> {
                     Ok(Some(h)) if h.diary_id == upload.diary_id && h.high_water_seq >= last => {
                         stored(log.items, h.high_water_seq, log.stubs)
                     }
+                    // No head although the update failed: the account was
+                    // deleted while this batch was being stored (a batch 1
+                    // fails only on a recent deletion marker; a later batch
+                    // had a head when it started). Remove what this call
+                    // wrote, and the device item its check may have created,
+                    // so nothing outlives the deletion.
+                    Ok(None) => self.undo_after_deletion(pk, &upload).await,
                     Ok(h) => check_head(h.as_ref(), &upload.diary_id, first)
                         .unwrap_or_else(|| not_next(h.map_or(0, |h| h.high_water_seq))),
                     Err(e) => store_failure(e),
@@ -386,6 +440,28 @@ impl<S: Store, R: Revoker> App<S, R> {
             }
             Err(e) => store_failure(e),
         }
+    }
+
+    /// Whether the partition's head is a deletion marker set at or after
+    /// `deleted_before` (inside [`DELETED_HOLD_MS`]).
+    async fn deleted_recently(&self, pk: &str, deleted_before: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .store
+            .deleted_at(pk)
+            .await?
+            .is_some_and(|at| at.as_str() >= deleted_before))
+    }
+
+    /// Removes what an upload wrote, and the device item it may have claimed,
+    /// in a partition deleted meanwhile, and answers 409 `account_deleted`,
+    /// so nothing outlives the deletion.
+    async fn undo_after_deletion(&self, pk: &str, upload: &wire::CheckedUpload) -> Reply {
+        let mut sks: Vec<String> = upload.events.iter().map(|e| e.id.clone()).collect();
+        sks.push(DEVICE_SK.to_string());
+        if let Err(e) = store::delete_all(&self.store, pk, sks, self.retry).await {
+            tracing::error!(error = ?e, "cleanup after a deletion failed");
+        }
+        account_deleted()
     }
 
     async fn head(&self, pk: &str) -> Reply {
@@ -434,6 +510,12 @@ impl<S: Store, R: Revoker> App<S, R> {
         };
         let mut events = Vec::with_capacity(page.items.len());
         for item in &page.items {
+            // An item of another diary (stored by a batch whose head check
+            // raced with a new diary) is never part of this backup. Items
+            // from before 2026-12-09 have no diary id and count.
+            if store::item_diary_id(item).is_some_and(|d| d != head.diary_id) {
+                continue;
+            }
             match store::item_event(item) {
                 Ok(e) if e.seq <= head.high_water_seq => events.push(e),
                 Ok(_) => {}
@@ -447,8 +529,10 @@ impl<S: Store, R: Revoker> App<S, R> {
 }
 
 impl<S: Store, R: Revoker> App<S, R> {
-    /// Deletes the caller's backup: the head first, so the backup reads as
-    /// empty at once and a restore never sees part of it; then up to
+    /// Deletes the caller's backup: the head first, replaced by a deletion
+    /// marker ([`Store::mark_deleted`]), so the backup reads as empty at once,
+    /// a restore never sees part of it, and for [`DELETED_HOLD_MS`] no upload
+    /// still in flight can start it again; then the device item and up to
     /// [`DELETE_LIMIT`] events. With `apple_authorization_code` in the body it
     /// first revokes Apple's grant. A failed revocation doesn't stop the
     /// deletion: `apple_revoked` is `false` and the app says how to remove
@@ -458,6 +542,7 @@ impl<S: Store, R: Revoker> App<S, R> {
         &self,
         pk: &str,
         req: &LambdaFunctionUrlRequest,
+        now: &str,
         log: &mut CallLog,
     ) -> Reply {
         #[derive(serde::Deserialize)]
@@ -473,6 +558,10 @@ impl<S: Store, R: Revoker> App<S, R> {
                 Err(_) => return error(400, "bad_body", "the body is not a deletion request"),
             }
         };
+        // One time budget for the whole call: Apple (up to 2 x 3 s) and every
+        // page's retries share it, so the call ends with `more` well inside
+        // the Lambda's 10 seconds instead of being cut off at 10 s.
+        let started = std::time::Instant::now();
         let apple_revoked = match code {
             None => None,
             Some(code) => match self.apple.revoke(&code).await {
@@ -488,36 +577,57 @@ impl<S: Store, R: Revoker> App<S, R> {
             },
         };
 
-        if let Err(e) = store::delete_all(
-            &self.store,
-            pk,
-            vec![HEAD_SK.to_string(), DEVICE_SK.to_string()],
-            self.retry,
-        )
-        .await
-        {
-            return delete_failure(e, log);
+        if let Err(e) = self.store.mark_deleted(pk, now).await {
+            return store_failure(e);
         }
+        // From here the backup reads as deleted. Anything left over (the time
+        // budget spent, items DynamoDB didn't process) answers 200 with `more`,
+        // and the app sends the call again: a 503 said nothing was deleted and
+        // lost Apple's single-use code and its result.
+        let retry = || Retry {
+            max_wait: self
+                .retry
+                .max_wait
+                .min(DELETE_TIME_BUDGET.saturating_sub(started.elapsed())),
+            ..self.retry
+        };
         let mut deleted = 0;
-        let mut after = HEAD_SK.to_string();
-        let more = loop {
-            let page = match self.store.query_events(pk, &after, self.page_limit).await {
-                Ok(p) => p,
+        let more = 'run: {
+            match store::delete_all(&self.store, pk, vec![DEVICE_SK.to_string()], retry()).await {
+                Ok(_) => {}
+                Err(StoreError::Incomplete { unprocessed }) => {
+                    log.unprocessed = unprocessed;
+                    break 'run true;
+                }
                 Err(e) => return store_failure(e),
-            };
-            let sks: Vec<String> = page
-                .items
-                .iter()
-                .filter_map(|i| i.get("sk").and_then(|v| v.as_s().ok()).cloned())
-                .collect();
-            match store::delete_all(&self.store, pk, sks, self.retry).await {
-                Ok(n) => deleted += n,
-                Err(e) => return delete_failure(e, log),
             }
-            match page.last_sk {
-                None => break false,
-                Some(_) if deleted >= DELETE_LIMIT => break true,
-                Some(sk) => after = sk,
+            let mut after = HEAD_SK.to_string();
+            loop {
+                if started.elapsed() >= DELETE_TIME_BUDGET {
+                    break 'run true;
+                }
+                let page = match self.store.query_events(pk, &after, self.page_limit).await {
+                    Ok(p) => p,
+                    Err(e) => return store_failure(e),
+                };
+                let sks: Vec<String> = page
+                    .items
+                    .iter()
+                    .filter_map(|i| i.get("sk").and_then(|v| v.as_s().ok()).cloned())
+                    .collect();
+                match store::delete_all(&self.store, pk, sks, retry()).await {
+                    Ok(n) => deleted += n,
+                    Err(StoreError::Incomplete { unprocessed }) => {
+                        log.unprocessed = unprocessed;
+                        break 'run true;
+                    }
+                    Err(e) => return store_failure(e),
+                }
+                match page.last_sk {
+                    None => break 'run false,
+                    Some(_) if deleted >= DELETE_LIMIT => break 'run true,
+                    Some(sk) => after = sk,
+                }
             }
         };
         log.items = deleted;
@@ -529,18 +639,15 @@ impl<S: Store, R: Revoker> App<S, R> {
     }
 }
 
-fn delete_failure(e: StoreError, log: &mut CallLog) -> Reply {
-    match e {
-        StoreError::Incomplete { unprocessed } => {
-            log.unprocessed = unprocessed;
-            error(
-                503,
-                "incomplete",
-                "not everything was deleted; send the request again",
-            )
-        }
-        e => store_failure(e),
-    }
+/// What the device check lets a call do.
+enum DeviceCheck {
+    /// Served.
+    Pass,
+    /// No active device and the caller sent one: a read is served; an upload
+    /// claims the account once its head check passes.
+    Claim,
+    /// Refused with this reply (another phone is active, or the store failed).
+    Refuse(Reply),
 }
 
 /// `None` when the batch may be stored; otherwise the 409 or 412 reply.
@@ -551,10 +658,21 @@ fn check_head(head: Option<&Head>, diary_id: &str, first: i64) -> Option<Reply> 
             "other_diary",
             "this backup holds a different diary; nothing was stored",
         )),
-        Some(h) if first != h.high_water_seq + 1 => Some(not_next(h.high_water_seq)),
+        // Checked: a mark at `i64::MAX` has no next batch.
+        Some(h) if h.high_water_seq.checked_add(1) != Some(first) => {
+            Some(not_next(h.high_water_seq))
+        }
         None if first != 1 => Some(not_next(0)),
         _ => None,
     }
+}
+
+fn account_deleted() -> Reply {
+    error(
+        409,
+        "account_deleted",
+        "this backup was deleted; nothing was stored",
+    )
 }
 
 fn not_next(high_water_seq: i64) -> Reply {

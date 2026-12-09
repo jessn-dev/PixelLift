@@ -23,6 +23,7 @@
 use super::packed_day_rows::{PackedLine, one_bout_prescription, split_line};
 use super::{Recognition, RecognizedRow, Recognizer, RowRole};
 use crate::grammar::parse_prescription;
+use crate::grammar::prescription::split_trailing_number;
 use crate::grid::{Cell, CellKind, Sheet};
 use crate::model::{Count, Target};
 use crate::sheet_score::is_day_heading;
@@ -69,23 +70,8 @@ fn split_weight(text: &str) -> Option<(String, String)> {
     let unit = ["kgs", "kg", "lbs", "lb", "%"]
         .into_iter()
         .find(|u| lower.ends_with(u))?;
-    let before_unit = t[..t.len() - unit.len()].trim_end();
-    let number_len = before_unit
-        .chars()
-        .rev()
-        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
-        .count();
-    let number = &before_unit[before_unit.len() - number_len..];
-    if !number.starts_with(|c: char| c.is_ascii_digit()) {
-        return None;
-    }
-    let rest = before_unit[..before_unit.len() - number_len].trim_end();
-    let rest = rest
-        .strip_suffix('@')
-        .or_else(|| rest.strip_suffix(" at"))
-        .unwrap_or(rest)
-        .trim_end();
-    if rest.is_empty() {
+    let (rest, number) = split_trailing_number(t[..t.len() - unit.len()].trim_end());
+    if !number.starts_with(|c: char| c.is_ascii_digit()) || rest.is_empty() {
         return None;
     }
     let weight = match unit {

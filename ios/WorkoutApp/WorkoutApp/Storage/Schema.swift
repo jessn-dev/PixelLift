@@ -34,14 +34,20 @@ enum StoreFactory {
         return try ModelContainer(for: schema, migrationPlan: WorkoutMigrationPlan.self, configurations: config)
     }
 
-    /// Copies the store file before opening it, so a failed migration can be
-    /// undone. Only the latest copy is kept.
+    /// Copies the store before opening it, so a failed migration can be
+    /// undone. Only the latest copy is kept. The SQLite `-wal` and `-shm`
+    /// files go with it: recent writes can still be in the `-wal` file, and
+    /// the main file alone would lose them.
     private static func backupBeforeMigration() {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: storeURL.path(percentEncoded: false)) else { return }
-        let backup = storeURL.appendingPathExtension("backup")
-        try? fm.removeItem(at: backup)
-        try? fm.copyItem(at: storeURL, to: backup)
+        let path = storeURL.path(percentEncoded: false)
+        guard fm.fileExists(atPath: path) else { return }
+        for suffix in ["", "-wal", "-shm"] {
+            let from = URL(filePath: path + suffix)
+            let to = URL(filePath: path + ".backup" + suffix)
+            try? fm.removeItem(at: to)
+            if fm.fileExists(atPath: from.path(percentEncoded: false)) { try? fm.copyItem(at: from, to: to) }
+        }
     }
 
     /// UI tests: start from an empty store.

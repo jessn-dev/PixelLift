@@ -187,10 +187,14 @@ nonisolated enum TextExtractor {
         s = s.replacingOccurrences(of: "(?i)<br\\s*/?>|</(p|div|li|tr|h[1-6]|section|article|ul|ol|table)>",
                                    with: "\n", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?s)<[^>]+>", with: "", options: .regularExpression)
-        let entities = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'",
-                        "&apos;": "'", "&ndash;": "–", "&mdash;": "—", "&times;": "×", "&hellip;": "…"]
+        // A fixed order, `&amp;` last: a dictionary's order changes between
+        // runs, so `&amp;times;` came out as `×` or `&times;` at random. Last,
+        // it decodes once: `&amp;times;` is the text `&times;`.
+        let entities = [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"),
+                        ("&apos;", "'"), ("&ndash;", "–"), ("&mdash;", "—"), ("&times;", "×"), ("&hellip;", "…")]
         for (k, v) in entities { s = s.replacingOccurrences(of: k, with: v) }
         s = decodeNumericEntities(s)
+        s = s.replacingOccurrences(of: "&amp;", with: "&")
         return s.components(separatedBy: "\n")
             .map { $0.replacingOccurrences(of: "[ \\t]{4,}", with: "   ", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces) }

@@ -295,7 +295,14 @@ final class EventStore {
             context.rollback()
             throw error
         }
-        try rebuild()
+        do {
+            try rebuild()
+        } catch {
+            // Back to empty, as before the restore: a diary with entries but no
+            // screens would refuse the next restore attempt (`notEmpty`).
+            try? eraseAll()
+            throw error
+        }
     }
 
     // MARK: - Reads used by the screens
@@ -335,12 +342,15 @@ final class EventStore {
                                                    sortBy: [SortDescriptor(\.loggedAt)]))
     }
 
+    /// The newest done working set at this index in another session. A
+    /// skipped set has no weight: counting it blanked the next suggestion.
     func lastTime(exercise: String, setIndex: Int, excluding sessionId: UUID) throws -> SetView? {
         let warmup = SetKind.warmup.rawValue
+        let done = SetStatus.done.rawValue
         var d = FetchDescriptor<SetView>(
             predicate: #Predicate {
                 $0.exerciseName == exercise && $0.setIndex == setIndex && $0.sessionId != sessionId
-                    && $0.voided == false && $0.setKind != warmup
+                    && $0.voided == false && $0.setKind != warmup && $0.status == done
             },
             sortBy: [SortDescriptor(\.loggedAt, order: .reverse)])
         d.fetchLimit = 1
@@ -386,11 +396,19 @@ final class EventStore {
                 return HeavierSuggestion.LastSet(weight: w, reps: reps, rpe: p?.rpe.flatMap { Int($0) }, pain: p?.pain == true)
             }
             guard last.count == sets.count, !last.isEmpty else { continue }
-            let all = try self.sets(in: session).map(\.eventId)
-            let readiness = try setLogged(for: all).values.compactMap(\.readiness).first
+            let readiness = try sessionReadiness(try self.sets(in: session))
             out.append(Progression.Workout(sets: last, lowReadiness: readiness == Readiness.low.rawValue))
         }
         return out
+    }
+
+    /// The readiness answer of a session (Effort-Aware v1): saved on its first
+    /// set, so the earliest of `sets` that carries one. A voided set counts:
+    /// the answer was still given. Not `values.first` of a dictionary, whose
+    /// order is random.
+    func sessionReadiness(_ sets: [SetView]) throws -> String? {
+        let logged = try setLogged(for: sets.map(\.eventId))
+        return sets.sorted { $0.loggedAt < $1.loggedAt }.lazy.compactMap { logged[$0.eventId]?.readiness }.first
     }
 
     /// The latest planned warm-up of `exercise` at warm-up position

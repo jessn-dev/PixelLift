@@ -12,6 +12,10 @@ struct ProfileView: View {
     /// "Take over?" for this account's backup (one active phone per account).
     @State private var takeOverAsk: ActiveElsewhere?
     @State private var takeOverNotice: String?
+    /// Back up now or Take over has started but its card isn't up yet (it
+    /// counts the entries first, or claims): the buttons stay disabled, so a
+    /// second tap can't start another run.
+    @State private var starting = false
 
     var body: some View {
         Form {
@@ -39,7 +43,8 @@ struct ProfileView: View {
                 Toggle("Back up this iPhone", isOn: Binding(
                     get: { backup.isEnabledByUser },
                     set: { on in
-                        backup.setEnabled(on, store: store, signedIn: auth.isSignedIn)
+                        // Back up now reports the run, so no second sync starts with it.
+                        backup.setEnabled(on, store: store, signedIn: auth.isSignedIn, syncAtStart: !on)
                         if on { runBackup() }
                     }))
                     .accessibilityIdentifier("backupToggle")
@@ -50,13 +55,13 @@ struct ProfileView: View {
                         LabeledContent("Last backup", value: at.formatted(date: .abbreviated, time: .shortened))
                     }
                     Button("Back up now") { runBackup() }
-                        .disabled(backup.syncing || card != nil)
+                        .disabled(backup.syncing || card != nil || starting)
                         .accessibilityIdentifier("backUpNowButton")
                     // One active phone per account (JBN-decision 2026-12-04):
                     // Cancel at sign-in offers Take over here later.
                     if case .notActiveDevice(let at) = backup.status {
                         Button("Take over backup on this iPhone") { takeOverAsk = ActiveElsewhere(lastBackupAt: at) }
-                            .disabled(backup.syncing || card != nil)
+                            .disabled(backup.syncing || card != nil || starting)
                             .accessibilityIdentifier("takeOverButton")
                     }
                 }
@@ -102,8 +107,11 @@ struct ProfileView: View {
 
     /// Shows "Backing up N entries…", runs the backup, then shows the result.
     private func runBackup() {
+        starting = true
         Task {
-            card = .working(entries: await backup.pendingEntries())
+            let entries = await backup.pendingEntries()
+            starting = false
+            card = .working(entries: entries)
             let run = await backup.backUpNow()
             card = BackupCard(run)
         }
@@ -111,8 +119,11 @@ struct ProfileView: View {
 
     /// Makes this iPhone the account's active device, then backs up.
     private func takeOver() {
+        starting = true
         Task {
-            switch await backup.claim(takeOver: true) {
+            let outcome = await backup.claim(takeOver: true)
+            starting = false
+            switch outcome {
             case .active: runBackup()
             case .otherPhone: takeOverNotice = "another iPhone took over first"
             case .failed(let why): takeOverNotice = why

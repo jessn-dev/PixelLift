@@ -98,7 +98,7 @@ struct WeekStats: Equatable {
         stats.setsToday = working.filter { todayIds.contains($0.sessionId) && $0.kind == .prescribed }.count
         var programs: [UUID: Program] = [:]
         func planCount(versionId: UUID?, day: Int?) throws -> Int {
-            try SetProgress.plan(versionId: versionId, dayIndex: day, cache: &programs, in: ctx).count
+            SetProgress.workingCount(try SetProgress.plan(versionId: versionId, dayIndex: day, cache: &programs, in: ctx))
         }
         if todays.isEmpty {
             stats.plannedSetsToday = try planCount(versionId: version?.versionId, day: nextDay)
