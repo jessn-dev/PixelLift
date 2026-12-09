@@ -515,8 +515,10 @@ impl DynamoStore {
     }
 }
 
-impl Store for DynamoStore {
-    async fn deleted_at(&self, pk: &str) -> Result<Option<String>, StoreError> {
+impl DynamoStore {
+    /// The partition's `#head` item as stored (a head or a deletion marker),
+    /// read with strong consistency.
+    async fn head_item(&self, pk: &str) -> Result<Option<Item>, StoreError> {
         let out = self
             .client
             .get_item()
@@ -527,23 +529,21 @@ impl Store for DynamoStore {
             .send()
             .await
             .map_err(sdk_err)?;
-        Ok(out
-            .item
+        Ok(out.item)
+    }
+}
+
+impl Store for DynamoStore {
+    async fn deleted_at(&self, pk: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .head_item(pk)
+            .await?
             .and_then(|i| i.get("deleted_at").and_then(|v| v.as_s().ok()).cloned()))
     }
 
     async fn get_head(&self, pk: &str) -> Result<Option<Head>, StoreError> {
-        let out = self
-            .client
-            .get_item()
-            .table_name(&self.table)
-            .key("pk", AttributeValue::S(pk.into()))
-            .key("sk", AttributeValue::S(HEAD_SK.into()))
-            .consistent_read(true)
-            .send()
-            .await
-            .map_err(sdk_err)?;
-        out.item
+        self.head_item(pk)
+            .await?
             .as_ref()
             .filter(|i| !i.contains_key("deleted_at"))
             .map(head_from_item)

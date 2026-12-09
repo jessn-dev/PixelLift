@@ -49,7 +49,7 @@ Fixes from a second code review (flaky logic and flaky tests). Nothing here is r
 
 * **Third review** (later the same day):
     * Core: the diagnostics bundle's draft holds only the selected sheets. An unselected text-only sheet ("Notes") used to come in as program notes, and an empty sheet list picked a different sheet for the bundle than for its draft. Set counts and rest times from the lifter's text can no longer overflow (an RPE list's total, `x 0 sets`, minutes to seconds, a set count past `i32::MAX`). Recognizer warnings carry their row id. Split superset counts characters, as the app does, so names like `Développé écarté` split at the right member.
-    * Backend (not deployed): an upload claims the account for its iPhone only after its head check passes, so a refused batch, such as one queued after a deletion, leaves no device item. Delete account shares one 7-second budget between Apple's revocation and every page's retries, then stops with `more` instead of hitting the Lambda's 10 seconds. Sign in with Apple waits for Apple at most once a minute after a failed key fetch (two 3-second waits passed Cognito's 5 seconds). An upload whose last `seq` would pass `i64::MAX` is refused instead of panicking.
+    * Backend (not deployed): an upload claims the account for its iPhone only after its head check passes, so a refused batch, such as one queued after a deletion, leaves no device item. Delete account shares one 5-second budget between Apple's revocation and every page's retries, then stops with `more` instead of hitting the Lambda's 10 seconds. Sign in with Apple waits for Apple at most once a minute after a failed key fetch (two 3-second waits passed Cognito's 5 seconds). An upload whose last `seq` would pass `i64::MAX` is refused instead of panicking.
     * Home: an action picked on another tab (+ › Start free session, Start next) loads the diary first. It used to start a second session beside an open one, or say "Load a program first". A date change or a return to the app while a pushed screen covered Home reloads it when that screen closes, and the header reads the reload's time.
     * Backup: waiting for a running sync awaits it instead of checking every 200 ms. A cancelled wait spun on the main thread. Back up now waits for a sync another trigger started while it counted entries, so it no longer reports the old status. A sync refused just before Take over landed runs again instead of showing "another iPhone is active" with no retry.
     * Import: changing sheets saves the draft only when that change is still the newest, so a slow earlier one can't overwrite it on disk, and switching back to the shown sheet drops a change still running. One import runs at a time: file, text, web page and photo imports check `busy`, and a web import no longer clears it partway.
@@ -71,6 +71,7 @@ Fixes from a second code review (flaky logic and flaky tests). Nothing here is r
     * Session: Skip warm-ups on a picked exercise goes on to its working sets instead of back to an earlier unfinished exercise.
     * Backup signing pins the Gregorian calendar. The POSIX locale already gave it, so this changes nothing on a phone.
     * Tests: `seq` at `i64::MAX`, photo warnings kept on save, a stuck deletion answering `more`, and skipped sets never standing in for done ones.
+    * After the merge (backend, not deployed): a batch the deletion cut short is removed whatever stopped its write, not only when DynamoDB left items unprocessed. The head read is one shared helper (`DynamoStore::head_item`). The delete time budget is 5 seconds (JBN-decision, see Decided).
 
 #### Changed
 
@@ -78,7 +79,7 @@ Fixes from a second code review (flaky logic and flaky tests). Nothing here is r
 
 #### Decided
 
-* **Backend races, review item 3** (JBN-decision 2026-12-09): option B, targeted fixes (diary id on event items, a deletion marker on the head), over leaving them as known limits (A) or DynamoDB transactions (C, which would need batches under 100 events and about twice the write cost). The 24-hour hold length is a proposed value, not a JBN-decision.
+* **Backend races, review item 3** (JBN-decision 2026-12-09): option B, targeted fixes (diary id on event items, a deletion marker on the head), over leaving them as known limits (A) or DynamoDB transactions (C, which would need batches under 100 events and about twice the write cost). Hold length 24 hours and delete time budget 5 seconds per call: JBN-decisions 2026-12-09 (proposed as 24 hours and 7 seconds; 5 seconds leaves half the Lambda's 10 seconds for the last page and the reply, at the cost of a few more calls for a large diary).
 
 #### Open
 
