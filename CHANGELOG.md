@@ -11,6 +11,8 @@ All notable changes to this project are recorded here, newest first.
 
 ### 2026-12-09
 
+* **Backend deployed** (from `main` at `357a728`): the backup and auth-triggers Lambdas carry the fixes below marked "not deployed" (deletion marker and 24-hour hold, claim after the head check, 5-second delete budget, Apple key cooldown, `seq` overflow checks). Plan: 2 functions updated, nothing added or destroyed; IAM unchanged. Check: unsigned-identity call gets 403 `not_invited`, as expected in `cognito` mode.
+
 Fixes from a second code review (flaky logic and flaky tests). Nothing here is released, and the backend changes are not deployed. Releasing these restarts the M7 two-week check: `GuidedSetView`, `HomeView`, `HistoryView`, `ReviewView` and `SettingsView` change.
 
 #### Fixed
