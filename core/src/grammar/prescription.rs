@@ -283,10 +283,113 @@ pub fn parse_prescription(text: &str) -> CoreResult<ParsedPrescription> {
     if lower.is_empty() {
         return Err(CoreError::invalid(0, "the prescription is empty"));
     }
-    let extras = split_extras(&normalized, &lower)?;
+    if let Some(split) = warm_up_split(&lower)? {
+        return parse_with_warm_up(&normalized, &lower, split);
+    }
+    parse_part(&normalized, &lower)
+}
+
+/// One part of a prescription: the core grammar plus its extras.
+fn parse_part(normalized: &str, lower: &str) -> CoreResult<ParsedPrescription> {
+    let extras = split_extras(normalized, lower)?;
     let mut parsed = parse_core(&extras.base)?;
     extras.apply(&mut parsed)?;
     Ok(parsed)
+}
+
+/// Where a leading warm-up part ends and the working sets start, in
+/// `warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg` (JBN-decision 2026-12-07,
+/// W1 A): the warm-up text and the byte offset of the working text.
+struct WarmUpSplit {
+    warm: std::ops::Range<usize>,
+    work: usize,
+}
+
+/// Finds a leading `warm-up` (or `warm up`, `warmup`, with an optional `s`
+/// or `:`) and the first `, then` after it. `lower` is lowercased.
+///
+/// # Errors
+///
+/// [`CoreError::InvalidText`] when the line starts with a warm-up but has no
+/// `, then` before working sets.
+fn warm_up_split(lower: &str) -> CoreResult<Option<WarmUpSplit>> {
+    let lead = lower.len() - lower.trim_start().len();
+    let rest = &lower[lead..];
+    let Some(word) = [
+        "warm-ups", "warm-up", "warm ups", "warm up", "warmups", "warmup",
+    ]
+    .into_iter()
+    .find(|w| rest.starts_with(w)) else {
+        return Ok(None);
+    };
+    let mut start = lead + word.len();
+    if lower[start..].starts_with(':') {
+        start += 1;
+    }
+    let Some(then) = lower[start..]
+        .find(", then ")
+        .or_else(|| lower[start..].find(" then "))
+    else {
+        return Err(CoreError::invalid(
+            start,
+            "write the working sets after the warm-up, as \"warm-up 2 x 5, then 3 x 5\"",
+        ));
+    };
+    let end = start + then;
+    let work = end + lower[end..].find("then").map_or(0, |t| t + "then".len());
+    Ok(Some(WarmUpSplit {
+        warm: start..end,
+        work,
+    }))
+}
+
+/// Parses the warm-up part and the working part and puts the warm-up groups
+/// first, marked `warm_up`. A warm-up has reps or a time and an optional
+/// weight: no failure, drop set, RPE or label.
+fn parse_with_warm_up(
+    normalized: &str,
+    lower: &str,
+    split: WarmUpSplit,
+) -> CoreResult<ParsedPrescription> {
+    let warm_text = lower[split.warm.clone()].trim();
+    if warm_text.is_empty() {
+        return Err(CoreError::invalid(
+            split.warm.start,
+            "the warm-up has no sets",
+        ));
+    }
+    let warm = parse_part(normalized[split.warm.clone()].trim(), warm_text)?;
+    let plain = |g: &SetGroup| {
+        g.technique.is_none()
+            && g.intensity.is_none()
+            && g.label.is_none()
+            && !matches!(g.target, Target::Failure | Target::None)
+    };
+    if !warm.groups.iter().all(plain) {
+        return Err(CoreError::invalid(
+            split.warm.start,
+            "a warm-up has reps or a time and an optional weight only",
+        ));
+    }
+    let mut work = parse_part(normalized[split.work..].trim(), lower[split.work..].trim())?;
+    if work.groups.iter().all(|g| matches!(g.target, Target::None)) {
+        return Err(CoreError::invalid(
+            split.work,
+            "the working sets are missing",
+        ));
+    }
+    let mut groups: Vec<SetGroup> = warm
+        .groups
+        .into_iter()
+        .map(|mut g| {
+            g.warm_up = true;
+            g
+        })
+        .collect();
+    groups.append(&mut work.groups);
+    work.groups = groups;
+    work.warnings.extend(warm.warnings);
+    Ok(work)
 }
 
 /// What can follow the sets and the target (import phase 3): an RPE after
@@ -1172,5 +1275,57 @@ mod tests {
         let p = parse_prescription("3 x 5 @ 100 kg").unwrap();
         assert_eq!(p.groups.len(), 1);
         assert_eq!(p.groups[0].load, kg(100.0, 100.0));
+    }
+
+    /// Warm-ups (JBN-decision 2026-12-07, W1 A).
+    #[test]
+    fn a_warm_up_part_comes_first() {
+        let p = parse_prescription("warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg").unwrap();
+        let g: Vec<_> = p
+            .groups
+            .iter()
+            .map(|g| (g.warm_up, g.count, g.load))
+            .collect();
+        assert_eq!(
+            g,
+            vec![
+                (true, Count::Exact { n: 2 }, kg(60.0, 60.0)),
+                (false, Count::Exact { n: 3 }, kg(100.0, 100.0))
+            ]
+        );
+
+        let p = parse_prescription("Warm up: 2 x 5 @ 40, 60 kg, then 3sets 8,6,4 @ 60, 70, 80 kg")
+            .unwrap();
+        let warm: Vec<_> = p
+            .groups
+            .iter()
+            .filter(|g| g.warm_up)
+            .map(|g| g.load)
+            .collect();
+        assert_eq!(warm, vec![kg(40.0, 40.0), kg(60.0, 60.0)]);
+        assert_eq!(p.groups.iter().filter(|g| !g.warm_up).count(), 3);
+
+        let p = parse_prescription("warmup 1 x 10, then 3 x 8-10 @ rpe 8").unwrap();
+        assert!(p.groups[0].warm_up && p.groups[0].load.is_none());
+        assert!(matches!(p.groups[1].intensity, Some(Intensity::Rpe(_))));
+    }
+
+    #[test]
+    fn a_warm_up_is_plain_sets_only() {
+        for text in [
+            "warm-up 2 sets to failure, then 3 x 5",
+            "warm-up 2 x 5 @ rpe 5, then 3 x 5",
+            "warm-up 2 x 5 + 1 dropset 10, then 3 x 5",
+            "warm-up 2 x 5",
+            "warm-up 2 x 5, then",
+        ] {
+            assert!(parse_prescription(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn lines_without_a_warm_up_are_unchanged() {
+        let p = parse_prescription("3 x 5 @ rpe 6, then rpe 8").unwrap();
+        assert!(p.groups.iter().all(|g| !g.warm_up));
     }
 }

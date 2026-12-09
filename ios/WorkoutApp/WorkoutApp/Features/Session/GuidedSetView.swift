@@ -22,6 +22,12 @@ enum NowItem: Equatable {
         }
     }
 
+    /// A warm-up planned in the program (2026-12-07).
+    var isPlannedWarmUp: Bool {
+        if case .planned(let p) = self { return p.isWarmUp }
+        return false
+    }
+
     /// Key for the set's draft (glance pass §2).
     var draftKey: String {
         switch self {
@@ -39,7 +45,8 @@ struct Suggestion: Equatable {
         /// The sheet's weight, the first time the lift is logged
         /// (JBN-decision 2026-12-02).
         case program
-        /// Effort-Aware v1 §5: one step up from last time, with its reason.
+        /// Effort-Aware v1 §5: one step up from last time, with its reason;
+        /// or a progression rule's result, up or deload (2026-12-04).
         case heavier(String)
     }
 
@@ -62,6 +69,9 @@ enum PendingRetry {
              plates: PlateLoad?, sessionId: UUID)
     case undo(eventId: UUID, sessionId: UUID)
     case skip(PlannedSet, sessionId: UUID)
+    /// "Skip warm-ups": every pending planned warm-up of this exercise's slot
+    /// is logged as skipped, and NOW moves to its first working set.
+    case skipWarmUps(PlannedSet, sessionId: UUID)
     case activity(ActivityLogged)
     case finish(sessionId: UUID)
 }
@@ -98,6 +108,8 @@ struct SessionScreen: View {
     @State private var readinessDone = false
     /// Exercises with a pain flag in this session (v1 §6).
     @State private var painToday: Set<String> = []
+    /// The program's progression rules per exercise name (2026-12-04).
+    @State private var rules: [String: ProgressionRule] = [:]
     /// Plate entry for each set, while it's being entered (in memory).
     @State private var plateLoads: [String: PlateLoad] = [:]
     /// Plate entry shown or hidden per exercise; remembered across sessions.
@@ -185,7 +197,7 @@ struct SessionScreen: View {
                         Text("Next").font(.subheadline).foregroundStyle(Theme.textSecondary)
                         Text(next.exerciseName).font(.headline)
                         HStack {
-                            Chip(text: "Set \(next.setIndex + 1) of \(next.setCount)", symbol: "square.stack.3d.up")
+                            Chip(text: next.positionText, symbol: "square.stack.3d.up")
                             Chip(text: next.targetText, color: Theme.blue)
                         }
                     }
@@ -322,7 +334,7 @@ struct SessionScreen: View {
                 .font(.title.bold())
                 .accessibilityIdentifier("nowExercise")
             if case .planned(let p) = item {
-                Chip(text: "Set \(p.setIndex + 1) of \(p.setCount)", symbol: "square.stack.3d.up")
+                Chip(text: p.positionText, symbol: "square.stack.3d.up")
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("setChip")
                 Text(p.targetText)
@@ -386,11 +398,19 @@ struct SessionScreen: View {
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityIdentifier("painNote")
             }
-            Button("Log set") { logTapped(item, kind: .prescribed) }
+            // A planned warm-up logs as a warm-up (JBN-decision 2026-12-07, W3 A).
+            Button("Log set") { logTapped(item, kind: item.isPlannedWarmUp ? .warmup : .prescribed) }
                 .buttonStyle(PrimaryButtonStyle(color: Theme.accent))
                 .disabled(locked)
                 .accessibilityIdentifier("logSetButton")
             HStack(spacing: 10) {
+                if case .planned(let p) = item, p.isWarmUp {
+                    // The menu would log a second, unplanned warm-up here.
+                    Button("Skip warm-ups") { startWrite(.skipWarmUps(p, sessionId: sessionId)) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(locked)
+                        .accessibilityIdentifier("skipWarmUpsButton")
+                } else {
                 Menu {
                     Button("Warm-up set") { logTapped(item, kind: .warmup) }
                     Button("Extra set") { logTapped(item, kind: .extra) }
@@ -401,6 +421,7 @@ struct SessionScreen: View {
                         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(locked)
+                }
                 if case .adHoc = item {
                     Button("Done") { adHoc = nil }.buttonStyle(SecondaryButtonStyle())
                 }
@@ -671,6 +692,9 @@ struct SessionScreen: View {
                 if let json = version?.programJson, plan.isEmpty {
                     plan = SetSequence.plan(program: try CoreBridge.program(json: json), dayIndex: day)
                 }
+                if let programId = version?.programId {
+                    rules = (try? store.progressionRules(programId: programId)) ?? [:]
+                }
             }
             // Option C (JBN-decision 2026-12-04): after the screen was rebuilt
             // or the app relaunched, carry on from the saved pick.
@@ -759,6 +783,14 @@ struct SessionScreen: View {
                                          readiness: readiness, painToday: painToday.contains(p.exerciseName))
     }
 
+    /// The exercise's progression result for set 1, or nil for last time's
+    /// weight (`Domain/Progression.swift`).
+    private func progression(for p: PlannedSet, rule: ProgressionRule) -> Progression.Result? {
+        guard let history = try? store.progressionHistory(exercise: p.exerciseName, excluding: sessionId) else { return nil }
+        return Progression.suggest(rule: rule, target: p.target, targetRPE: p.targetRPE, history: history,
+                                   readiness: readiness, painToday: painToday.contains(p.exerciseName))
+    }
+
     private func lastTime(_ item: NowItem) -> SetView? {
         let index: Int = if case .planned(let p) = item { p.setIndex } else { adHocIndex(item.exerciseName) }
         return try? store.lastTime(exercise: item.exerciseName, setIndex: index, excluding: sessionId)
@@ -773,6 +805,7 @@ struct SessionScreen: View {
     /// from the previous set.
     private func suggestion(for item: NowItem?) -> Suggestion {
         guard let item else { return Suggestion() }
+        if case .planned(let p) = item, p.isWarmUp { return warmUpSuggestion(p) }
         var s = Suggestion()
         let inSession = logged.last {
             $0.exerciseName == item.exerciseName && SetProgress.isWorking($0)
@@ -798,8 +831,20 @@ struct SessionScreen: View {
                 s.weightSource = .program
             }
         }
+        // Automated Progression (2026-12-04): an exercise with a rule uses it
+        // for set 1 instead of the heavier rule, up or (deload) down.
+        if inSession == nil, case .planned(let p) = item, p.setIndex == 0, let rule = rules[p.exerciseName] {
+            if let r = progression(for: p, rule: rule) {
+                let target = sessionUnits[item.exerciseName] ?? r.weight.unit
+                s.weight = r.weight.converted(to: target).storageString
+                s.weightUnit = target
+                s.weightSource = .heavier(r.reason)
+                s.lastWeight = r.lastWeight
+                s.sourceRPE = nil
+            }
+        }
         // Effort-Aware v1 §5: set 1 of an exercise not yet done today.
-        if inSession == nil, case .planned(let p) = item, p.setIndex == 0,
+        else if inSession == nil, case .planned(let p) = item, p.setIndex == 0,
            let heavier = heavierSuggestion(for: p) {
             let target = sessionUnits[item.exerciseName] ?? heavier.weight.unit
             s.weight = heavier.weight.converted(to: target).storageString
@@ -820,6 +865,34 @@ struct SessionScreen: View {
             }
         } else {
             s.reps = (item.isTimed ? previous?.durationSeconds : previous?.reps).map(String.init) ?? ""
+        }
+        return s
+    }
+
+    /// A planned warm-up's values (JBN-decision 2026-12-07, W2 B): the weight
+    /// of the last planned warm-up of this exercise at the same position,
+    /// else the program's warm-up weight, else empty. Never a working set's
+    /// weight and never a heavier suggestion. Reps from the target's low end.
+    private func warmUpSuggestion(_ p: PlannedSet) -> Suggestion {
+        var s = Suggestion()
+        let target = sessionUnits[p.exerciseName]
+        if let last = try? store.lastPlannedWarmUp(exercise: p.exerciseName, position: p.setIndex, excluding: sessionId),
+           let load = last.load, let w = Weight(text: load, unit: last.weightUnit) {
+            let unit = target ?? w.unit
+            s.weight = w.converted(to: unit).storageString
+            s.weightUnit = unit
+            s.weightSource = .lastTime(last.loggedAt)
+        } else if let w = SetSequence.programWeight(p.programLoad, everLogged: false, unit: target ?? unit) {
+            s.weight = w.storageString
+            s.weightUnit = target ?? unit
+            s.weightSource = .program
+        }
+        switch p.target {
+        case .reps(let q), .seconds(let q):
+            s.reps = "\(q.lo)"
+            s.repsFromTargetLow = SetSequence.repsSuggestionIsTargetLow(p)
+        default:
+            break
         }
         return s
     }
@@ -908,8 +981,10 @@ struct SessionScreen: View {
                 try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
                                                       repsText: repsText, rpe: rpe, pain: pain, plates: plates,
                                                       fresh: fresh)))
-                if kind == .prescribed { plateLoads[item.draftKey] = nil }
-                drafts.commit(key: item.draftKey, kind: kind == .prescribed ? .prescribed : kind)
+                // A planned warm-up has its own draft, cleared like a working set's.
+                let planned = kind == .prescribed || item.isPlannedWarmUp
+                if planned { plateLoads[item.draftKey] = nil }
+                drafts.commit(key: item.draftKey, kind: planned ? .prescribed : kind)
                 succeeded()
 
             case .undo(let eventId, _):
@@ -926,13 +1001,24 @@ struct SessionScreen: View {
 
             case .skip(let p, _):
                 let fresh = try store.sets(in: sessionId)
-                guard SetProgress.shouldWrite(p, kind: .prescribed, logged: fresh) else {
+                guard SetProgress.shouldWrite(p, kind: p.isWarmUp ? .warmup : .prescribed, logged: fresh) else {
                     Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
                     succeeded()
                     return
                 }
                 try store.append(.setLogged(skipEvent(p)))
                 drafts.commit(key: p.id, kind: .prescribed)
+                succeeded()
+
+            case .skipWarmUps(let p, _):
+                let fresh = try store.sets(in: sessionId)
+                let pending = plan.filter { $0.isWarmUp && $0.slotRef == p.slotRef && !SetSequence.isLogged($0, in: fresh) }
+                if !pending.isEmpty { try startIfNeeded() }
+                for w in pending {
+                    try store.append(.setLogged(skipEvent(w)))
+                    drafts.commit(key: w.id, kind: .prescribed)
+                }
+                if picked?.isWarmUp == true { picked = nil }
                 succeeded()
 
             case .activity(let a):
@@ -991,14 +1077,18 @@ struct SessionScreen: View {
             case .prescribed, .warmup: p.setIndex
             case .extra: p.setCount + fresh.filter { $0.slotRef == p.slotRef && $0.kind == .extra }.count
             }
+            // A planned warm-up keeps its group index and the slot snapshot,
+            // which tell it apart from a warm-up logged from the menu (JBN,
+            // 2026-12-07, requirement 1). The menu is hidden on a warm-up card.
+            let planned = kind == .prescribed || (kind == .warmup && p.isWarmUp)
             return SetLogged(
                 sessionId: sessionId, versionId: version?.versionId, dayIndex: session?.dayIndex,
                 slotRef: p.slotRef, memberIndex: p.memberIndex, roundIndex: p.roundIndex, setIndex: index,
                 setKind: kind, exerciseName: p.exerciseName,
-                setGroupIndex: kind == .prescribed ? p.setGroupIndex : nil,
+                setGroupIndex: planned ? p.setGroupIndex : nil,
                 techniqueKind: kind == .prescribed && p.isDropSet ? "drop_set" : nil,
                 performed: performed,
-                prescriptionSnapshot: kind == .prescribed
+                prescriptionSnapshot: planned
                     ? version.flatMap { CoreBridge.snapshot(programJson: $0.programJson, slot: p.slotRef) } : nil)
         case .adHoc(let name, _):
             let index = fresh.filter { $0.exerciseName == name && $0.kind != .warmup }.count
@@ -1010,12 +1100,13 @@ struct SessionScreen: View {
         }
     }
 
-    /// The prescribed event with status skipped and no values (glance pass §4).
+    /// The prescribed event (or planned warm-up) with status skipped and no
+    /// values (glance pass §4).
     private func skipEvent(_ p: PlannedSet) -> SetLogged {
         SetLogged(
             sessionId: sessionId, versionId: version?.versionId, dayIndex: session?.dayIndex,
             slotRef: p.slotRef, memberIndex: p.memberIndex, roundIndex: p.roundIndex, setIndex: p.setIndex,
-            setKind: .prescribed, exerciseName: p.exerciseName, setGroupIndex: p.setGroupIndex,
+            setKind: p.isWarmUp ? .warmup : .prescribed, exerciseName: p.exerciseName, setGroupIndex: p.setGroupIndex,
             techniqueKind: p.isDropSet ? "drop_set" : nil,
             performed: Performed(reps: nil, load: nil, unit: unit, durationSeconds: nil, distance: nil, rpe: nil,
                                  status: .skipped, note: nil),

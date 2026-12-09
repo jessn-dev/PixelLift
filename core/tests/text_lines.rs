@@ -142,3 +142,36 @@ fn a_pdf_is_read_the_way_that_finds_more() {
         .collect();
     assert_eq!(names, ["Squat", "Bench", "Deadlift", "Press"]);
 }
+
+/// Warm-ups (JBN-decision 2026-12-07, W1 A): the line the program form writes
+/// reads as one exercise with its warm-up groups first.
+#[test]
+fn warm_up_lines_read_as_one_exercise() {
+    let text = "Day 1 - Lower\nSquat - warm-up 2 x 5 @ 60 kg, then 3 x 5 @ 100 kg\nWarm-up - 10 min bike\n";
+    let draft = parse_text(text, text.as_bytes(), "p.txt", TextSource::Web).expect("imports");
+    let squat = draft
+        .rows
+        .iter()
+        .find(|r| r.exercise_text == "Squat")
+        .expect("a squat row");
+    assert!(
+        squat.prescription_text.starts_with("warm-up "),
+        "{}",
+        squat.prescription_text
+    );
+    let day = &draft.program.weeks[0].days[0];
+    let groups: Vec<bool> = day
+        .blocks
+        .iter()
+        .flat_map(|b| match b {
+            workout_core::model::Block::Exercises { slots, .. } => slots.clone(),
+            _ => Vec::new(),
+        })
+        .find(|s| s.options.first().is_some_and(|o| o == "Squat"))
+        .expect("a squat slot")
+        .sets
+        .iter()
+        .map(|g| g.warm_up)
+        .collect();
+    assert_eq!(groups, vec![true, false]);
+}

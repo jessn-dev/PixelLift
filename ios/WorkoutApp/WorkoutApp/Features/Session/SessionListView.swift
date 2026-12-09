@@ -81,7 +81,7 @@ private struct SetRow: View {
             if state == .pending { onTap() }
         } label: {
             HStack {
-                Text("\(set.exerciseName) · set \(set.setIndex + 1) · \(state == .done ? (values ?? set.targetText) : set.targetText)")
+                Text("\(set.exerciseName) · \(set.isWarmUp ? "warm-up" : "set") \(set.setIndex + 1) · \(state == .done ? (values ?? set.targetText) : set.targetText)")
                 Spacer()
                 switch state {
                 case .done: Image(systemName: "checkmark").foregroundStyle(.green)

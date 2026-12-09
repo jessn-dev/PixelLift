@@ -346,4 +346,67 @@ final class EventStore {
         d.fetchLimit = 1
         return try context.fetch(d).first
     }
+
+    /// The progression rule per exercise name for a program: the newest
+    /// `ProgressionRuleSet` wins; a rule of kind `.none` is left out
+    /// (Automated Progression, Q3 A). Read from the diary itself, with no
+    /// projection.
+    func progressionRules(programId: UUID) throws -> [String: ProgressionRule] {
+        let type = "ProgressionRuleSet"
+        let records = try context.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { $0.type == type },
+                                                                     sortBy: [SortDescriptor(\.seq)]))
+        var rules: [String: ProgressionRule] = [:]
+        for r in records {
+            guard case .progressionRuleSet(let set) = try DiaryEvent.decode(type: r.type, schemaVersion: r.schemaVersion,
+                                                                            payload: r.payload),
+                  set.programId == programId else { continue }
+            rules[set.exerciseName] = set.rule.kind == .none ? nil : set.rule
+        }
+        return rules
+    }
+
+    /// Earlier workouts with `exercise`, newest first, at most `limit`: each
+    /// one's working sets in order with RPE and pain, and whether it started
+    /// with Low readiness. A workout with a set lacking a weight or reps is
+    /// left out, as nothing can be read from it.
+    func progressionHistory(exercise: String, excluding sessionId: UUID, limit: Int = 20) throws -> [Progression.Workout] {
+        let working = try sets(exercise: exercise).filter { $0.sessionId != sessionId && SetProgress.isWorking($0) }
+        var order: [UUID] = []
+        for s in working.reversed() where !order.contains(s.sessionId) {
+            order.append(s.sessionId)
+            if order.count == limit { break }
+        }
+        var out: [Progression.Workout] = []
+        for session in order {
+            let sets = working.filter { $0.sessionId == session }
+            let performed = try currentPerformed(for: sets.map(\.eventId))
+            let last: [HeavierSuggestion.LastSet] = sets.compactMap { s in
+                guard let reps = s.reps, let load = s.load, let w = Weight(text: load, unit: s.weightUnit) else { return nil }
+                let p = performed[s.eventId]
+                return HeavierSuggestion.LastSet(weight: w, reps: reps, rpe: p?.rpe.flatMap { Int($0) }, pain: p?.pain == true)
+            }
+            guard last.count == sets.count, !last.isEmpty else { continue }
+            let all = try self.sets(in: session).map(\.eventId)
+            let readiness = try setLogged(for: all).values.compactMap(\.readiness).first
+            out.append(Progression.Workout(sets: last, lowReadiness: readiness == Readiness.low.rawValue))
+        }
+        return out
+    }
+
+    /// The latest planned warm-up of `exercise` at warm-up position
+    /// `position` in an earlier session, done and not voided (JBN,
+    /// 2026-12-07, requirement 2: matched by exercise and position, never a
+    /// working set or a warm-up logged from the menu).
+    func lastPlannedWarmUp(exercise: String, position: Int, excluding sessionId: UUID) throws -> SetView? {
+        let warmup = SetKind.warmup.rawValue
+        let done = SetStatus.done.rawValue
+        var d = FetchDescriptor<SetView>(
+            predicate: #Predicate {
+                $0.exerciseName == exercise && $0.setIndex == position && $0.sessionId != sessionId
+                    && $0.voided == false && $0.setKind == warmup && $0.setGroupIndex != nil && $0.status == done
+            },
+            sortBy: [SortDescriptor(\.loggedAt, order: .reverse)])
+        d.fetchLimit = 1
+        return try context.fetch(d).first
+    }
 }

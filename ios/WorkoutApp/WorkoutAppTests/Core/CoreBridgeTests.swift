@@ -49,7 +49,7 @@ struct CoreBridgeTests {
         func g(_ n: UInt32, _ reps: UInt32, drop: Bool = false) -> SetGroup {
             SetGroup(count: .exact(n: n), target: .reps(qty: Qty(lo: reps, hi: reps)), perSide: false, intensity: nil,
                      label: drop ? "drop set" : nil,
-                     technique: drop ? Technique(appliesTo: .lastSet, kind: .dropSet) : nil, load: nil)
+                     technique: drop ? Technique(appliesTo: .lastSet, kind: .dropSet) : nil, load: nil, warmUp: false)
         }
         let src = Src(sheet: "T", row: 1, col: 1, raw: "")
         let a = Slot(options: ["A"], sets: [g(2, 10)], note: nil, src: src)

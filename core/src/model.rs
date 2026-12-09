@@ -242,6 +242,11 @@ pub struct SetGroup {
     /// before 2026-12-02.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load: Option<Load>,
+    /// A warm-up set planned before the working sets (`warm-up 2 x 5 @ 60 kg,
+    /// then 3 x 5 @ 100 kg`; JBN-decision 2026-12-07, W1 A). Absent, and
+    /// false, in programs saved before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warm_up: bool,
 }
 
 /// A prescribed weight such as `@ 100 kg` or `@ 40-45 lb`. The app fills in
@@ -291,6 +296,7 @@ impl SetGroup {
             technique: None,
             src: None,
             load: None,
+            warm_up: false,
         }
     }
 

@@ -292,6 +292,9 @@ pub struct SetGroup {
     /// The prescribed weight (`@ 100 kg`), if any: filled in the first time
     /// the lifter logs the lift.
     pub load: Option<Load>,
+    /// A warm-up set planned before the working sets (JBN-decision
+    /// 2026-12-07). It logs as a warm-up and never counts as a working set.
+    pub warm_up: bool,
 }
 
 /// A prescribed weight: see [`workout_core::model::Load`].
@@ -340,6 +343,7 @@ impl From<m::SetGroup> for SetGroup {
             label: g.label,
             technique: g.technique.map(Into::into),
             load: g.load.map(Into::into),
+            warm_up: g.warm_up,
         }
     }
 }

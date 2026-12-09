@@ -23,8 +23,17 @@ nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
     /// The sheet's weight for this set (`@ 100 kg`), if any. Filled in only
     /// the first time the lift is logged (JBN-decision 2026-12-02).
     var programLoad: Load? = nil
+    /// A warm-up planned in the program (JBN-decision 2026-12-07, W3 A). Its
+    /// `setIndex` and `setCount` count warm-ups only, so working sets keep
+    /// their numbers ("Set 1 of 3") and their "Last time".
+    var isWarmUp = false
 
-    var id: String { "\(slotRef.block)-\(slotRef.slot)-\(setIndex)" }
+    var id: String { "\(slotRef.block)-\(slotRef.slot)-\(isWarmUp ? "w" : "")\(setIndex)" }
+
+    /// "Warm-up 1 of 2" or "Set 1 of 3".
+    var positionText: String {
+        "\(isWarmUp ? "Warm-up" : "Set") \(setIndex + 1) of \(setCount)"
+    }
 
     var isTimed: Bool {
         if case .seconds = target { return true }
@@ -34,6 +43,7 @@ nonisolated struct PlannedSet: Equatable, Hashable, Sendable, Identifiable {
     var targetText: String {
         var base = PlannedSet.describe(target)
         if case .failure = target, let failureLabel { base += " · \(failureLabel)" }
+        if isWarmUp { return "Warm-up · \(base)" }
         return isDropSet ? "Drop set · \(base)" : base
     }
 
@@ -81,9 +91,23 @@ enum SetSequence {
         var out: [PlannedSet] = []
         for (blockIndex, block) in day.blocks.enumerated() {
             guard case .exercises(_, let slots, _) = block else { continue }
-            // Expand each slot into its list of sets.
+            // Planned warm-ups come first, slot by slot (JBN-decision
+            // 2026-12-07, W3 A), numbered among warm-ups only.
+            for (slotIndex, slot) in slots.enumerated() {
+                let warm = slot.sets.enumerated().filter { $0.element.warmUp }.flatMap { gi, g in
+                    Array(repeating: (gi, g), count: max(1, setCount(g.count)))
+                }
+                for (i, w) in warm.enumerated() {
+                    out.append(PlannedSet(
+                        slotRef: SlotRefValue(weekTemplate: weekTemplate, day: dayIndex, block: blockIndex, slot: slotIndex),
+                        memberIndex: slotIndex, roundIndex: i, setIndex: i, setCount: warm.count,
+                        setGroupIndex: w.0, exerciseName: slot.options.first ?? "Exercise", target: w.1.target,
+                        isDropSet: false, note: slot.note, programLoad: w.1.load, isWarmUp: true))
+                }
+            }
+            // Expand each slot into its list of working sets.
             let expanded: [[(group: Int, target: Target, drop: Bool, rpe: Qty?, label: String?, load: Load?)]] = slots.map { slot in
-                slot.sets.enumerated().flatMap { gi, g in
+                slot.sets.enumerated().filter { !$0.element.warmUp }.flatMap { gi, g in
                     let drop: Bool = {
                         if case .dropSet = g.technique?.kind { return true }
                         return false
@@ -127,11 +151,24 @@ enum SetSequence {
         return Weight(value: value, unit: load.unit == .kg ? .kg : .lb).converted(to: unit)
     }
 
-    /// True if a logged prescribed set covers this planned set.
+    /// A warm-up logged from the plan: it has its warm-up group's index. A
+    /// warm-up logged from the "+ Warm-up" menu has none, so it never takes a
+    /// planned position (JBN, 2026-12-07, requirements 1 and 2).
+    static func isPlannedWarmUp(_ s: SetView) -> Bool {
+        s.kind == .warmup && s.setGroupIndex != nil
+    }
+
+    /// True when `s` (not voided) is the logged set for `p`: same slot and set
+    /// index, and a prescribed set for a working set or a planned warm-up for
+    /// a warm-up.
+    static func matches(_ s: SetView, _ p: PlannedSet) -> Bool {
+        guard !s.voided, s.slotRef == p.slotRef, s.setIndex == p.setIndex else { return false }
+        return p.isWarmUp ? isPlannedWarmUp(s) : s.kind == .prescribed
+    }
+
+    /// True if a logged set covers this planned set (done or skipped).
     static func isLogged(_ p: PlannedSet, in logged: [SetView]) -> Bool {
-        logged.contains { s in
-            !s.voided && s.kind == .prescribed && s.slotRef == p.slotRef && s.setIndex == p.setIndex
-        }
+        logged.contains { matches($0, p) }
     }
 
     /// The NOW set (first unlogged) and the one after it.
@@ -168,9 +205,7 @@ enum SetSequence {
 
     /// The set logged for a planned set (not voided), if any.
     static func loggedSet(_ p: PlannedSet, in logged: [SetView]) -> SetView? {
-        logged.last { s in
-            !s.voided && s.kind == .prescribed && s.slotRef == p.slotRef && s.setIndex == p.setIndex
-        }
+        logged.last { matches($0, p) }
     }
 
     /// "135 lb × 5", "45 sec", "8 reps" or "Skipped", in `unit` with the

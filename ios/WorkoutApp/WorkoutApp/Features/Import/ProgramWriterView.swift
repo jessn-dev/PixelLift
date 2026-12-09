@@ -199,6 +199,39 @@ struct ExerciseWriterView: View {
                         .accessibilityIdentifier("writerExerciseName")
                 }
 
+                // Warm-ups (JBN-decision 2026-12-07, W4 A): their own rows,
+                // written before the working sets.
+                Section {
+                    ForEach(Array($exercise.warmUps.enumerated()), id: \.element.id) { index, $set in
+                        HStack {
+                            Text("Warm-up \(index + 1)")
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(width: 96, alignment: .leading)
+                            TextField("Reps", text: $set.reps)
+                                .keyboardType(.numbersAndPunctuation)
+                                .accessibilityIdentifier("writerWarmUpReps-\(index)")
+                            TextField("Weight", text: $set.weight)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 80)
+                                .accessibilityIdentifier("writerWarmUpWeight-\(index)")
+                            Text(unit.rawValue).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    .onDelete { exercise.warmUps.remove(atOffsets: $0) }
+                    Button {
+                        exercise.warmUps.append(ProgramDraft.WorkSet(reps: exercise.warmUps.last?.reps ?? "",
+                                                                     weight: exercise.warmUps.last?.weight ?? ""))
+                    } label: {
+                        Label("Add warm-up set", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("writerAddWarmUp")
+                } header: {
+                    Text("Warm-up sets")
+                } footer: {
+                    Text("Optional. They come first in the workout and never count as working sets.")
+                }
+
                 Section {
                     ForEach(Array($exercise.sets.enumerated()), id: \.element.id) { index, $set in
                         HStack {

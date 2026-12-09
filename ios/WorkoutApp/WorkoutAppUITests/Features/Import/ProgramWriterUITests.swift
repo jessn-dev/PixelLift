@@ -32,18 +32,17 @@ final class ProgramWriterUITests: XCTestCase {
         XCTAssertTrue(exercise.waitForExistence(timeout: 10))
         exercise.tap()
         exercise.typeText("Back squat")
+        // The Warm-up sets section (2026-12-07) sits above Sets: `enter`
+        // keeps each set row clear of the keyboard.
         for (index, kg) in ["100", "105", "110"].enumerated() {
-            let reps = app.textFields["writerSetReps-\(index)"]
-            reps.tap()
-            reps.typeText("5")
-            let weight = app.textFields["writerSetWeight-\(index)"]
-            weight.tap()
-            weight.typeText(kg)
+            app.enter("5", in: app.textFields["writerSetReps-\(index)"])
+            app.enter(kg, in: app.textFields["writerSetWeight-\(index)"])
         }
         app.buttons["writerAddSet"].tap()
         XCTAssertEqual(app.textFields["writerSetReps-3"].value as? String, "5", "a new set copies the last reps")
         XCTAssertEqual(app.textFields["writerSetWeight-3"].value as? String, "110", "and the last weight")
         let line = app.staticTexts["writerLine"]
+        app.reveal(line)
         XCTAssertTrue(line.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(line.label, "4 x 5 @ 100, 105, 110, 110 kg")
         app.collectionViews.firstMatch.swipeUp()

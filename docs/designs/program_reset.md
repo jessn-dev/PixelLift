@@ -1,7 +1,7 @@
 # Program Reset: Start the Active Program Over
 
 *   **Author:** Jesse Ngolab
-*   **Status:** **Decided** (JBN-decisions 2026-12-04, R1 to R4, all option A). The two follow-up details are Decided too (JBN-decisions 2026-12-04, see "Follow-up decisions"). Not built: building waits for the M7 check on 2027-01-01 (R4).
+*   **Status:** **Decided** (JBN-decisions 2026-12-04, R1 to R4, all option A). The two follow-up details are Decided too (JBN-decisions 2026-12-04, see "Follow-up decisions"). Built 2026-12-08 on JBN's request ("build 6-8"), ahead of the M7 check that R4 named; not released. Releasing it restarts the M7 two-week check, because ProgramDetailView changes.
 *   **Date:** 2026-12-04
 *   **Source:** TestFlight feedback (Image #9, 2026-12-04): reset a program, start it from the beginning.
 *   **Builds on:** [My Programs](./programs_and_versions.md) (Locked: history never changes), the rotation (design entry #54, `Domain/Rotation.swift`).

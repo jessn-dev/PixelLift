@@ -35,6 +35,10 @@ nonisolated struct Rotation: Equatable, Sendable {
     }
 
     /// Activates a version. `startDayIndex` is where the next session starts.
+    /// `startOver` also starts the cycle count again at 1 (program reset,
+    /// JBN-decision 2026-12-04, R1 A and R3 A); `now` and `scheduled` keep it.
+    /// A pending switch to another version stays pending (follow-up
+    /// decision 2).
     mutating func activate(versionId: UUID, programId: UUID, startDayIndex: Int, mode: ActivationMode) {
         activeVersionId = versionId
         self.programId = programId
@@ -42,7 +46,10 @@ nonisolated struct Rotation: Equatable, Sendable {
         switch mode {
         case .now:
             lastPosition = startDayIndex - 1
-        case .startOver, .scheduled:
+        case .startOver:
+            lastPosition = -1
+            week = 1
+        case .scheduled:
             lastPosition = -1
         }
         if mode == .scheduled || pendingVersionId == versionId {
