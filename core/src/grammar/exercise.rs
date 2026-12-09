@@ -151,9 +151,12 @@ fn split_members(s: &str, offset: usize) -> CoreResult<Vec<String>> {
             _ => {}
         }
         if depth == 0 {
-            let split_len = if s[i..].starts_with(" & ") {
+            // Bytes, not `s[i..]`: `i` can sit inside a multi-byte character
+            // (`Farmer’s walk`, `45° incline`), where slicing `s` panics. The
+            // separators are ASCII, so a match always starts on a boundary.
+            let split_len = if b[i..].starts_with(b" & ") {
                 Some((i, 3))
-            } else if s[i..].starts_with(", ") {
+            } else if b[i..].starts_with(b", ") {
                 Some((i, 2))
             } else if c == b'-' {
                 let prev_space = i > 0 && b[i - 1] == b' ';
@@ -193,6 +196,23 @@ mod tests {
 
     fn members(text: &str) -> Vec<String> {
         parse_exercise_cell(text).unwrap().members
+    }
+
+    /// Multi-byte characters outside brackets used to panic ("byte index N
+    /// is not a char boundary").
+    #[test]
+    fn non_ascii_names_never_panic() {
+        assert_eq!(members("Farmer\u{2019}s walk"), ["Farmer\u{2019}s walk"]);
+        assert_eq!(
+            members("45\u{b0} incline press"),
+            ["45\u{b0} incline press"]
+        );
+        assert_eq!(
+            members("Développé couché & Soulevé de terre"),
+            ["Développé couché", "Soulevé de terre"]
+        );
+        // The dash is normalized to `-`, a member separator.
+        assert_eq!(members("Côte – Squat"), ["Côte", "Squat"]);
     }
 
     #[test]

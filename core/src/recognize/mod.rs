@@ -6,6 +6,7 @@
 pub mod fallback;
 pub mod header_table;
 pub mod packed_day_rows;
+mod table;
 
 use serde::{Deserialize, Serialize};
 

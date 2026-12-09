@@ -22,6 +22,8 @@ final class DiaryCheckStatus {
     private(set) var reportURL: URL?
     private(set) var reportError: ErrorCode?
     private(set) var reportFiles: [URL] = DiaryCheck.reportFiles()
+    /// Counts checks, so an older check finishing late can't overwrite a newer one.
+    private var run = 0
 
     /// A result is current only while no write has happened since its snapshot.
     func isCurrent(storeRevision: Int) -> Bool {
@@ -37,11 +39,14 @@ final class DiaryCheckStatus {
     }
 
     func check(store: EventStore) async {
+        run += 1
+        let mine = run
         state = .checking
         reportURL = nil
         reportError = nil
         do {
             let result = try await DiaryCheck.run(store: store)
+            guard mine == run else { return }
             switch result.outcome {
             case .consistent(let count):
                 state = .consistent(setCount: count, revision: result.revision, date: Date())
@@ -60,6 +65,7 @@ final class DiaryCheckStatus {
                 }
             }
         } catch {
+            guard mine == run else { return }
             let ns = error as NSError
             state = .failed(ErrorCode(domain: ns.domain, code: ns.code), date: Date())
             Log.session.error("diary check failed error=\(ns.domain, privacy: .public) \(ns.code, privacy: .public)")

@@ -82,6 +82,7 @@ async fn app(test: &str) -> Option<App<DynamoStore>> {
         retry: Retry {
             attempts: 5,
             base_delay: Duration::from_millis(20),
+            max_wait: Duration::from_secs(3),
         },
         page_limit: 4,
         apple: backup::apple::NoApple,
@@ -114,21 +115,9 @@ fn body(r: &LambdaFunctionUrlResponse) -> Value {
     serde_json::from_str(r.body.as_deref().unwrap()).unwrap()
 }
 
-fn batch(diary: &str, from: i64, to: i64) -> String {
-    let prefix = &diary[..24];
-    let events: Vec<String> = (from..=to)
-        .map(|s| {
-            let id = if s == 1 { diary.to_string() } else { format!("{prefix}{s:012x}") };
-            format!(
-                r#"{{"seq":{s},"id":"{id}","type":"SetLogged","schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z","tz_offset_minutes":0,"payload":{{"n":{s}}}}}"#
-            )
-        })
-        .collect();
-    format!(
-        r#"{{"format":"pixellift-backup","format_version":1,"diary_id":"{diary}","events":[{}]}}"#,
-        events.join(",")
-    )
-}
+#[path = "support/batch.rs"]
+mod batch_support;
+use batch_support::batch;
 
 async fn post(a: &App<DynamoStore>, b: &str) -> LambdaFunctionUrlResponse {
     a.handle(request("POST", "/v1/events", None, b)).await
@@ -316,4 +305,59 @@ async fn one_active_phone_on_dynamodb_local() {
         .await;
     assert_eq!(body(&r)["claimed_at"], "1970-01-01T00:00:04.000Z", "kept");
     assert_eq!(body(&r)["last_backup_at"], "1970-01-01T00:00:06.000Z");
+}
+
+/// Account deletion with the real expressions: the deletion marker reads as
+/// no head, a batch 1 sent after the deletion leaves nothing (409
+/// `account_deleted`), and after [`backup::DELETED_HOLD_MS`] a new diary
+/// replaces the marker.
+#[tokio::test]
+async fn deletion_holds_off_late_uploads_on_dynamodb_local() {
+    let Some(a) = app("delete").await else { return };
+    let at = |epoch_ms: i64, mut r: LambdaFunctionUrlRequest| {
+        r.request_context.time_epoch = epoch_ms;
+        r
+    };
+    let upload = |epoch_ms: i64, b: String| at(epoch_ms, request("POST", "/v1/events", None, &b));
+
+    let r = a.handle(upload(1_000, batch(DIARY, 1, 3))).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    let r = a
+        .handle(at(2_000, request("DELETE", "/v1/account", None, "")))
+        .await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    assert_eq!(body(&r)["deleted"], 3);
+
+    let r = a.handle(upload(3_000, batch(DIARY, 1, 3))).await;
+    assert_eq!(r.status_code, 409, "{:?}", r.body);
+    assert_eq!(body(&r)["error"], "account_deleted");
+    let r = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&r)["high_water_seq"], 0);
+    // Read the table itself: a restore shows nothing without a head anyway.
+    let scan = a
+        .store
+        .client
+        .scan()
+        .table_name(&a.store.table)
+        .consistent_read(true)
+        .send()
+        .await
+        .unwrap();
+    let left: Vec<String> = scan
+        .items()
+        .iter()
+        .filter_map(|i| i.get("sk").and_then(|v| v.as_s().ok()).cloned())
+        .collect();
+    assert_eq!(
+        left,
+        vec!["#head".to_string()],
+        "only the deletion marker is left"
+    );
+
+    let later = 2_000 + backup::DELETED_HOLD_MS + 1;
+    let r = a.handle(upload(later, batch(OTHER, 1, 2))).await;
+    assert_eq!(r.status_code, 200, "{:?}", r.body);
+    let r = a.handle(request("GET", "/v1/head", None, "")).await;
+    assert_eq!(body(&r)["diary_id"], OTHER);
+    assert_eq!(body(&r)["high_water_seq"], 2);
 }

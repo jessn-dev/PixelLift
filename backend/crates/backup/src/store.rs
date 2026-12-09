@@ -6,8 +6,8 @@
 //!
 //! | Item | `pk` | `sk` | Other attributes |
 //! | :--- | :--- | :--- | :--- |
-//! | Event ([`event_item`]) | the caller's partition ([`crate::auth::partition_key`]) | event id, lower case | `seq` (N), `type`, `schema_version` (N), `created_at_utc`, `tz_offset_minutes` (N), then `payload` (exact string, never a map) **or** `stub = true` |
-//! | Head ([`Head`]) | same | [`HEAD_SK`] (`#head`) | `diary_id`, `high_water_seq` (N), `format`, `format_version` (N) |
+//! | Event ([`event_item`]) | the caller's partition ([`crate::auth::partition_key`]) | event id, lower case | `diary_id` (missing on items stored before 2026-12-09), `seq` (N), `type`, `schema_version` (N), `created_at_utc`, `tz_offset_minutes` (N), then `payload` (exact string, never a map) **or** `stub = true` |
+//! | Head ([`Head`]) | same | [`HEAD_SK`] (`#head`) | `diary_id`, `high_water_seq` (N), `format`, `format_version` (N); **or**, after an account deletion, only `deleted_at` ([`Store::mark_deleted`]) |
 //! | Active device ([`Device`]) | same | [`DEVICE_SK`] (`#device`) | `device_id`, `claimed_at`, `last_backup_at` (optional) |
 //!
 //! Event writes are plain overwrites keyed by event id, so a retried batch
@@ -27,7 +27,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use aws_sdk_dynamodb::types::{AttributeValue, DeleteRequest, PutRequest, WriteRequest};
+use aws_sdk_dynamodb::error::SdkError;
+use aws_sdk_dynamodb::operation::update_item::{UpdateItemError, UpdateItemOutput};
+use aws_sdk_dynamodb::types::{
+    AttributeValue, DeleteRequest, PutRequest, ReturnValue, WriteRequest,
+};
 use serde_json::value::RawValue;
 
 use crate::wire::{FORMAT_NAME, FORMAT_VERSION, WireEvent};
@@ -102,8 +106,16 @@ pub struct Page {
 /// Methods return `impl Future` (Rust 2024 async-in-trait), so the trait is
 /// used through generics ([`crate::App<S>`]), not `dyn Store`.
 pub trait Store {
-    /// The partition's head, read with strong consistency.
+    /// The partition's head, read with strong consistency. A deletion marker
+    /// ([`Store::mark_deleted`]) reads as no head.
     fn get_head(&self, pk: &str) -> impl Future<Output = Result<Option<Head>, StoreError>>;
+
+    /// Replaces the head with a deletion marker holding only `deleted_at =
+    /// now` (account deletion). Until the marker is older than the
+    /// `deleted_before` that [`Store::advance_head`] is given, no upload can
+    /// create a new head, so a batch still in flight when the account was
+    /// deleted can't bring the backup back.
+    fn mark_deleted(&self, pk: &str, now: &str) -> impl Future<Output = Result<(), StoreError>>;
 
     /// One `BatchWriteItem` call of at most [`BATCH_SIZE`] items. Returns the
     /// items DynamoDB did not process (`UnprocessedItems`, e.g. when
@@ -113,8 +125,9 @@ pub trait Store {
     /// Moves the high-water mark to `last` in one conditional update. It
     /// succeeds only if the head names `diary_id` and its mark is between
     /// `first - 1` and `last - 1`, or, when `first` is 1, if there is no head
-    /// yet (then it creates one). So the mark never passes a gap and never moves
-    /// back. Returns `false` when the condition fails.
+    /// yet or only a deletion marker set before `deleted_before` (then it
+    /// creates one). So the mark never passes a gap and never moves back.
+    /// Returns `false` when the condition fails.
     ///
     /// Call it only after every item of the batch is stored: the mark promises
     /// that everything up to it is there.
@@ -124,6 +137,7 @@ pub trait Store {
         diary_id: &str,
         first: i64,
         last: i64,
+        deleted_before: &str,
     ) -> impl Future<Output = Result<bool, StoreError>>;
 
     /// One `BatchWriteItem` call deleting at most [`BATCH_SIZE`] items of
@@ -146,6 +160,13 @@ pub trait Store {
         limit: i32,
     ) -> impl Future<Output = Result<Page, StoreError>>;
 
+    /// The `deleted_at` of the partition's deletion marker, if the head is one
+    /// ([`Store::mark_deleted`]), read with strong consistency. The default
+    /// (a store without markers) is `None`.
+    fn deleted_at(&self, _pk: &str) -> impl Future<Output = Result<Option<String>, StoreError>> {
+        async { Ok(None) }
+    }
+
     /// The partition's active device, read with strong consistency. The
     /// default (a store with no device item) is `None`.
     fn get_device(&self, _pk: &str) -> impl Future<Output = Result<Option<Device>, StoreError>> {
@@ -155,16 +176,23 @@ pub trait Store {
     /// Makes `device_id` the active device in one conditional update. Without
     /// `take_over` it succeeds only when there is no active device yet or it
     /// is already `device_id` (then `claimed_at` is kept). With `take_over` it
-    /// always succeeds and clears `last_backup_at`. Returns `false` when
-    /// another device is active and `take_over` is off.
+    /// always succeeds and clears `last_backup_at`. Returns the device item as
+    /// this update left it, or `None` when another device is active and
+    /// `take_over` is off. Returning it from the update itself means a
+    /// take-over by another phone just after can't show in the reply.
     fn claim_device(
         &self,
         _pk: &str,
-        _device_id: &str,
-        _now: &str,
+        device_id: &str,
+        now: &str,
         _take_over: bool,
-    ) -> impl Future<Output = Result<bool, StoreError>> {
-        async { Ok(true) }
+    ) -> impl Future<Output = Result<Option<Device>, StoreError>> {
+        let device = Device {
+            device_id: device_id.into(),
+            claimed_at: now.into(),
+            last_backup_at: None,
+        };
+        async { Ok(Some(device)) }
     }
 
     /// Sets `last_backup_at` to `now`, only while `device_id` is still the
@@ -181,28 +209,31 @@ pub trait Store {
 }
 
 /// The DynamoDB item for one event in partition `pk` (layout in the
-/// [module docs](self)). A stub gets `stub = true` and no `payload`.
+/// [module docs](self)), uploaded for diary `diary_id`. A stub gets `stub =
+/// true` and no `payload`.
 ///
 /// # Examples
 ///
 /// ```
 /// use aws_sdk_dynamodb::types::AttributeValue;
-/// use backup::store::event_item;
+/// use backup::store::{event_item, item_diary_id};
 /// use backup::wire::WireEvent;
 ///
 /// let e: WireEvent = serde_json::from_str(r#"{"seq": 3, "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
 ///   "type": "SetVoided", "schema_version": 1, "created_at_utc": "2026-11-24T10:00:00.000Z",
 ///   "tz_offset_minutes": -300, "payload": {"b":1, "a":2.50}}"#).unwrap();
-/// let item = event_item("partition-1", &e);
+/// let item = event_item("partition-1", "diary-1", &e);
 /// assert_eq!(item["sk"], AttributeValue::S("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into()));
 /// assert_eq!(item["seq"], AttributeValue::N("3".into()));
+/// assert_eq!(item_diary_id(&item), Some("diary-1"));
 /// // The payload's bytes are kept exactly, spacing and number format included.
 /// assert_eq!(item["payload"], AttributeValue::S(r#"{"b":1, "a":2.50}"#.into()));
 /// ```
-pub fn event_item(pk: &str, e: &WireEvent) -> Item {
+pub fn event_item(pk: &str, diary_id: &str, e: &WireEvent) -> Item {
     let mut item = HashMap::from([
         ("pk".into(), AttributeValue::S(pk.into())),
         ("sk".into(), AttributeValue::S(e.id.clone())),
+        ("diary_id".into(), AttributeValue::S(diary_id.into())),
         ("seq".into(), AttributeValue::N(e.seq.to_string())),
         ("type".into(), AttributeValue::S(e.event_type.clone())),
         (
@@ -227,6 +258,14 @@ pub fn event_item(pk: &str, e: &WireEvent) -> Item {
         }
     }
     item
+}
+
+/// The diary an event item was uploaded for, or `None` for an item stored
+/// before items carried it (2026-12-09).
+pub fn item_diary_id(item: &Item) -> Option<&str> {
+    item.get("diary_id")
+        .and_then(|v| v.as_s().ok())
+        .map(String::as_str)
 }
 
 /// Turns a stored event item back into the [`WireEvent`] restore returns; the
@@ -304,20 +343,27 @@ fn head_from_item(item: &Item) -> Result<Head, StoreError> {
 }
 
 /// Retry policy for `UnprocessedItems`: `attempts` calls per batch in total,
-/// with the delay doubling from `base_delay` (100 ms, 200 ms, 400 ms, …).
+/// with the delay doubling from `base_delay` (100 ms, 200 ms, 400 ms, …), and
+/// at most `max_wait` of waiting in one call across all its batches.
 #[derive(Clone, Copy, Debug)]
 pub struct Retry {
     /// Calls per batch, the first included. 1 means no retry.
     pub attempts: u32,
     /// The wait before the first retry.
     pub base_delay: Duration,
+    /// The most waiting in one [`write_all`] or [`delete_all`] call. A
+    /// zero budget still allows waits of zero (tests).
+    pub max_wait: Duration,
 }
 
 impl Retry {
-    /// About 1.5 s of waiting at most per batch, well inside the Lambda timeout.
+    /// About 1.5 s of waiting at most per batch and 3 s per call, so a
+    /// 500-event upload (20 batches) answers 503 `incomplete` well inside
+    /// the 10 s Lambda timeout instead of being killed (502).
     pub const LAMBDA: Retry = Retry {
         attempts: 5,
         base_delay: Duration::from_millis(100),
+        max_wait: Duration::from_secs(3),
     };
 }
 
@@ -337,33 +383,7 @@ pub async fn write_all<S: Store>(
     items: Vec<Item>,
     retry: Retry,
 ) -> Result<usize, StoreError> {
-    let total = items.len();
-    let mut rest = items.into_iter().peekable();
-    while rest.peek().is_some() {
-        let mut pending: Vec<Item> = rest.by_ref().take(BATCH_SIZE).collect();
-        let mut attempt = 0;
-        loop {
-            pending = store.write_batch(pending).await?;
-            attempt += 1;
-            if pending.is_empty() {
-                break;
-            }
-            if attempt >= retry.attempts {
-                let left = rest.count();
-                return Err(StoreError::Incomplete {
-                    unprocessed: pending.len() + left,
-                });
-            }
-            // Saturating, so a large `attempts` can't overflow and panic.
-            tokio::time::sleep(
-                retry
-                    .base_delay
-                    .saturating_mul(2u32.saturating_pow(attempt - 1)),
-            )
-            .await;
-        }
-    }
-    Ok(total)
+    retry_batches(items, retry, |batch| store.write_batch(batch)).await
 }
 
 /// Deletes every sort key in `sks` from partition `pk`, in batches of
@@ -379,29 +399,52 @@ pub async fn delete_all<S: Store>(
     sks: Vec<String>,
     retry: Retry,
 ) -> Result<usize, StoreError> {
-    let total = sks.len();
-    let mut rest = sks.into_iter().peekable();
+    retry_batches(sks, retry, |batch| store.delete_batch(pk, batch)).await
+}
+
+/// Sends `items` in batches of [`BATCH_SIZE`] through `send`, which returns
+/// what it did not process; those are sent again with backoff ([`Retry`]).
+/// Returns the number of items. Shared by [`write_all`] and [`delete_all`].
+///
+/// It never panics: the backoff multiplication saturates, so any `attempts`
+/// value is safe.
+///
+/// # Errors
+///
+/// As [`write_all`].
+async fn retry_batches<T, F, Fut>(
+    items: Vec<T>,
+    retry: Retry,
+    mut send: F,
+) -> Result<usize, StoreError>
+where
+    F: FnMut(Vec<T>) -> Fut,
+    Fut: Future<Output = Result<Vec<T>, StoreError>>,
+{
+    let total = items.len();
+    let mut waited = Duration::ZERO;
+    let mut rest = items.into_iter().peekable();
     while rest.peek().is_some() {
-        let mut pending: Vec<String> = rest.by_ref().take(BATCH_SIZE).collect();
+        let mut pending: Vec<T> = rest.by_ref().take(BATCH_SIZE).collect();
         let mut attempt = 0;
         loop {
-            pending = store.delete_batch(pk, pending).await?;
+            pending = send(pending).await?;
             attempt += 1;
             if pending.is_empty() {
                 break;
             }
-            if attempt >= retry.attempts {
+            // Saturating, so a large `attempts` can't overflow and panic.
+            let delay = retry
+                .base_delay
+                .saturating_mul(2u32.saturating_pow(attempt - 1));
+            if attempt >= retry.attempts || waited.saturating_add(delay) > retry.max_wait {
                 let left = rest.count();
                 return Err(StoreError::Incomplete {
                     unprocessed: pending.len() + left,
                 });
             }
-            tokio::time::sleep(
-                retry
-                    .base_delay
-                    .saturating_mul(2u32.saturating_pow(attempt - 1)),
-            )
-            .await;
+            waited += delay;
+            tokio::time::sleep(delay).await;
         }
     }
     Ok(total)
@@ -411,8 +454,9 @@ pub async fn delete_all<S: Store>(
 ///
 /// Uses `GetItem` (strongly consistent) for the head, `BatchWriteItem` for
 /// events (puts, and deletes when an account is deleted), a conditional
-/// `UpdateItem` for the high-water mark, and `Query` (eventually consistent,
-/// half the read units) for restore pages. The active device uses `GetItem` and conditional `UpdateItem` too. The Lambda role allows exactly
+/// `UpdateItem` for the high-water mark, and `Query` (strongly consistent,
+/// since 2026-12-09) for restore pages and account deletion. The active
+/// device uses `GetItem` and conditional `UpdateItem` too. The Lambda role allows exactly
 /// these four actions on the table (Terraform:
 /// [`backend/infra/code/lambdas.tf`](https://github.com/jessn-dev/PixelLift/blob/main/backend/infra/code/lambdas.tf)).
 pub struct DynamoStore {
@@ -426,7 +470,68 @@ fn sdk_err<E: std::error::Error + 'static>(e: E) -> StoreError {
     StoreError::Sdk(aws_sdk_dynamodb::error::DisplayErrorContext(e).to_string())
 }
 
+/// The result of a conditional `UpdateItem`: its output when applied, `None`
+/// when its condition failed, else the error.
+fn conditional<R: std::fmt::Debug + 'static>(
+    result: Result<UpdateItemOutput, SdkError<UpdateItemError, R>>,
+) -> Result<Option<UpdateItemOutput>, StoreError> {
+    match result {
+        Ok(out) => Ok(Some(out)),
+        Err(e)
+            if e.as_service_error()
+                .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(sdk_err(e)),
+    }
+}
+
+/// [`conditional`] as `true` when applied, `false` when the condition failed.
+fn applied<R: std::fmt::Debug + 'static>(
+    result: Result<UpdateItemOutput, SdkError<UpdateItemError, R>>,
+) -> Result<bool, StoreError> {
+    conditional(result).map(|out| out.is_some())
+}
+
+impl DynamoStore {
+    /// One `BatchWriteItem` call; returns the requests DynamoDB did not
+    /// process. Shared by [`Store::write_batch`] and [`Store::delete_batch`].
+    async fn batch_write(
+        &self,
+        requests: Vec<WriteRequest>,
+    ) -> Result<Vec<WriteRequest>, StoreError> {
+        let out = self
+            .client
+            .batch_write_item()
+            .request_items(&self.table, requests)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        Ok(out
+            .unprocessed_items
+            .and_then(|mut m| m.remove(&self.table))
+            .unwrap_or_default())
+    }
+}
+
 impl Store for DynamoStore {
+    async fn deleted_at(&self, pk: &str) -> Result<Option<String>, StoreError> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(HEAD_SK.into()))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        Ok(out
+            .item
+            .and_then(|i| i.get("deleted_at").and_then(|v| v.as_s().ok()).cloned()))
+    }
+
     async fn get_head(&self, pk: &str) -> Result<Option<Head>, StoreError> {
         let out = self
             .client
@@ -438,7 +543,30 @@ impl Store for DynamoStore {
             .send()
             .await
             .map_err(sdk_err)?;
-        out.item.as_ref().map(head_from_item).transpose()
+        out.item
+            .as_ref()
+            .filter(|i| !i.contains_key("deleted_at"))
+            .map(head_from_item)
+            .transpose()
+    }
+
+    async fn mark_deleted(&self, pk: &str, now: &str) -> Result<(), StoreError> {
+        // `UpdateItem`, which the role already has (no `PutItem`): it creates
+        // the item when there is no head and strips a head down to the marker.
+        self.client
+            .update_item()
+            .table_name(&self.table)
+            .key("pk", AttributeValue::S(pk.into()))
+            .key("sk", AttributeValue::S(HEAD_SK.into()))
+            .update_expression(
+                "SET deleted_at = :now REMOVE diary_id, high_water_seq, #format, format_version",
+            )
+            .expression_attribute_names("#format", "format")
+            .expression_attribute_values(":now", AttributeValue::S(now.into()))
+            .send()
+            .await
+            .map_err(sdk_err)?;
+        Ok(())
     }
 
     async fn write_batch(&self, items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
@@ -452,17 +580,9 @@ impl Store for DynamoStore {
                 Ok(WriteRequest::builder().put_request(put).build())
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
-        let out = self
-            .client
-            .batch_write_item()
-            .request_items(&self.table, requests)
-            .send()
-            .await
-            .map_err(sdk_err)?;
-        let unprocessed = out
-            .unprocessed_items
-            .and_then(|mut m| m.remove(&self.table))
-            .unwrap_or_default()
+        let unprocessed = self
+            .batch_write(requests)
+            .await?
             .into_iter()
             .filter_map(|w| w.put_request.map(|p| p.item))
             .collect();
@@ -475,14 +595,16 @@ impl Store for DynamoStore {
         diary_id: &str,
         first: i64,
         last: i64,
+        deleted_before: &str,
     ) -> Result<bool, StoreError> {
+        // A deletion marker has no `diary_id`, so `moves` never matches it.
         let moves = "(diary_id = :d AND high_water_seq >= :from AND high_water_seq < :last)";
         let condition = if first == 1 {
-            format!("attribute_not_exists(sk) OR {moves}")
+            format!("attribute_not_exists(sk) OR deleted_at < :deleted_before OR {moves}")
         } else {
             moves.to_string()
         };
-        let result = self
+        let mut request = self
             .client
             .update_item()
             .table_name(&self.table)
@@ -490,8 +612,16 @@ impl Store for DynamoStore {
             .key("sk", AttributeValue::S(HEAD_SK.into()))
             .update_expression(
                 "SET high_water_seq = :last, diary_id = if_not_exists(diary_id, :d), \
-                 #format = :format, format_version = :fv",
-            )
+                 #format = :format, format_version = :fv REMOVE deleted_at",
+            );
+        // DynamoDB rejects a value the expressions don't use.
+        if first == 1 {
+            request = request.expression_attribute_values(
+                ":deleted_before",
+                AttributeValue::S(deleted_before.into()),
+            );
+        }
+        let result = request
             .condition_expression(condition)
             .expression_attribute_names("#format", "format")
             .expression_attribute_values(":d", AttributeValue::S(diary_id.into()))
@@ -501,16 +631,7 @@ impl Store for DynamoStore {
             .expression_attribute_values(":fv", AttributeValue::N(FORMAT_VERSION.to_string()))
             .send()
             .await;
-        match result {
-            Ok(_) => Ok(true),
-            Err(e)
-                if e.as_service_error()
-                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
-            {
-                Ok(false)
-            }
-            Err(e) => Err(sdk_err(e)),
-        }
+        applied(result)
     }
 
     async fn delete_batch(&self, pk: &str, sks: Vec<String>) -> Result<Vec<String>, StoreError> {
@@ -525,17 +646,9 @@ impl Store for DynamoStore {
                 Ok(WriteRequest::builder().delete_request(delete).build())
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
-        let out = self
-            .client
-            .batch_write_item()
-            .request_items(&self.table, requests)
-            .send()
-            .await
-            .map_err(sdk_err)?;
-        let unprocessed = out
-            .unprocessed_items
-            .and_then(|mut m| m.remove(&self.table))
-            .unwrap_or_default()
+        let unprocessed = self
+            .batch_write(requests)
+            .await?
             .into_iter()
             .filter_map(|w| w.delete_request)
             .filter_map(|d| d.key.get("sk").and_then(|v| v.as_s().ok()).cloned())
@@ -544,12 +657,15 @@ impl Store for DynamoStore {
     }
 
     async fn query_events(&self, pk: &str, after: &str, limit: i32) -> Result<Page, StoreError> {
-        // Eventually consistent: half the read units. A restore runs long after
-        // the uploads it reads.
+        // Strongly consistent, like the head: a restore right after an upload
+        // (sign-in on a second phone) must not miss events at or under the
+        // high-water mark, and an account deletion must not miss events just
+        // written. It costs twice the read units, which is negligible here.
         let out = self
             .client
             .query()
             .table_name(&self.table)
+            .consistent_read(true)
             .key_condition_expression("pk = :pk AND sk > :after")
             .expression_attribute_values(":pk", AttributeValue::S(pk.into()))
             .expression_attribute_values(":after", AttributeValue::S(after.into()))
@@ -587,13 +703,14 @@ impl Store for DynamoStore {
         device_id: &str,
         now: &str,
         take_over: bool,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<Device>, StoreError> {
         let update = self
             .client
             .update_item()
             .table_name(&self.table)
             .key("pk", AttributeValue::S(pk.into()))
             .key("sk", AttributeValue::S(DEVICE_SK.into()))
+            .return_values(ReturnValue::AllNew)
             .expression_attribute_values(":me", AttributeValue::S(device_id.into()))
             .expression_attribute_values(":now", AttributeValue::S(now.into()));
         let update = if take_over {
@@ -605,15 +722,15 @@ impl Store for DynamoStore {
                 )
                 .condition_expression("attribute_not_exists(sk) OR device_id = :me")
         };
-        match update.send().await {
-            Ok(_) => Ok(true),
-            Err(e)
-                if e.as_service_error()
-                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
-            {
-                Ok(false)
-            }
-            Err(e) => Err(sdk_err(e)),
+        match conditional(update.send().await)? {
+            Some(out) => out
+                .attributes
+                .as_ref()
+                .map(device_from_item)
+                .transpose()?
+                .map(Some)
+                .ok_or_else(|| StoreError::Sdk("the claim returned no device".into())),
+            None => Ok(None),
         }
     }
 
@@ -630,16 +747,8 @@ impl Store for DynamoStore {
             .expression_attribute_values(":now", AttributeValue::S(now.into()))
             .send()
             .await;
-        match result {
-            Ok(_) => Ok(()),
-            Err(e)
-                if e.as_service_error()
-                    .is_some_and(|s| s.is_conditional_check_failed_exception()) =>
-            {
-                Ok(())
-            }
-            Err(e) => Err(sdk_err(e)),
-        }
+        // A failed condition (another phone took over) is not an error here.
+        applied(result).map(|_| ())
     }
 }
 
@@ -664,11 +773,25 @@ pub mod memory {
         pub drop: Vec<usize>,
         /// The batch size of every `write_batch` call, in order.
         pub batch_calls: RefCell<Vec<usize>>,
+        /// Partition key to the `deleted_at` of its deletion marker.
+        pub deleted: RefCell<HashMap<String, String>>,
+        /// Every `delete_batch` call leaves all its items unprocessed (throttled).
+        pub stuck_deletes: bool,
     }
 
     impl Store for MemoryStore {
+        async fn deleted_at(&self, pk: &str) -> Result<Option<String>, StoreError> {
+            Ok(self.deleted.borrow().get(pk).cloned())
+        }
+
         async fn get_head(&self, pk: &str) -> Result<Option<Head>, StoreError> {
             Ok(self.heads.borrow().get(pk).cloned())
+        }
+
+        async fn mark_deleted(&self, pk: &str, now: &str) -> Result<(), StoreError> {
+            self.heads.borrow_mut().remove(pk);
+            self.deleted.borrow_mut().insert(pk.into(), now.into());
+            Ok(())
         }
 
         async fn write_batch(&self, mut items: Vec<Item>) -> Result<Vec<Item>, StoreError> {
@@ -692,10 +815,17 @@ pub mod memory {
             diary_id: &str,
             first: i64,
             last: i64,
+            deleted_before: &str,
         ) -> Result<bool, StoreError> {
             let mut heads = self.heads.borrow_mut();
+            let mut deleted = self.deleted.borrow_mut();
             let ok = match heads.get(pk) {
-                None => first == 1,
+                None => {
+                    first == 1
+                        && deleted
+                            .get(pk)
+                            .is_none_or(|at| at.as_str() < deleted_before)
+                }
                 Some(h) => {
                     h.diary_id == diary_id
                         && h.high_water_seq >= first - 1
@@ -703,6 +833,7 @@ pub mod memory {
                 }
             };
             if ok {
+                deleted.remove(pk);
                 heads.insert(
                     pk.into(),
                     Head {
@@ -720,9 +851,13 @@ pub mod memory {
             sks: Vec<String>,
         ) -> Result<Vec<String>, StoreError> {
             assert!(sks.len() <= BATCH_SIZE);
+            if self.stuck_deletes {
+                return Ok(sks);
+            }
             for sk in sks {
                 if sk == HEAD_SK {
                     self.heads.borrow_mut().remove(pk);
+                    self.deleted.borrow_mut().remove(pk);
                 }
                 if sk == DEVICE_SK {
                     self.devices.borrow_mut().remove(pk);
@@ -762,24 +897,22 @@ pub mod memory {
             device_id: &str,
             now: &str,
             take_over: bool,
-        ) -> Result<bool, StoreError> {
+        ) -> Result<Option<Device>, StoreError> {
             let mut devices = self.devices.borrow_mut();
             match devices.get_mut(pk) {
-                Some(d) if !take_over && d.device_id != device_id => Ok(false),
+                Some(d) if !take_over && d.device_id != device_id => Ok(None),
                 Some(d) if !take_over => {
                     d.device_id = device_id.into();
-                    Ok(true)
+                    Ok(Some(d.clone()))
                 }
                 _ => {
-                    devices.insert(
-                        pk.into(),
-                        Device {
-                            device_id: device_id.into(),
-                            claimed_at: now.into(),
-                            last_backup_at: None,
-                        },
-                    );
-                    Ok(true)
+                    let d = Device {
+                        device_id: device_id.into(),
+                        claimed_at: now.into(),
+                        last_backup_at: None,
+                    };
+                    devices.insert(pk.into(), d.clone());
+                    Ok(Some(d))
                 }
             }
         }
@@ -819,6 +952,7 @@ mod tests {
     const NO_WAIT: Retry = Retry {
         attempts: 3,
         base_delay: Duration::ZERO,
+        max_wait: Duration::ZERO,
     };
 
     #[tokio::test]
@@ -852,6 +986,24 @@ mod tests {
         assert_eq!(*s.batch_calls.borrow(), vec![25, 5, 5]);
     }
 
+    /// The wait budget is per call, across batches: 1 ms + 2 ms fit in 3 ms,
+    /// the next 4 ms wait doesn't, so it gives up before the last attempt.
+    #[tokio::test]
+    async fn gives_up_when_the_wait_budget_is_spent() {
+        let s = MemoryStore {
+            drop: vec![5, 5, 5, 5],
+            ..Default::default()
+        };
+        let retry = Retry {
+            attempts: 10,
+            base_delay: Duration::from_millis(1),
+            max_wait: Duration::from_millis(3),
+        };
+        let err = write_all(&s, items(25), retry).await.unwrap_err();
+        assert_eq!(err, StoreError::Incomplete { unprocessed: 5 });
+        assert_eq!(*s.batch_calls.borrow(), vec![25, 5, 5]);
+    }
+
     fn wire(body: &str) -> WireEvent {
         serde_json::from_str(body).unwrap()
     }
@@ -863,14 +1015,15 @@ mod tests {
             "schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z",
             "tz_offset_minutes":-300,"payload":{"b":1, "a":2.50}}"#,
         );
-        let item = event_item("test#abc", &e);
+        let item = event_item("test#abc", "d", &e);
         assert_eq!(
             item["payload"],
             AttributeValue::S(r#"{"b":1, "a":2.50}"#.into())
         );
         assert_eq!(item["seq"], AttributeValue::N("3".into()));
         assert_eq!(item["tz_offset_minutes"], AttributeValue::N("-300".into()));
-        assert_eq!(item.len(), 8);
+        assert_eq!(item["diary_id"], AttributeValue::S("d".into()));
+        assert_eq!(item.len(), 9);
         assert!(!item.contains_key("stub"));
 
         let back = item_event(&item).unwrap();
@@ -887,7 +1040,7 @@ mod tests {
             "schema_version":1,"created_at_utc":"2026-11-24T10:00:00.000Z",
             "tz_offset_minutes":0,"stub":true}"#,
         );
-        let item = event_item("p", &e);
+        let item = event_item("p", "d", &e);
         assert_eq!(item["stub"], AttributeValue::Bool(true));
         assert!(!item.contains_key("payload"));
         let back = item_event(&item).unwrap();
@@ -898,6 +1051,7 @@ mod tests {
     fn a_corrupt_item_is_reported() {
         let mut item = event_item(
             "p",
+            "d",
             &wire(
                 r#"{"seq":1,"id":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","type":"X",
                 "schema_version":1,"created_at_utc":"t","tz_offset_minutes":0,"payload":{}}"#,
@@ -911,20 +1065,54 @@ mod tests {
     async fn the_memory_head_follows_the_dynamodb_conditions() {
         let s = MemoryStore::default();
         assert!(
-            !s.advance_head("p", "d", 2, 5).await.unwrap(),
+            !s.advance_head("p", "d", 2, 5, "").await.unwrap(),
             "no head: must start at 1"
         );
-        assert!(s.advance_head("p", "d", 1, 5).await.unwrap());
+        assert!(s.advance_head("p", "d", 1, 5, "").await.unwrap());
         assert!(
-            !s.advance_head("p", "other", 6, 9).await.unwrap(),
+            !s.advance_head("p", "other", 6, 9, "").await.unwrap(),
             "other diary"
         );
-        assert!(!s.advance_head("p", "d", 7, 9).await.unwrap(), "gap");
+        assert!(!s.advance_head("p", "d", 7, 9, "").await.unwrap(), "gap");
         assert!(
-            !s.advance_head("p", "d", 1, 5).await.unwrap(),
+            !s.advance_head("p", "d", 1, 5, "").await.unwrap(),
             "would not move"
         );
-        assert!(s.advance_head("p", "d", 6, 9).await.unwrap());
+        assert!(s.advance_head("p", "d", 6, 9, "").await.unwrap());
         assert_eq!(s.get_head("p").await.unwrap().unwrap().high_water_seq, 9);
+    }
+
+    #[tokio::test]
+    async fn a_deletion_marker_holds_off_a_new_head() {
+        let s = MemoryStore::default();
+        assert!(s.advance_head("p", "d", 1, 5, "").await.unwrap());
+        s.mark_deleted("p", "2026-12-09T10:00:00.000Z")
+            .await
+            .unwrap();
+        assert_eq!(
+            s.get_head("p").await.unwrap(),
+            None,
+            "a marker reads as no head"
+        );
+        assert!(
+            !s.advance_head("p", "d", 6, 9, "").await.unwrap(),
+            "a later batch never matches a marker"
+        );
+        assert!(
+            !s.advance_head("p", "d", 1, 5, "2026-12-09T10:00:00.000Z")
+                .await
+                .unwrap(),
+            "a batch 1 waits until the marker is older than the cutoff"
+        );
+        assert!(
+            s.advance_head("p", "e", 1, 2, "2026-12-10T10:00:00.001Z")
+                .await
+                .unwrap()
+        );
+        assert_eq!(s.get_head("p").await.unwrap().unwrap().diary_id, "e");
+        assert!(
+            s.deleted.borrow().is_empty(),
+            "the new head replaces the marker"
+        );
     }
 }

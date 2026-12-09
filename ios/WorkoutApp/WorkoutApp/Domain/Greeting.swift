@@ -62,9 +62,13 @@ nonisolated enum Greeting {
     /// Built from the local year, month and day (days since 1970-01-01 in
     /// the proleptic Gregorian calendar), because
     /// `Calendar.ordinality(of: .day, in: .era, for:)` doesn't follow the
-    /// calendar's time zone.
+    /// calendar's time zone. The date is always read in the Gregorian
+    /// calendar (in `calendar`'s time zone): a Japanese or Islamic year in
+    /// this formula gave a negative number.
     static func daySeed(_ date: Date = Date(), calendar: Calendar = .current) -> Int {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let c = gregorian.dateComponents([.year, .month, .day], from: date)
         guard let y0 = c.year, let m = c.month, let d = c.day else { return 0 }
         // Howard Hinnant's days_from_civil.
         let y = m <= 2 ? y0 - 1 : y0
@@ -79,7 +83,9 @@ nonisolated enum Greeting {
     /// length, so the order looks random and no message repeats until all of
     /// them have been shown.
     static func dailyMessage(on date: Date = Date(), calendar: Calendar = .current) -> String {
-        fitnessMessages[(daySeed(date, calendar: calendar) * 7) % fitnessMessages.count]
+        let n = fitnessMessages.count
+        // Never a negative index, whatever the seed.
+        return fitnessMessages[((daySeed(date, calendar: calendar) * 7) % n + n) % n]
     }
 
     static func text(name: String?, hour: Int, seed: Int = daySeed()) -> String {

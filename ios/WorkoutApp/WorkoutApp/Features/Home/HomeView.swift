@@ -26,6 +26,7 @@ struct HomeView: View {
     @Environment(AuthState.self) private var auth
     @Environment(ImportCoordinator.self) private var importer
     @Environment(\.floatingBarInset) private var barInset
+    @Environment(\.scenePhase) private var scenePhase
     @State private var drafts: [ImportDraftFile] = []
     @State private var showPicker = false
     @State private var showTextImport = false
@@ -36,6 +37,12 @@ struct HomeView: View {
     @State private var openSession: SessionView?
     @State private var focus = HomeFocus.noProgram
     @State private var lastLoadedRevision = -1
+    /// The time of the last reload; the header reads it, so a reload at
+    /// midnight or on return always redraws the date and greeting.
+    @State private var now = Date()
+    /// The date changed or the app came back while a pushed screen covered
+    /// Home: reload when it returns.
+    @State private var dateChangedWhileCovered = false
     @State private var stats = WeekStats()
     @State private var xp = XPPreview.level(for: 0)
     @State private var recent: [SessionView] = []
@@ -121,10 +128,16 @@ struct HomeView: View {
             // Recompute pause (glance pass §5): skip while a pushed screen
             // covers Home; reload once on return if anything changed.
             .task(id: store.revision) { if path.isEmpty { reload() } }
-            .onChange(of: action) { handle(action) }
+            // The week, the greeting and the next day depend on the date: reload
+            // on coming back to the app and at midnight, not only on a diary change.
+            .onChange(of: scenePhase) { if scenePhase == .active { dateMayHaveChanged() } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in dateMayHaveChanged() }
+            // `initial`: a + sheet action picked on another tab creates Home with
+            // the action already set, so a plain onChange never fires.
+            .onChange(of: action, initial: true) { handle(action) }
             .onChange(of: path) {
                 showTabBar = path.isEmpty
-                if path.isEmpty, store.revision != lastLoadedRevision { reload() }
+                if path.isEmpty, store.revision != lastLoadedRevision || dateChangedWhileCovered { reload() }
             }
         }
     }
@@ -133,10 +146,10 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Date(), format: .dateTime.weekday(.wide).day().month(.wide))
+            Text(now, format: .dateTime.weekday(.wide).day().month(.wide))
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
-            Text(Greeting.text(name: auth.name, hour: Calendar.current.component(.hour, from: Date())))
+            Text(Greeting.text(name: auth.name, hour: Calendar.current.component(.hour, from: now)))
                 .font(.title.bold())
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
@@ -426,6 +439,8 @@ struct HomeView: View {
     // MARK: - Data and actions
 
     private func reload() {
+        now = Date()
+        dateChangedWhileCovered = false
         do {
             rotation = try store.rotation()
             version = try store.activeVersion()
@@ -477,6 +492,10 @@ struct HomeView: View {
     private func handle(_ action: HomeAction?) {
         guard let action else { return }
         self.action = nil
+        // Picked on another tab: this Home was just created and its first
+        // load (`.task`) hasn't run, so the open session and program would
+        // read as none, and Start would open a second session.
+        if store.revision != lastLoadedRevision { reload() }
         switch action {
         case .startNext:
             if let id = openSessionId { path.append(.session(id)) }
@@ -493,6 +512,12 @@ struct HomeView: View {
         case .importPhoto:
             showPhotoPicker = true
         }
+    }
+
+    /// Coming back to the app or midnight: reload now, or when the pushed
+    /// screen covering Home closes.
+    private func dateMayHaveChanged() {
+        if path.isEmpty { reload() } else { dateChangedWhileCovered = true }
     }
 
     private func run(_ body: () throws -> Void) {

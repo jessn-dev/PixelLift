@@ -21,6 +21,9 @@ nonisolated enum XPPreview {
         var date: Date
         var workingSets: Int
         var finished: Bool
+        /// The zone the session was started in (its `SessionStarted` record's
+        /// offset, as WeekStats uses); nil uses the calendar's zone.
+        var timeZone: TimeZone? = nil
     }
 
     struct Result: Equatable, Sendable {
@@ -49,10 +52,16 @@ nonisolated enum XPPreview {
         let qualifying = sessions.filter {
             WeekStats.isGymSession(finished: $0.finished, workingSets: $0.workingSets)
         }
-        let days = Set(qualifying.map { calendar.startOfDay(for: $0.date) })
-        var xp = days.count * perSession
+        // Each session's date and week in its own zone, like WeekStats: the
+        // phone's current zone moved past sessions to other days after travel.
+        var weekOf: [LocalDay: LocalDay] = [:]
+        for s in qualifying {
+            let zone = s.timeZone ?? calendar.timeZone
+            weekOf[WeekStats.localDay(s.date, timeZone: zone)] = WeekStats.weekStart(s.date, timeZone: zone)
+        }
+        var xp = weekOf.count * perSession
         guard p > 0 else { return xp }
-        let byWeek = Dictionary(grouping: days) { WeekStats.weekInterval(containing: $0, timeZone: calendar.timeZone).start }
+        let byWeek = Dictionary(grouping: weekOf.keys) { weekOf[$0]! }
         let tier1 = (p + 1) / 2
         for (_, weekDays) in byWeek {
             if weekDays.count >= tier1 { xp += tier1Bonus }
@@ -66,9 +75,17 @@ nonisolated enum XPPreview {
         let ctx = store.context
         let sets = try ctx.fetch(FetchDescriptor<SetView>(predicate: #Predicate { $0.voided == false }))
         let working = Dictionary(grouping: sets.filter(SetProgress.isWorking), by: \.sessionId).mapValues(\.count)
+        let started = "SessionStarted"
+        var offsets: [UUID: Int] = [:]
+        for r in try ctx.fetch(FetchDescriptor<EventRecord>(predicate: #Predicate { $0.type == started })) {
+            if case .sessionStarted(let p)? = try? DiaryEvent.decode(type: r.type, schemaVersion: r.schemaVersion,
+                                                                    payload: r.payload) {
+                offsets[p.sessionId] = r.tzOffsetMinutes
+            }
+        }
         let sessions = try ctx.fetch(FetchDescriptor<SessionView>()).map {
             Session(date: $0.startedAt, workingSets: working[$0.sessionId] ?? 0,
-                    finished: $0.finishedAt != nil)
+                    finished: $0.finishedAt != nil, timeZone: offsets[$0.sessionId].map(WeekStats.zone(offsetMinutes:)))
         }
         let p = try store.activeVersion()?.dayLabels.count ?? 0
         return level(for: totalXP(sessions: sessions, plannedGymDays: p))

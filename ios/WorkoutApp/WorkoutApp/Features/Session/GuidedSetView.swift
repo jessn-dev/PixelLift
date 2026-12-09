@@ -287,7 +287,7 @@ struct SessionScreen: View {
             }
         }
         .confirmationDialog("Finish this session?", isPresented: $confirmFinish, titleVisibility: .visible) {
-            Button("Finish") { startWrite(.finish(sessionId: sessionId)) }
+            Button("Finish") { finishWhenUnlocked() }
                 .accessibilityIdentifier("confirmFinishButton")
         } message: {
             Text("Unlogged sets stay unlogged.")
@@ -707,7 +707,7 @@ struct SessionScreen: View {
             lastLogged = logged.filter { !$0.voided }.max { $0.loggedAt < $1.loggedAt }
             lastLoggedRPE = lastLogged.flatMap { s in (try? store.rpe(for: [s.eventId]))?[s.eventId] }
             let ids = logged.map(\.eventId)
-            if let saved = (try? store.setLogged(for: ids))?.values.compactMap(\.readiness).first {
+            if let saved = (try? store.sessionReadiness(logged)) ?? nil {
                 readiness = Readiness(rawValue: saved)
                 readinessDone = true
             }
@@ -822,8 +822,9 @@ struct SessionScreen: View {
         }
         // The sheet's weight, the first time this lift is logged.
         if previous == nil, case .planned(let p) = item, p.programLoad != nil {
+            // Done working sets only: a skipped set never lifted the weight.
             let everLogged = ((try? store.sets(exercise: item.exerciseName)) ?? [])
-                .contains { !$0.voided && $0.kind != .warmup }
+                .contains(where: SetProgress.isWorking)
             let target = sessionUnits[item.exerciseName] ?? unit
             if let w = SetSequence.programWeight(p.programLoad, everLogged: everLogged, unit: target) {
                 s.weight = w.storageString
@@ -926,6 +927,16 @@ struct SessionScreen: View {
         startWrite(action)
     }
 
+    /// Finish confirmed: within the 700 ms after a log or skip the lock is
+    /// still on, and `startWrite` would drop the finish without a word. Wait
+    /// for the lock to clear (at most 2 s), then finish.
+    private func finishWhenUnlocked() {
+        Task {
+            for _ in 0..<40 where locked { try? await Task.sleep(for: .milliseconds(50)) }
+            startWrite(.finish(sessionId: sessionId))
+        }
+    }
+
     /// The guard: rejected while locked; otherwise locks before the write.
     private func startWrite(_ action: PendingRetry) {
         guard !locked else {
@@ -966,7 +977,7 @@ struct SessionScreen: View {
         do {
             switch action {
             case .log(let item, let kind, let weightText, let weightUnit, let repsText, let rpe, let pain, let plates, _):
-                try startIfNeeded()
+                let start = try startEvents()
                 let fresh = try store.sets(in: sessionId)
                 if case .planned(let p) = item, !SetProgress.shouldWrite(p, kind: kind, logged: fresh) {
                     Log.session.notice("duplicate set blocked session=\(sessionId, privacy: .public) set=\(p.setIndex, privacy: .public)")
@@ -978,9 +989,9 @@ struct SessionScreen: View {
                 }
                 signpostPreviousId = lastLogged?.eventId
                 signpostState = Log.signposter.beginInterval("logSet", id: Log.signposter.makeSignpostID())
-                try store.append(.setLogged(setLogged(item, kind: kind, weightText: weightText, weightUnit: weightUnit,
-                                                      repsText: repsText, rpe: rpe, pain: pain, plates: plates,
-                                                      fresh: fresh)))
+                try store.append(start + [.setLogged(setLogged(item, kind: kind, weightText: weightText,
+                                                               weightUnit: weightUnit, repsText: repsText, rpe: rpe,
+                                                               pain: pain, plates: plates, fresh: fresh))])
                 // A planned warm-up has its own draft, cleared like a working set's.
                 let planned = kind == .prescribed || item.isPlannedWarmUp
                 if planned { plateLoads[item.draftKey] = nil }
@@ -1013,17 +1024,18 @@ struct SessionScreen: View {
             case .skipWarmUps(let p, _):
                 let fresh = try store.sets(in: sessionId)
                 let pending = plan.filter { $0.isWarmUp && $0.slotRef == p.slotRef && !SetSequence.isLogged($0, in: fresh) }
-                if !pending.isEmpty { try startIfNeeded() }
-                for w in pending {
-                    try store.append(.setLogged(skipEvent(w)))
-                    drafts.commit(key: w.id, kind: .prescribed)
+                if !pending.isEmpty {
+                    // One save for all of them: a failure partway left some skipped.
+                    try store.append(try startEvents() + pending.map { .setLogged(skipEvent($0)) })
                 }
-                if picked?.isWarmUp == true { picked = nil }
+                for w in pending { drafts.commit(key: w.id, kind: .prescribed) }
+                // A picked warm-up stays picked: the reload sees it covered and
+                // moves on to its exercise's first working set. Clearing it sent
+                // NOW back to an earlier exercise left unfinished.
                 succeeded()
 
             case .activity(let a):
-                try startIfNeeded()
-                try store.append(.activityLogged(a))
+                try store.append(try startEvents() + [.activityLogged(a)])
                 succeeded()
 
             case .finish:
@@ -1047,9 +1059,12 @@ struct SessionScreen: View {
 
     /// A free session starts in the diary with its first entry (see
     /// `HomeView.startFree`), so leaving an empty one saves nothing.
-    private func startIfNeeded() throws {
-        guard try Projector.session(sessionId, in: store.context) == nil else { return }
-        try store.append(.sessionStarted(SessionStarted(sessionId: sessionId, versionId: nil, dayIndex: nil, week: nil)))
+    /// `SessionStarted` for a free session not started yet, or nothing. The
+    /// caller saves it in the same append as the first entry: two saves left
+    /// an empty open session when the second failed.
+    private func startEvents() throws -> [DiaryEvent] {
+        guard try Projector.session(sessionId, in: store.context) == nil else { return [] }
+        return [.sessionStarted(SessionStarted(sessionId: sessionId, versionId: nil, dayIndex: nil, week: nil))]
     }
 
     private func setLogged(_ item: NowItem, kind: SetKind, weightText: String, weightUnit: WeightUnit, repsText: String,

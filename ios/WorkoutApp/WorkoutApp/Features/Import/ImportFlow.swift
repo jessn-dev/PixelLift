@@ -38,6 +38,8 @@ final class ImportCoordinator {
     ]
 
     func importFile(at url: URL, asNewProgram: Bool = false) async {
+        // One import at a time: two at once shared temp files and the review.
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         let received: ImportInbox.Received
@@ -73,6 +75,9 @@ final class ImportCoordinator {
 
     /// Phase 6: text the lifter pasted.
     func importText(_ text: String, fileName: String = "Pasted text.txt", asNewProgram: Bool = false) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
         await importExtracted(text, fileName: fileName, source: .text, asNewProgram: asNewProgram)
     }
 
@@ -84,6 +89,7 @@ final class ImportCoordinator {
     /// Phase 6: a web page the lifter linked, fetched once and reduced to
     /// its visible text.
     func importWebPage(_ url: URL) async {
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -96,9 +102,11 @@ final class ImportCoordinator {
     }
 
     /// Imports what was shared from Safari or another app while PixelLift was
-    /// closed (phase 6). One item at a time: each opens its own review.
+    /// closed (phase 6). One item at a time: each opens its own review, and
+    /// the next waits in the inbox for the next time the app becomes active
+    /// (taking them all lost every item after the first).
     func importShared(from inbox: SharedInbox? = .standard) async {
-        guard !busy, let inbox, let shared = inbox.takeAll().first else { return }
+        guard !busy, let inbox, let shared = inbox.takeOldest() else { return }
         let item = SharedInbox.resolve(shared)
         switch item.kind {
         case .url:
@@ -110,6 +118,8 @@ final class ImportCoordinator {
 
     /// A photo picked from the library (phase 5).
     func importPhoto(_ data: Data) async {
+        // `importFile` sets `busy`; nothing suspends between here and there.
+        guard !busy else { return }
         let url = FileManager.default.temporaryDirectory.appending(path: "Photo \(Int(Date().timeIntervalSince1970)).jpg")
         do {
             try data.write(to: url, options: .atomic)
@@ -120,10 +130,9 @@ final class ImportCoordinator {
         }
     }
 
-    /// Keeps the text as the draft's cached file, then parses it.
+    /// Keeps the text as the draft's cached file, then parses it. The caller
+    /// holds `busy` (it used to clear it here, under a web import still running).
     private func importExtracted(_ text: String, fileName: String, source: TextSource, asNewProgram: Bool = false) async {
-        busy = true
-        defer { busy = false }
         // A name like "Upper/Lower 4-day" must not become a folder path.
         let safeName = fileName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         let url = FileManager.default.temporaryDirectory.appending(path: safeName)
@@ -163,7 +172,9 @@ final class ImportCoordinator {
         }
     }
 
-    /// Re-parses the cached file with other sheets. Edits are discarded.
+    /// Re-parses the cached file with other sheets. Edits are discarded. Not
+    /// saved here: the caller saves it only if it is still the newest
+    /// request, so a slow earlier reparse can't overwrite a later one on disk.
     func reparse(_ file: ImportDraftFile, sheets: [String]) async throws -> ImportDraftFile {
         guard let bytes = inbox.bytes(cachedFileName: file.cachedFileName) else {
             throw UserFacingError(message: "The original file is no longer cached. Pick the file again to change sheets.")
@@ -173,7 +184,6 @@ final class ImportCoordinator {
         updated.selectedSheets = draft.selectedSheets
         updated.draftJson = draft.draftJson
         updated.editedRows = nil
-        try drafts.save(updated)
         return updated
     }
 

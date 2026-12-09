@@ -108,24 +108,25 @@ nonisolated struct BackupClient: Sendable {
 
     /// `GET /v1/head`. Returns the reply for any non-200 status.
     func head() async throws -> Result<BackupHead, BackupReplyError> {
-        var r = URLRequest(url: url("v1/head"))
-        r.httpMethod = "GET"
-        let (data, response) = try await call(r)
-        guard response.statusCode == 200 else {
-            return .failure(BackupReplyError(reply: BackupReply.from(status: response.statusCode, body: data)))
-        }
-        return .success(try DiaryJSON.decoder().decode(BackupHead.self, from: data))
+        try await get(url("v1/head")) { try DiaryJSON.decoder().decode(BackupHead.self, from: $0) }
     }
 
     /// `GET /v1/events?after=<token>`: one restore page.
     func page(after token: String?) async throws -> Result<BackupPage, BackupReplyError> {
-        var r = URLRequest(url: url("v1/events", query: token.map { [URLQueryItem(name: "after", value: $0)] } ?? []))
+        try await get(url("v1/events", query: token.map { [URLQueryItem(name: "after", value: $0)] } ?? [])) {
+            try BackupPage.decode($0)
+        }
+    }
+
+    /// A signed `GET`: the decoded body on 200, else the reply as an error.
+    private func get<T>(_ url: URL, decode: (Data) throws -> T) async throws -> Result<T, BackupReplyError> {
+        var r = URLRequest(url: url)
         r.httpMethod = "GET"
         let (data, response) = try await call(r)
         guard response.statusCode == 200 else {
             return .failure(BackupReplyError(reply: BackupReply.from(status: response.statusCode, body: data)))
         }
-        return .success(try BackupPage.decode(data))
+        return .success(try decode(data))
     }
 }
 

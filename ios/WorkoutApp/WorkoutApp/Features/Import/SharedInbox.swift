@@ -46,7 +46,9 @@ nonisolated struct SharedInbox: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(item).write(to: directory.appending(path: "\(UUID().uuidString).json"), options: .atomic)
+        // Named like the extension's files: milliseconds first, for the order.
+        let ms = Int(item.sharedAt.timeIntervalSince1970 * 1000)
+        try encoder.encode(item).write(to: directory.appending(path: "\(ms)-\(UUID().uuidString).json"), options: .atomic)
     }
 
     /// Takes every waiting item, oldest first, and deletes their files. An
@@ -60,5 +62,29 @@ nonisolated struct SharedInbox: Sendable {
             return (try? Data(contentsOf: url)).flatMap { try? decoder.decode(Item.self, from: $0) }
         }
         return items.sorted { $0.sharedAt < $1.sharedAt }
+    }
+
+    /// Takes the oldest waiting item and deletes only its file; the others
+    /// stay for the next time the app becomes active. An unreadable file is
+    /// deleted, so it can't block the inbox.
+    func takeOldest() -> Item? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var oldest: (url: URL, item: Item)?
+        for url in files where url.pathExtension == "json" {
+            guard let item = (try? Data(contentsOf: url)).flatMap({ try? decoder.decode(Item.self, from: $0) }) else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            // Same second (`sharedAt` has whole seconds): the file name, which
+            // starts with the share's milliseconds, decides.
+            if oldest.map({ (item.sharedAt, url.lastPathComponent) < ($0.item.sharedAt, $0.url.lastPathComponent) }) ?? true {
+                oldest = (url, item)
+            }
+        }
+        guard let oldest else { return nil }
+        try? FileManager.default.removeItem(at: oldest.url)
+        return oldest.item
     }
 }

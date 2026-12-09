@@ -175,3 +175,28 @@ fn warm_up_lines_read_as_one_exercise() {
         .collect();
     assert_eq!(groups, vec![true, false]);
 }
+
+/// Saving keeps a photo-reading warning on a row the lifter didn't edit (the
+/// save doesn't read the photo again), and drops it once the row is edited.
+#[test]
+fn photo_warnings_survive_saving_an_unedited_row() {
+    use workout_core::{RowText, build_program, import_draft_to_json};
+    let text = "Day 1\nSquat 4 x 68\nBench Press 3 x 8";
+    let draft = parse_text(text, text.as_bytes(), "p.jpg", TextSource::Photo).expect("imports");
+    let warned = |report_json: &str| report_json.contains("more reps than usual");
+    let json = import_draft_to_json(&draft).unwrap();
+    assert!(warned(&json), "the import flags 68 reps");
+
+    let rows: Vec<RowText> = draft.rows.iter().map(RowText::from).collect();
+    let built = build_program(&json, rows.clone()).unwrap();
+    assert!(warned(&built.report_json), "kept for the unedited row");
+
+    let mut edited = rows;
+    let squat = edited
+        .iter_mut()
+        .find(|r| r.exercise_text == "Squat")
+        .unwrap();
+    squat.prescription_text = "4sets 8 reps".into();
+    let built = build_program(&json, edited).unwrap();
+    assert!(!warned(&built.report_json), "gone once the row is fixed");
+}

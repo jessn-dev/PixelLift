@@ -298,10 +298,16 @@ fn check(req: UploadRequest) -> Result<CheckedUpload, WireError> {
     let mut events = req.events;
     let mut seen = std::collections::HashSet::with_capacity(events.len());
     let first = events[0].seq;
-    if first < 1 {
+    // The last `seq` must fit in an i64, and the loop runs over `first..=last`:
+    // `first..` computes the value after each one, which overflows at
+    // `i64::MAX` even for the last event.
+    let last = i64::try_from(events.len() - 1)
+        .ok()
+        .and_then(|n| first.checked_add(n));
+    let Some(last) = last.filter(|_| first >= 1) else {
         return Err(WireError::SeqNotContiguous { seq: first });
-    }
-    for (expected, e) in (first..).zip(events.iter_mut()) {
+    };
+    for (expected, e) in (first..=last).zip(events.iter_mut()) {
         if e.seq != expected {
             return Err(WireError::SeqNotContiguous { seq: e.seq });
         }
@@ -500,6 +506,17 @@ mod tests {
             parse_upload(&body(&[bare])).unwrap_err(),
             WireError::PayloadShape { seq: 1 }
         );
+    }
+
+    /// `seq` values at the top of the i64 range never panic: the last one may be
+    /// `i64::MAX`, and a batch running past it is refused.
+    #[test]
+    fn seq_at_i64_max_never_panics() {
+        let max = i64::MAX;
+        let up = parse_upload(&body(&[event(max, ID1)])).unwrap();
+        assert_eq!(up.last_seq(), max);
+        let past = parse_upload(&body(&[event(max, ID1), event(max, ID2)])).unwrap_err();
+        assert_eq!(past, WireError::SeqNotContiguous { seq: max });
     }
 
     #[test]

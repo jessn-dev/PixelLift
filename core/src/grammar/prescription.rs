@@ -418,20 +418,28 @@ struct Extras {
 /// aren't loads (JBN-decision 2026-12-02).
 fn trailing_load(s: &str) -> Option<(&str, Load)> {
     let (before_unit, unit) = strip_load_unit(s)?;
-    let number_len = before_unit
+    let (rest, number) = split_trailing_number(before_unit);
+    let load = load_value(number, unit)?;
+    (!rest.is_empty()).then_some((rest, load))
+}
+
+/// `text` split at a trailing number (`100`, `2.5`, `40-45`): the text before
+/// it, without a trailing `@` or ` at`, and the number (possibly empty).
+/// Shared by [`trailing_load`] and the fallback recognizer's weight split.
+pub(crate) fn split_trailing_number(text: &str) -> (&str, &str) {
+    let number_len = text
         .chars()
         .rev()
         .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
         .count();
-    let number = &before_unit[before_unit.len() - number_len..];
-    let load = load_value(number, unit)?;
-    let rest = before_unit[..before_unit.len() - number_len].trim_end();
+    let (rest, number) = text.split_at(text.len() - number_len);
+    let rest = rest.trim_end();
     let rest = rest
         .strip_suffix('@')
         .or_else(|| rest.strip_suffix(" at"))
         .unwrap_or(rest)
         .trim_end();
-    (!rest.is_empty()).then_some((rest, load))
+    (rest, number)
 }
 
 /// One weight per set at the end of `s` (`@ 100, 105, 110 kg`, `at 40-45, 50
@@ -512,6 +520,10 @@ fn trailing_sets(t: &str) -> Option<(&str, u32)> {
         return None;
     }
     let n: u32 = t[t.len() - digits..].parse().ok()?;
+    // `x 0 sets` is no set count.
+    if n == 0 {
+        return None;
+    }
     let rest = t[..t.len() - digits].trim_end();
     let rest = rest
         .strip_suffix('x')
@@ -613,7 +625,12 @@ impl Extras {
                     "an RPE list needs one set group before it",
                 ));
             };
-            let total: u32 = self.rpe_list.iter().map(|(_, n)| n).sum();
+            // Saturating: counts come from the lifter's text, and a sum past
+            // `u32::MAX` panicked in debug builds and wrapped in release.
+            let total = self
+                .rpe_list
+                .iter()
+                .fold(0u32, |sum, (_, n)| sum.saturating_add(*n));
             if let Count::Exact { n } = base.count
                 && n != total
             {
@@ -984,6 +1001,17 @@ mod tests {
         let counts: Vec<_> = p.groups.iter().map(|g| g.count).collect();
         assert_eq!(counts, [1, 1, 2].map(|n| Count::Exact { n }));
         assert_eq!(p.groups[2].intensity, Some(Intensity::Rpe(Qty::exact(8))));
+    }
+
+    /// Huge or zero set counts in the lifter's text never panic.
+    #[test]
+    fn set_counts_from_text_never_overflow() {
+        let huge = "10 reps @ RPE 6, then RPE 7 x 4294967295 sets, then RPE 8 x 4294967295 sets";
+        let _ = parse_prescription(huge);
+        let p = parse_prescription("10 reps @ RPE 6, then RPE 8 x 0 sets");
+        assert!(p.map_or(true, |p| {
+            p.groups.iter().all(|g| g.count != Count::Exact { n: 0 })
+        }));
     }
 
     #[test]

@@ -15,6 +15,8 @@ struct ReviewView: View {
     @State private var rows: [RowTextDTO] = []
     @State private var editing: RowTextDTO?
     @State private var error: String?
+    /// Counts sheet changes, so a slower earlier reparse can't replace a newer one.
+    @State private var sheetRequest = 0
     @State private var showReport = false
     @State private var built: BuiltProgram?
     @State private var showSwitch = false
@@ -309,27 +311,41 @@ struct ReviewView: View {
     }
 
     private func changeSheet(to name: String) {
-        guard let f = file, f.selectedSheets != [name] else { return }
+        guard let f = file else { return }
+        sheetRequest += 1
+        let request = sheetRequest
+        // Back to the sheet already shown: nothing to parse, but the bump above
+        // drops a change to another sheet that is still running.
+        guard f.selectedSheets != [name] else { return }
         Task {
             do {
                 let updated = try await importer.reparse(f, sheets: [name])
+                guard request == sheetRequest else { return }
+                try importer.drafts.save(updated)
                 file = updated
                 draft = try importDraftFromJson(json: updated.draftJson)
                 rows = CoreBridge.rowTexts(draft!).map(RowTextDTO.init)
                 error = nil
             } catch {
+                guard request == sheetRequest else { return }
                 self.error = (error as? UserFacingError)?.message ?? error.localizedDescription
             }
         }
     }
 
     private func discard() {
+        // Drops a sheet change still running: it would save the draft again
+        // after this deletes it.
+        sheetRequest += 1
         if let file { importer.discard(file) }
         onFinished()
     }
 
     private func startSave() {
         guard let f = file else { return }
+        // A sheet change still running would swap the rows under this save,
+        // or save the draft again after the save deletes it.
+        sheetRequest += 1
         saving = true
         Task {
             defer { saving = false }

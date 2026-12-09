@@ -27,6 +27,11 @@ final class BackupController {
     private var stateFile: BackupStateFile?
     private var failures = 0
     private var pending: Task<Void, Never>?
+    /// The sync running now. Callers that need it finished await it instead
+    /// of polling `syncing`, which spun on the main actor once the waiting
+    /// task was cancelled. Cleared by the sync's own task when it ends.
+    private var current: Task<BackupStatus, Never>?
+    private var runID = 0
     private let monitor = NWPathMonitor()
     private var online = true
     private let defaults: UserDefaults
@@ -46,8 +51,10 @@ final class BackupController {
     /// True when the app has a backup endpoint (`BackupConfig.current`).
     var isConfigured: Bool { BackupConfig.current != nil }
 
-    /// Starts or stops backup to match sign-in and the user's choice.
-    func update(store: EventStore, signedIn: Bool) {
+    /// Starts or stops backup to match sign-in and the user's choice. A new
+    /// engine syncs at once unless `syncAtStart` is false (the caller runs
+    /// `backUpNow` itself).
+    func update(store: EventStore, signedIn: Bool, syncAtStart: Bool = true) {
         guard signedIn, isEnabledByUser, let config = BackupConfig.current,
               let file = try? BackupStateFile.default() else {
             stop()
@@ -59,14 +66,16 @@ final class BackupController {
             stateFile = file
             lastBackupAt = file.load().lastBackupAt
             status = lastBackupAt.map { .backedUp(at: $0) } ?? .waitingForNetwork(entries: 0)
-            syncSoon(after: 0)
+            if syncAtStart { syncSoon(after: 0) }
         }
     }
 
-    /// Turns "Back up this iPhone" on or off.
-    func setEnabled(_ on: Bool, store: EventStore, signedIn: Bool) {
+    /// Turns "Back up this iPhone" on or off. With `syncAtStart` false no sync
+    /// is scheduled, so a `backUpNow` right after counts the entries it sends
+    /// instead of waiting for a sync that already sent them.
+    func setEnabled(_ on: Bool, store: EventStore, signedIn: Bool, syncAtStart: Bool = true) {
         defaults.set(on, forKey: Self.enabledKey)
-        update(store: store, signedIn: signedIn)
+        update(store: store, signedIn: signedIn, syncAtStart: syncAtStart)
     }
 
     /// Stops syncing (sign-out, or the switch turned off). The state file is
@@ -77,6 +86,36 @@ final class BackupController {
         engine = nil
         failures = 0
         status = .off
+    }
+
+    /// Stops syncing and waits for a sync already running to finish, so no
+    /// upload is in flight afterwards (account deletion).
+    func stopAndWait() async {
+        stop()
+        await waitForRunningSync()
+    }
+
+    /// Starts `engine.sync()` as the one running sync.
+    private func startSync(_ engine: BackupEngine) -> Task<BackupStatus, Never> {
+        runID += 1
+        let id = runID
+        let task = Task { @MainActor [weak self] in
+            let result = await engine.sync()
+            if let self, self.runID == id {
+                self.current = nil
+                self.syncing = false
+            }
+            return result
+        }
+        current = task
+        syncing = true
+        return task
+    }
+
+    /// Returns once no sync is running (one that starts while waiting is
+    /// waited for too).
+    private func waitForRunningSync() async {
+        while let task = current { _ = await task.value }
     }
 
     /// One "Back up now" (or turning backup on) with its outcome, for the
@@ -97,19 +136,24 @@ final class BackupController {
     func backUpNow() async -> Run {
         guard engine != nil else { return Run(status: status, entries: 0) }
         pending?.cancel()
-        while syncing { try? await Task.sleep(for: .milliseconds(200)) }
+        await waitForRunningSync()
         let before = await pendingEntries()
+        // Counting suspended: a sync another trigger started meanwhile would
+        // make `syncNow` return at once with the old status. Wait for it, then
+        // run ours (no suspension between the wait and the start).
+        await waitForRunningSync()
         await syncNow()
         return Run(status: status, entries: before)
     }
 
     /// Runs a sync now, unless one is running.
     func syncNow() async {
-        guard let engine, !syncing else { return }
+        guard let engine, current == nil else { return }
         pending?.cancel()
-        syncing = true
-        let result = await engine.sync()
-        syncing = false
+        let result = await startSync(engine).value
+        // Stopped (sign-out, switch off) or restarted while syncing: this
+        // result is stale. Don't overwrite `.off` or schedule a retry.
+        guard self.engine === engine else { return }
         status = result
         lastBackupAt = stateFile?.load().lastBackupAt
         switch result {
@@ -125,22 +169,27 @@ final class BackupController {
     }
 
     /// One backup before Log out, whether or not "Back up this iPhone" is on
-    /// (JBN-decision, 2026-12-01). Waits for a sync already running, then
-    /// stops backup. Returns the status; only `.backedUp` means every entry
-    /// is stored.
+    /// (JBN-decision, 2026-12-01). Waits for a sync already running. Returns
+    /// the status; only `.backedUp` means every entry is stored, and only
+    /// then is backup stopped (Log out goes on to erase). Otherwise backup
+    /// keeps running as before, so Cancel on "Couldn't back up" leaves it on;
+    /// "Log out anyway" stops it through `AccountSwitch.logOutKeeping`.
     func finalBackup(store: EventStore) async -> BackupStatus {
         guard let config = BackupConfig.current, let file = try? BackupStateFile.default() else {
             return .problem(code: "not_configured")
         }
         pending?.cancel()
-        while syncing { try? await Task.sleep(for: .milliseconds(200)) }
+        await waitForRunningSync()
         let client = BackupClient(config: config, credentials: AppAuth.session, transport: URLSessionTransport())
         let engine = self.engine ?? BackupEngine(client: client, reader: StoreDiaryReader(store: store), stateFile: file)
-        syncing = true
-        let result = await engine.sync()
-        syncing = false
-        stop()
-        status = result
+        let result = await startSync(engine).value
+        if AccountSwitch.mayErase(after: result) {
+            stop()
+            status = result
+        } else if self.engine === engine {
+            status = result
+            lastBackupAt = stateFile?.load().lastBackupAt
+        }
         return result
     }
 
@@ -206,12 +255,17 @@ final class BackupController {
         } catch {
             result = .failed(error.localizedDescription)
         }
-        if result == .active, let file = try? BackupStateFile.default() {
+        guard result == .active else { return result }
+        if let engine {
+            // Through the engine, so a sync saving its state can't undo it.
+            if await engine.becameActiveDevice() {
+                status = lastBackupAt.map { .backedUp(at: $0) } ?? .waitingForNetwork(entries: 0)
+            }
+        } else if let file = try? BackupStateFile.default() {
             var state = file.load()
             if state.activeElsewhere != nil {
                 state.activeElsewhere = nil
                 try? file.save(state)
-                if engine != nil { status = lastBackupAt.map { .backedUp(at: $0) } ?? .waitingForNetwork(entries: 0) }
             }
         }
         return result

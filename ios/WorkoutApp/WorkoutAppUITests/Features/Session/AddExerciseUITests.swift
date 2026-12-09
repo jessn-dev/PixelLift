@@ -7,9 +7,7 @@ final class AddExerciseUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store", "-weightUnit", "lb"]
-        app.launch()
+        app = .launched()
     }
 
     private func startFreeSession() {
@@ -43,7 +41,9 @@ final class AddExerciseUITests: XCTestCase {
         let fin = app.buttons["finishButton"].firstMatch
         for _ in 0..<4 where !fin.isHittable { app.swipeUp() }
         fin.tap()
-        app.buttons["confirmFinishButton"].firstMatch.tap()
+        let confirm = app.buttons["confirmFinishButton"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         let done = app.buttons["completeDoneButton"]
         XCTAssertTrue(done.waitForExistence(timeout: 10))
         done.tap()

@@ -12,7 +12,9 @@
 //! Nothing in the sheet is dropped: lines without numbers and the other
 //! columns become program notes, prefixed with their day.
 
-use super::header_table::header_key;
+use super::table::{
+    TableRows, cell_text, col_of, empty_recognition, has_role, header_key, join_text, scan_header,
+};
 use super::{ColumnInfo, ColumnRole, Recognition, RecognizedRow, Recognizer, RowRole};
 use crate::grammar::parse_prescription;
 use crate::grid::Sheet;
@@ -23,9 +25,6 @@ use crate::sheet_score::is_day_heading;
 /// per line (`Squats – 3 × 12`). Import phase 1,
 /// `docs/designs/import_phase1_packed_day_rows.md`.
 pub struct PackedDayRowRecognizer;
-
-/// How many non-empty rows from the top are searched for the header.
-const HEADER_SEARCH_ROWS: usize = 10;
 
 /// Share of packed lines with a digit that must split into a name and a
 /// prescription the grammar reads, for the sheet to be accepted.
@@ -57,26 +56,12 @@ fn role_for_header(text: &str) -> ColumnRole {
 /// The header row and its column roles, if the sheet has a day column and a
 /// packed exercises column, and no Sets or Reps column.
 pub fn find_header(sheet: &Sheet) -> Option<(u32, Vec<ColumnInfo>)> {
-    for row in sheet.row_numbers().into_iter().take(HEADER_SEARCH_ROWS) {
-        let columns: Vec<ColumnInfo> = sheet
-            .row(row)
-            .iter()
-            .map(|c| ColumnInfo {
-                col: c.col,
-                role: role_for_header(&c.text),
-                header: c.text.clone(),
-            })
-            .collect();
-        let has = |r: ColumnRole| columns.iter().any(|c| c.role == r);
-        if has(ColumnRole::DayKey)
-            && has(ColumnRole::PackedExercises)
-            && !has(ColumnRole::Sets)
-            && !has(ColumnRole::Reps)
-        {
-            return Some((row, columns));
-        }
-    }
-    None
+    scan_header(sheet, role_for_header, |columns| {
+        has_role(columns, ColumnRole::DayKey)
+            && has_role(columns, ColumnRole::PackedExercises)
+            && !has_role(columns, ColumnRole::Sets)
+            && !has_role(columns, ColumnRole::Reps)
+    })
 }
 
 /// One line of a packed cell, after splitting.
@@ -226,17 +211,11 @@ impl Recognizer for PackedDayRowRecognizer {
 
     fn recognize(&self, sheet: &Sheet) -> Recognition {
         let Some((header_row, columns)) = find_header(sheet) else {
-            return Recognition {
-                recognizer: self.name().into(),
-                columns: Vec::new(),
-                rows: Vec::new(),
-                confidence: 0.0,
-            };
+            return empty_recognition(self.name());
         };
-        let col_of = |role: ColumnRole| columns.iter().find(|c| c.role == role).map(|c| c.col);
-        let day_col = col_of(ColumnRole::DayKey);
-        let title_col = col_of(ColumnRole::DayTitle);
-        let packed_col = col_of(ColumnRole::PackedExercises);
+        let day_col = col_of(&columns, ColumnRole::DayKey);
+        let title_col = col_of(&columns, ColumnRole::DayTitle);
+        let packed_col = col_of(&columns, ColumnRole::PackedExercises);
         // Every other column with a header keeps its text as a day note.
         let extra_cols: Vec<&ColumnInfo> = columns
             .iter()
@@ -245,50 +224,14 @@ impl Recognizer for PackedDayRowRecognizer {
             })
             .collect();
 
-        let mut rows = Vec::new();
-        let mut understood = 0usize;
-        let mut total = 0usize;
-        let mut seen_banner = false;
+        let mut table = TableRows::default();
 
         for row in sheet.row_numbers() {
             let cells = sheet.row(row);
-            let raw = cells
-                .iter()
-                .map(|c| c.raw.as_str())
-                .collect::<Vec<_>>()
-                .join(" | ");
-            total += 1;
-
-            if row < header_row {
-                let role = if seen_banner {
-                    RowRole::ProgramNote
-                } else {
-                    RowRole::Banner
-                };
-                seen_banner = true;
-                let mut r = RecognizedRow::new(row, role, raw);
-                r.text = Some(
-                    cells
-                        .iter()
-                        .map(|c| c.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                );
-                rows.push(r);
-                understood += 1;
+            let Some(raw) = table.begin(row, header_row, cells) else {
                 continue;
-            }
-            if row == header_row {
-                rows.push(RecognizedRow::new(row, RowRole::Header, raw));
-                understood += 1;
-                continue;
-            }
-
-            let text_of = |col: Option<u32>| {
-                col.and_then(|c| sheet.get(row, c))
-                    .map(|c| c.text.clone())
-                    .filter(|t| !t.is_empty())
             };
+            let text_of = |col: Option<u32>| cell_text(sheet, row, col);
             let packed_raw = packed_col
                 .and_then(|c| sheet.get(row, c))
                 .map(|c| c.raw.clone())
@@ -297,15 +240,8 @@ impl Recognizer for PackedDayRowRecognizer {
             let Some(key) = text_of(day_col) else {
                 // No day on this row: keep whatever it holds as a note.
                 if !raw.trim().is_empty() {
-                    rows.push(note_row(
-                        row,
-                        cells
-                            .iter()
-                            .map(|c| c.text.as_str())
-                            .collect::<Vec<_>>()
-                            .join(" \u{00B7} "),
-                    ));
-                    understood += 1;
+                    table.push(note_row(row, join_text(cells, " \u{00B7} ")));
+                    table.understood();
                 }
                 continue;
             };
@@ -333,8 +269,8 @@ impl Recognizer for PackedDayRowRecognizer {
                 } else {
                     format!("{label}: {}", parts.join("; "))
                 };
-                rows.push(note_row(row, text));
-                understood += 1;
+                table.push(note_row(row, text));
+                table.understood();
                 continue;
             }
 
@@ -362,29 +298,20 @@ impl Recognizer for PackedDayRowRecognizer {
                                 "couldn't split '{name}' into an exercise and a prescription; check it"
                             ));
                         }
-                        rows.push(r);
+                        table.push(r);
                     }
                     PackedLine::Note(t) => {
-                        rows.push(note_row(row, format!("{label} \u{00B7} {t}")))
+                        table.push(note_row(row, format!("{label} \u{00B7} {t}")))
                     }
                 }
             }
             for extra in extras {
-                rows.push(note_row(row, format!("{label} \u{00B7} {extra}")));
+                table.push(note_row(row, format!("{label} \u{00B7} {extra}")));
             }
-            understood += 1;
+            table.understood();
         }
 
-        Recognition {
-            recognizer: self.name().into(),
-            columns,
-            rows,
-            confidence: if total == 0 {
-                0.0
-            } else {
-                understood as f32 / total as f32
-            },
-        }
+        table.finish(self.name(), columns)
     }
 }
 

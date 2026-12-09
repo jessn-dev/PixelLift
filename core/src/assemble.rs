@@ -252,12 +252,13 @@ pub fn rows_from_recognition(
                 }
                 let id = alloc();
                 for w in &r.warnings {
+                    // With the row's id, so the review screen can show it on the row.
                     report.push(
                         Severity::Warning,
                         src.clone(),
                         r.raw.clone(),
                         format!("{}: {w}", where_text(&src)),
-                        None,
+                        Some(id),
                     );
                 }
                 // Show canonical text when the composed text parses.
@@ -360,7 +361,7 @@ pub fn parse_rest(text: &str) -> Rest {
         } else if let Some(i) = words.iter().position(|w| *w == token) {
             number = Some(i as u32 + 1);
         } else if token.starts_with("min") {
-            seconds = number.map(|n| n * 60);
+            seconds = number.map(|n| n.saturating_mul(60));
             break;
         } else if token.starts_with("sec") || token == "s" {
             seconds = number;
@@ -651,8 +652,19 @@ pub fn build_program(draft: &ImportDraft, rows: &[RowText]) -> CoreResult<BuiltP
     let sheet = draft.selected_sheets.first().cloned().unwrap_or_default();
     let by_id: HashMap<u32, &DraftRow> = draft.rows.iter().map(|r| (r.row_id, r)).collect();
     let mut draft_rows = Vec::with_capacity(rows.len());
+    // Rows whose text is as the draft had it: their import warnings (from a
+    // recognizer or photo reading, which a rebuild doesn't run again) still
+    // apply.
+    let mut unchanged = std::collections::HashSet::new();
+    let mut acknowledged = std::collections::HashSet::new();
     for (i, t) in rows.iter().enumerate() {
         let base = by_id.get(&t.row_id).filter(|_| t.row_id != 0);
+        if let Some(b) = base
+            && b.exercise_text == t.exercise_text
+            && b.prescription_text == t.prescription_text
+        {
+            unchanged.insert(t.row_id);
+        }
         let row = match base {
             Some(b) => DraftRow {
                 kind: t.kind,
@@ -683,14 +695,19 @@ pub fn build_program(draft: &ImportDraft, rows: &[RowText]) -> CoreResult<BuiltP
                 status: RowStatus::Ok,
             },
         };
+        // By the id the row gets here: an added row (id 0) gets `1_000_000 + i`.
+        if t.acknowledged {
+            acknowledged.insert(row.row_id);
+        }
         draft_rows.push(row);
     }
 
     let built = build_from_rows(&sheet, &draft_rows)?;
-    let acknowledged: std::collections::HashSet<u32> = rows
+    let rebuilt: std::collections::HashSet<(u32, &str)> = built
+        .row_report
+        .items
         .iter()
-        .filter(|r| r.acknowledged)
-        .map(|r| r.row_id)
+        .filter_map(|i| i.row_id.map(|id| (id, i.message.as_str())))
         .collect();
 
     let mut report = ParseReport {
@@ -698,10 +715,22 @@ pub fn build_program(draft: &ImportDraft, rows: &[RowText]) -> CoreResult<BuiltP
             .report
             .items
             .iter()
-            .filter(|i| i.row_id.is_none())
+            .filter(|i| match i.row_id {
+                None => true,
+                // The rebuild makes the grammar warnings again; keep the rest
+                // for rows the lifter didn't edit.
+                Some(id) => unchanged.contains(&id) && !rebuilt.contains(&(id, i.message.as_str())),
+            })
             .cloned()
             .collect(),
     };
+    for item in &mut report.items {
+        if item.severity == Severity::Warning
+            && item.row_id.is_some_and(|id| acknowledged.contains(&id))
+        {
+            item.severity = Severity::Info;
+        }
+    }
     for mut item in built.row_report.items {
         // An acknowledged warning stays visible, but only as information.
         if item.severity == Severity::Warning

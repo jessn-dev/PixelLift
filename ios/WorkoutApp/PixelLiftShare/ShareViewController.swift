@@ -51,7 +51,10 @@ final class ShareModel {
                 "sharedAt": ISO8601DateFormatter().string(from: Date()),
             ]
             let data = try JSONSerialization.data(withJSONObject: json)
-            try data.write(to: dir.appending(path: "\(UUID().uuidString).json"), options: .atomic)
+            // Milliseconds first: `sharedAt` has whole seconds, so the app orders
+            // two shares in one second by this name.
+            let ms = Int(Date().timeIntervalSince1970 * 1000)
+            try data.write(to: dir.appending(path: "\(ms)-\(UUID().uuidString).json"), options: .atomic)
             state = .saved(item.kind == "url" ? "the link" : "the text")
         } catch {
             state = .failed("There was nothing to import here. Share a page link or selected text.")
@@ -60,17 +63,21 @@ final class ShareModel {
 
     private struct Shared { var kind: String; var value: String }
 
-    /// The page link if there is one, else plain text.
+    /// The page link if there is one, else plain text. Every provider is
+    /// tried, and one that fails to load is skipped: only the first was, and
+    /// a link that failed to load stopped the text from being tried at all.
     private static func firstItem(in providers: [NSItemProvider]) async throws -> Shared {
-        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }),
-           let url = try await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL,
-           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            return Shared(kind: "url", value: url.absoluteString)
+        for p in providers where p.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            if let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL,
+               ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                return Shared(kind: "url", value: url.absoluteString)
+            }
         }
-        if let p = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }),
-           let text = try await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String,
-           text.contains(where: { !$0.isWhitespace }) {
-            return Shared(kind: "text", value: text)
+        for p in providers where p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            if let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String,
+               text.contains(where: { !$0.isWhitespace }) {
+                return Shared(kind: "text", value: text)
+            }
         }
         throw CocoaError(.fileReadUnknown)
     }

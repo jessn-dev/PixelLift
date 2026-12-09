@@ -50,6 +50,10 @@ actor CognitoSession: BackupCredentialsProvider {
     private let store: any TokenStore
     private var tokens: CognitoTokens?
     private var cached: AWSCredentials?
+    /// Bumped on every sign-in and sign-out. A refresh or credentials call
+    /// that awaited across one (actor reentrancy) sees a different value and
+    /// drops its result, so a signed-out user's tokens never come back.
+    private var generation = 0
 
     init(client: CognitoAuthClient, store: any TokenStore) {
         self.client = client
@@ -77,6 +81,7 @@ actor CognitoSession: BackupCredentialsProvider {
         try store.save(t)
         tokens = t
         cached = nil
+        generation += 1
         Log.backup.info("signed in with Apple")
     }
 
@@ -84,6 +89,7 @@ actor CognitoSession: BackupCredentialsProvider {
         store.clear()
         tokens = nil
         cached = nil
+        generation += 1
     }
 
     /// Deletes this user from the user pool with a freshly refreshed access
@@ -102,12 +108,15 @@ actor CognitoSession: BackupCredentialsProvider {
     func idToken() async throws -> String {
         guard var t = tokens else { throw CognitoError.signedOut }
         if t.expiresAt.timeIntervalSince(client.now()) < 300 {
+            let started = generation
             do {
                 t = try await client.refresh(t)
             } catch CognitoError.signedOut {
-                signOut()
+                if generation == started { signOut() }
                 throw CognitoError.signedOut
             }
+            // Signed out (or in as someone else) during the refresh.
+            guard generation == started else { throw CognitoError.signedOut }
             try? store.save(t)
             tokens = t
             cached = nil
@@ -124,9 +133,17 @@ actor CognitoSession: BackupCredentialsProvider {
 
     func credentials() async throws -> AWSCredentials {
         if let c = cached, let exp = c.expiration, exp.timeIntervalSince(client.now()) > 300 { return c }
+        let started = generation
         let token: String
-        do { token = try await idToken() } catch { throw BackupCredentialsError.signedOut }
+        do {
+            token = try await idToken()
+        } catch CognitoError.signedOut {
+            throw BackupCredentialsError.signedOut
+        }
+        // Other errors (offline, a Cognito error) pass through, so the engine
+        // waits for the network instead of asking to sign in again.
         let c = try await client.credentials(idToken: token)
+        guard generation == started else { throw BackupCredentialsError.signedOut }
         cached = c
         return c
     }

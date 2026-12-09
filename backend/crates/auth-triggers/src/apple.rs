@@ -19,7 +19,7 @@
 //! [`ios/…/Features/SignIn/SignInView.swift`]: https://github.com/jessn-dev/PixelLift/blob/main/ios/WorkoutApp/WorkoutApp/Features/SignIn/SignInView.swift
 //! ["Sign in with Apple"]: https://github.com/jessn-dev/PixelLift/blob/main/docs/designs/epic1b_aws_backup.md#identity-and-sign-in-d1-d3
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
@@ -172,9 +172,25 @@ pub async fn verify<K: KeySource>(
 
 /// Apple's keys over HTTPS ([`APPLE_KEYS_URL`]), cached for an hour; refreshed
 /// at most once a minute. One per Lambda instance, built at cold start.
+///
+/// The cache age uses the wall clock ([`SystemTime`]), not [`std::time::Instant`]: the
+/// monotonic clock can stand still while Lambda freezes the instance, so
+/// keys hours old would still read as a minute old and a refresh after
+/// Apple rotates its keys would be refused. When a fetch fails, the cached
+/// keys are used rather than failing the sign-in.
 pub struct AppleKeys {
     client: reqwest::Client,
-    cache: Mutex<Option<(JwkSet, Instant)>>,
+    cache: Mutex<KeyCache>,
+}
+
+/// The cached keys and when the last fetch failed.
+#[derive(Default)]
+struct KeyCache {
+    keys: Option<(JwkSet, SystemTime)>,
+    /// A failed fetch in the last minute means no new fetch while there are
+    /// cached keys to use: with a stale cache and an unknown `kid`, `verify`
+    /// asked twice, and two 3-second timeouts pass Cognito's 5-second limit.
+    failed_at: Option<SystemTime>,
 }
 
 impl AppleKeys {
@@ -190,7 +206,7 @@ impl AppleKeys {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(3))
                 .build()?,
-            cache: Mutex::new(None),
+            cache: Mutex::new(KeyCache::default()),
         })
     }
 }
@@ -207,19 +223,10 @@ impl Default for AppleKeys {
     }
 }
 
-impl KeySource for AppleKeys {
-    async fn keys(&self, refresh: bool) -> Result<JwkSet, AppleError> {
-        let mut cache = self.cache.lock().await;
-        if let Some((set, at)) = cache.as_ref() {
-            let age = at.elapsed();
-            let fresh = age < Duration::from_secs(3600);
-            let recently = age < Duration::from_secs(60);
-            if (fresh && !refresh) || (refresh && recently) {
-                return Ok(set.clone());
-            }
-        }
-        let set: JwkSet = self
-            .client
+impl AppleKeys {
+    /// One GET of [`APPLE_KEYS_URL`].
+    async fn fetch(&self) -> Result<JwkSet, AppleError> {
+        self.client
             .get(APPLE_KEYS_URL)
             .send()
             .await
@@ -227,9 +234,47 @@ impl KeySource for AppleKeys {
             .map_err(|_| AppleError::KeysUnavailable)?
             .json()
             .await
-            .map_err(|_| AppleError::KeysUnavailable)?;
-        *cache = Some((set.clone(), Instant::now()));
-        Ok(set)
+            .map_err(|_| AppleError::KeysUnavailable)
+    }
+}
+
+impl KeySource for AppleKeys {
+    async fn keys(&self, refresh: bool) -> Result<JwkSet, AppleError> {
+        let mut cache = self.cache.lock().await;
+        if let Some((set, at)) = cache.keys.as_ref() {
+            // A clock that moved backwards reads as stale, so the keys are fetched.
+            let age = at.elapsed().unwrap_or(Duration::MAX);
+            let fresh = age < Duration::from_secs(3600);
+            let recently = age < Duration::from_secs(60);
+            if (fresh && !refresh) || (refresh && recently) {
+                return Ok(set.clone());
+            }
+        }
+        // Only with keys to fall back on: with none (a cold start whose first
+        // fetch failed), skipping the fetch failed every sign-in for a minute.
+        let failed_recently = cache.keys.is_some()
+            && cache
+                .failed_at
+                .is_some_and(|t| t.elapsed().is_ok_and(|age| age < Duration::from_secs(60)));
+        let result = if failed_recently {
+            Err(AppleError::KeysUnavailable)
+        } else {
+            self.fetch().await
+        };
+        match result {
+            Ok(set) => {
+                cache.keys = Some((set.clone(), SystemTime::now()));
+                cache.failed_at = None;
+                Ok(set)
+            }
+            // Apple unreachable for a moment: older keys still verify most tokens.
+            Err(e) => {
+                if !failed_recently {
+                    cache.failed_at = Some(SystemTime::now());
+                }
+                cache.keys.as_ref().map(|(set, _)| set.clone()).ok_or(e)
+            }
+        }
     }
 }
 

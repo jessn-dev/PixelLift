@@ -397,15 +397,40 @@ struct BackupEngineTests {
             == .waitingForNetwork(entries: 3))
     }
 
+    /// Take over landing while a sync is out: that sync was refused ("another
+    /// iPhone is active"), so it runs again instead of leaving that status
+    /// with no retry.
+    @Test func takingOverDuringASyncRunsItAgain() async throws {
+        let server = FakeBackupServer()
+        server.activeDevice = "another-iphone"
+        let engine = BackupEngine(client: testClient(server), reader: FakeDiaryReader(count: 3), stateFile: tempStateFile())
+        server.beforeSend = { n in
+            if n == 1 { _ = await engine.becameActiveDevice() }
+            if n == 2 { server.activeDevice = nil }
+        }
+        let status = await engine.sync()
+        guard case .backedUp = status else {
+            Issue.record("status \(status)")
+            return
+        }
+        #expect(server.highWaterSeq == 3)
+    }
+
     @Test func stopsAtTheDailyCeiling() async throws {
         let server = FakeBackupServer()
         let file = tempStateFile()
         var s = BackupState()
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        // One fixed clock and calendar for the test and the engine: two live
+        // `Date()` reads failed when midnight fell between them.
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        let c = cal.dateComponents([.year, .month, .day], from: now)
         s.callDay = String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
         s.callsToday = BackupEngine.dailyCeiling
         try file.save(s)
-        let status = await BackupEngine(client: testClient(server), reader: FakeDiaryReader(count: 3), stateFile: file).sync()
+        let status = await BackupEngine(client: testClient(server), reader: FakeDiaryReader(count: 3), stateFile: file,
+                                        now: { now }, calendar: cal).sync()
         #expect(status == .dailyLimitReached)
         #expect(server.uploads == 0 && server.heads == 0)
     }

@@ -10,13 +10,9 @@ final class GuidedSessionUITests: XCTestCase {
 
     @MainActor
     func testLoggedSetsSurviveAForceQuit() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-skip-sign-in", "-reset-store"]
-        app.launch()
-
-        app.buttons["loadFixtureButton"].tap()
+        let app = XCUIApplication.launched(unit: nil)
+        app.loadFixture()
         let next = app.staticTexts["nextDayLabel"]
-        XCTAssertTrue(next.waitForExistence(timeout: 15))
         XCTAssertTrue(next.label.contains("Monday"), next.label)
 
         app.buttons["startButton"].tap()
@@ -37,13 +33,7 @@ final class GuidedSessionUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["3 of 20 sets logged"].waitForExistence(timeout: 5))
 
-        app.terminate()
-
-        // Launching again before the old process is gone can kill the test run.
-
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app.launchArguments = ["-skip-sign-in"]
-        app.launch()
+        app.relaunch(unit: nil)
 
         let resume = app.buttons["resumeButton"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10))
@@ -54,10 +44,7 @@ final class GuidedSessionUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["nowExercise"].label, "Lat pulldown")
         XCTAssertTrue(app.descendants(matching: .any)["setChip"].waitForLabel(containing: "Set 1 of 3"))
 
-        app.buttons["finishButton"].tap()
-        app.buttons["confirmFinishButton"].firstMatch.tap()
-        // Workout Complete (redesign 2026-12-01).
-        if app.buttons["completeDoneButton"].waitForExistence(timeout: 5) { app.buttons["completeDoneButton"].tap() }
+        app.finishWorkout()
         let after = app.staticTexts["nextDayLabel"]
         XCTAssertTrue(after.waitForExistence(timeout: 5))
         XCTAssertTrue(after.label.contains("Wednesday"), after.label)

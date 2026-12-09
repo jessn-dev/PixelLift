@@ -96,6 +96,9 @@ nonisolated struct SigV4Signer: Sendable {
     private static let amzDateFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
+        // The POSIX locale already gives the Gregorian calendar; stated so the
+        // year never follows a Buddhist or Japanese calendar.
+        f.calendar = Calendar(identifier: .gregorian)
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         return f

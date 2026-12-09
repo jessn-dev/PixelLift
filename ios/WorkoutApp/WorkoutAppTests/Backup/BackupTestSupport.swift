@@ -48,6 +48,10 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
     /// Device ids seen on each call, in order.
     private(set) var devicesSeen: [String?] = []
     private(set) var claims = 0
+    /// Runs before each request is handled, with its number (1, 2, ...): to
+    /// make something happen while a sync is waiting on the network.
+    var beforeSend: (@Sendable (Int) async -> Void)?
+    private var sent = 0
 
     init(diaryId: String? = nil, highWaterSeq: Int = 0) {
         self.diaryId = diaryId
@@ -55,7 +59,9 @@ nonisolated final class FakeBackupServer: BackupTransport, @unchecked Sendable {
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try lock.withLock {
+        let n = lock.withLock { sent += 1; return sent }
+        await beforeSend?(n)
+        return try lock.withLock {
             if let e = transportError { throw e }
             precondition(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("AWS4-HMAC-SHA256 ") == true,
                          "unsigned request")

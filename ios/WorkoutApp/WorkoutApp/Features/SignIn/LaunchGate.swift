@@ -57,6 +57,10 @@ struct SignInScreen: View {
     var showsContinueOffline = false
     let onSignedIn: () -> Void
     var onContinueOffline: () -> Void = {}
+    /// Shows a Close button (Settings › Sign in). Hidden while signing in and
+    /// restoring: closing then left the sign-in running underneath and lost
+    /// its alerts.
+    var onClose: (() -> Void)?
     @State private var notice: String?
     @State private var signingIn = false
     @State private var restoring = false
@@ -79,6 +83,12 @@ struct SignInScreen: View {
                     do {
                         try await AppAuth.session.signInWithApple(appleToken: tokenString, appleUser: user,
                                                                   email: email, name: name, rawNonce: rawNonce)
+                        // An empty diary gets restored, and a restore leaves backup off.
+                        // Switch it off before the screens show signed in, so automatic
+                        // backup can't start while the restore writes the diary.
+                        if (try? store.isEmpty()) == true {
+                            backup.setEnabled(false, store: store, signedIn: false)
+                        }
                         auth.didSignIn()
                         await restore(takeOver: false)
                     } catch {
@@ -117,6 +127,15 @@ struct SignInScreen: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: signingIn)
+        .overlay(alignment: .topTrailing) {
+            if let onClose, !signingIn {
+                Button { onClose() } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title).foregroundStyle(.white.opacity(0.7))
+                }
+                .padding()
+                .accessibilityLabel("Close")
+            }
+        }
         // One active phone per account (JBN-decisions 2026-12-04): Take over
         // restores here and stops the other iPhone; Cancel keeps the lifter
         // signed in with no restore and backup off.

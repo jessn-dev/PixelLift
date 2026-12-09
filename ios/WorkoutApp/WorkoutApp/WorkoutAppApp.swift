@@ -27,6 +27,10 @@ struct WorkoutAppApp: App {
             try? FileManager.default.removeItem(at: ImportDraftStore.standard.directory)
             try? FileManager.default.removeItem(at: ImportInbox.standard.directory)
             ProgramDraft.clear()
+            // And the saved settings (plates, picks, "Back up this iPhone"), so one
+            // test's choices don't change the next one. Launch arguments such as
+            // `-weightUnit` sit in the argument domain and still apply.
+            if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
             // UI tests skip the sign-in screen with `-skip-sign-in` on every
             // launch. Nothing is saved here: a saved "continued offline" flag
             // would hide the screen from later Xcode runs on this simulator.

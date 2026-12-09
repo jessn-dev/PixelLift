@@ -36,8 +36,9 @@ enum RecentExercises {
         for s in sets where SetProgress.isWorking(s) {
             if latest[s.exerciseName].map({ s.loggedAt > $0.loggedAt }) ?? true { latest[s.exerciseName] = s }
         }
+        // Ties (same time) by name: a dictionary's order changes between runs.
         return latest.values
-            .sorted { $0.loggedAt > $1.loggedAt }
+            .sorted { ($0.loggedAt, $1.exerciseName) > ($1.loggedAt, $0.exerciseName) }
             .map { s in
                 let timed = s.durationSeconds != nil && s.reps == nil
                 return RecentExercise(name: s.exerciseName, timed: timed, lastUsed: s.loggedAt,
@@ -49,9 +50,16 @@ enum RecentExercises {
     /// Entries whose name contains `query` (case and accents ignored); the
     /// whole list when `query` is blank.
     static func filter(_ list: [RecentExercise], query: String) -> [RecentExercise] {
+        filterByName(list, \.name, query: query)
+    }
+
+    /// Entries of `list` whose `name` contains `query`, case and accents
+    /// ignored; the whole list when `query` is blank. Shared with
+    /// `ProgramExercises.filter`.
+    static func filterByName<T>(_ list: [T], _ name: KeyPath<T, String>, query: String) -> [T] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return list }
-        return list.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        return list.filter { $0[keyPath: name].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 
     /// The existing spelling when `typed` matches a recent name apart from
@@ -106,8 +114,6 @@ enum ProgramExercises {
     /// Entries whose name contains `query` (case and accents ignored); the
     /// whole list when `query` is blank.
     static func filter(_ list: [ProgramExercise], query: String) -> [ProgramExercise] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return list }
-        return list.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        RecentExercises.filterByName(list, \.name, query: query)
     }
 }
